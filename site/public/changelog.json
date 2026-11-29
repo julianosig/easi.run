@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "commit": "d93c33e692bc0a1c98805612f1f8bc1c09e1c684",
+      "date": "2026-11-29",
+      "changes": [
+        {
+          "en": "The six images each release publishes now include Debian 13.8's security fixes for glibc, OpenSSL and zstd. The browser's base image and the image chats run in now upgrade their preinstalled Debian packages when they are built. Several Rust and npm dependencies are updated.",
+          "pt-BR": "As seis imagens que cada release publica agora incluem as correções de segurança do Debian 13.8 para glibc, OpenSSL e zstd. A imagem base do navegador e a imagem em que os chats rodam agora atualizam, ao serem construídas, os pacotes do Debian que já vêm instalados. Várias dependências Rust e npm foram atualizadas.",
+          "es": "Las seis imágenes que publica cada versión incluyen ahora las correcciones de seguridad de Debian 13.8 para glibc, OpenSSL y zstd. La imagen base del navegador y la imagen en la que se ejecutan los chats actualizan ahora, al construirse, los paquetes de Debian que traen preinstalados. Se han actualizado varias dependencias de Rust y npm.",
+          "fr": "Les six images que publie chaque version incluent désormais les correctifs de sécurité de Debian 13.8 pour glibc, OpenSSL et zstd. L’image de base du navigateur et celle dans laquelle tournent les chats mettent désormais à jour leurs paquets Debian préinstallés lors de leur construction. Plusieurs dépendances Rust et npm sont mises à jour.",
+          "de": "Die sechs Images, die jedes Release veröffentlicht, enthalten jetzt die Sicherheitskorrekturen von Debian 13.8 für glibc, OpenSSL und zstd. Das Basis-Image des Browsers und das Image, in dem Chats laufen, aktualisieren jetzt beim Bauen ihre vorinstallierten Debian-Pakete. Mehrere Rust- und npm-Abhängigkeiten wurden aktualisiert.",
+          "id": "Enam image yang diterbitkan setiap rilis kini menyertakan perbaikan keamanan Debian 13.8 untuk glibc, OpenSSL, dan zstd. Image dasar browser dan image tempat chat berjalan kini memperbarui paket Debian bawaannya saat dibangun. Beberapa dependensi Rust dan npm diperbarui.",
+          "hi": "इस रिलीज़ में प्रकाशित सभी छह इमेज में अब glibc, OpenSSL और zstd के लिए Debian 13.8 के सुरक्षा सुधार शामिल हैं। ब्राउज़र की बेस इमेज और चैट चलाने वाली इमेज बनाते समय अब उनमें पहले से इंस्टॉल Debian पैकेज अपडेट किए जाते हैं। कई Rust और npm निर्भरताएँ अपडेट की गई हैं।",
+          "ja": "各リリースが公開する 6 つのイメージに、glibc、OpenSSL、zstd に対する Debian 13.8 のセキュリティ修正が含まれるようになりました。ブラウザのベースイメージとチャットが動くイメージは、ビルド時にプリインストールの Debian パッケージを更新するようになりました。Rust と npm の依存関係をいくつか更新しました。",
+          "ko": "릴리스마다 게시하는 이미지 6개에 이제 glibc, OpenSSL, zstd에 대한 Debian 13.8 보안 수정이 들어 있어요. 브라우저 베이스 이미지와 채팅이 실행되는 이미지는 이제 빌드할 때 미리 설치된 Debian 패키지를 업데이트해요. Rust와 npm 의존성 몇 가지도 업데이트했어요.",
+          "ru": "Шесть образов, которые публикует каждый выпуск, теперь включают исправления безопасности Debian 13.8 для glibc, OpenSSL и zstd. Базовый образ браузера и образ, в котором работают чаты, теперь при сборке обновляют предустановленные пакеты Debian. Обновили несколько зависимостей Rust и npm.",
+          "zh-CN": "每个版本发布的六个镜像现已包含 Debian 13.8 针对 glibc、OpenSSL 和 zstd 的安全修复。现在构建浏览器基础镜像和用于运行聊天会话的镜像时，会升级其中预装的 Debian 软件包。若干 Rust 和 npm 依赖已更新。"
+        }
+      ]
+    },
+    {
       "commit": "1b27f5c33d477a47c4a1105d7cf141bfa00c42f5",
       "date": "2026-11-26",
       "changes": [
