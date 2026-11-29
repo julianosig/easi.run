@@ -2,9 +2,9 @@
 # The environment the checks run in, locally (scripts/dev/run.sh) and in CI: the Rust toolchain the images build with,
 # Node 26, Python 3, the display's build dependencies, SVT-AV1 and libopus built once into /opt, and the scripts' linters
 # (ShellCheck and Ruff).
-FROM docker.io/library/node:26@sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac AS node
+FROM docker.io/library/node:26@sha256:f8e5d4bb28fa55c74f1345166a082a10b7c68f22304350c1ce0d18358ae94996 AS node
 
-FROM docker.io/library/rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8
+FROM docker.io/library/rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nasm cmake \
         libxkbcommon-dev python3 shellcheck \
     && rm -rf /var/lib/apt/lists/* \

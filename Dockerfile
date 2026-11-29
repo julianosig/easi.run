@@ -23,7 +23,7 @@ ARG CUA_DRIVER_COMMIT=3f69010ccd901a04ecf7b009b2b95400c3cb4ab8
 # loads each member, built or not), the patched dependencies, and the Wayland protocol the crates generate code from;
 # so a change to the client, a test, or a fixture leaves the stages below cached. display/Dockerfile and
 # bench/Dockerfile copy the same.
-FROM docker.io/library/rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8 AS workspace
+FROM docker.io/library/rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS workspace
 WORKDIR /src
 COPY --parents Cargo.toml Cargo.lock admin/Cargo.toml admin/src affinity/Cargo.toml affinity/src agent/Cargo.toml \
     agent/src bench/Cargo.toml bench/src browser/launch/Cargo.toml browser/launch/build.rs browser/launch/src \
@@ -40,7 +40,7 @@ RUN /skeleton.sh /src
 # The runtime programs' dependencies, compiled from the skeleton into this stage's own layer (no cache mount): a CI
 # runner keeps image layers between runs but no cargo target directory, so a source change then compiles the
 # workspace's crates alone. The skeleton's own crates are cleaned away, so none of them stands in for the real one.
-FROM docker.io/library/rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8 AS deps
+FROM docker.io/library/rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS deps
 WORKDIR /src
 COPY --from=skeleton /src ./
 RUN --mount=type=cache,id=cargo-registry-main,target=/usr/local/cargo/registry,sharing=locked \
@@ -74,7 +74,7 @@ RUN --mount=type=cache,id=cargo-registry-main,target=/usr/local/cargo/registry,s
     done
 
 # Debian, which every stage that installs its packages starts from (and install.sh's ROOT_IMAGE).
-FROM docker.io/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS debian-base
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS debian-base
 
 # Google Chrome's current stable package, from Google's signed apt repository. Its key is trusted only as the one
 # certificate with the fingerprint EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 (Google's Linux package signing key), and
@@ -95,7 +95,7 @@ RUN set -eu; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y -
     mv google-chrome-stable_*_amd64.deb google-chrome-stable.deb
 
 # The admin web application and its client.
-FROM docker.io/library/node:26@sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac AS client
+FROM docker.io/library/node:26@sha256:f8e5d4bb28fa55c74f1345166a082a10b7c68f22304350c1ce0d18358ae94996 AS client
 WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -114,7 +114,7 @@ COPY scripts/notices /src/scripts/notices
 RUN python3 /src/scripts/notices.py npm /src/notices/npm-packages.md /src/client
 
 # The base of every Rust server's image: the C runtime its binaries link, no shell, no package manager.
-FROM gcr.io/distroless/cc-debian13@sha256:809d04afa1be033c441f76bb0051878c342fb76d0ea236bc6dc94b655fa0fbd6 AS runtime
+FROM gcr.io/distroless/cc-debian13@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44 AS runtime
 
 FROM runtime AS admin
 COPY --from=build /out/admin /usr/local/bin/admin
@@ -144,7 +144,7 @@ ENTRYPOINT ["/usr/local/bin/admin"]
 #   kept on its row); a password field's text is never shown.
 # The source is the release's tag by its commit, which names every byte fetched, and of it only the driver's
 # workspace and what its build reads beside it.
-FROM docker.io/library/rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8 AS driver-build
+FROM docker.io/library/rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS driver-build
 ARG CUA_DRIVER_VERSION
 ARG CUA_DRIVER_COMMIT
 RUN apt-get update \
@@ -226,9 +226,12 @@ ENTRYPOINT ["/usr/local/bin/agent-idle"]
 # sound to the display, and every package Chrome's package depends on, which apt-get satisfy installs from its
 # Pre-Depends and Depends fields, so no file of Chrome's, nor anything its install scripts write (its icons, its
 # repository's key), is here. The fields are kept, for the `chrome-files` stage to compare with the package it adds.
+# Debian's image can trail its security updates by weeks, so the packages it ships are upgraded first: what it holds is
+# then as current as what apt adds.
 FROM debian-base AS browser-rootfs
 COPY --from=chrome /chrome/google-chrome-stable.deb /tmp/google-chrome-stable.deb
-RUN apt-get update && deb=/tmp/google-chrome-stable.deb \
+RUN apt-get update --error-on=any && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && deb=/tmp/google-chrome-stable.deb \
     && DEBIAN_FRONTEND=noninteractive apt-get satisfy -y --no-install-recommends "$(dpkg-deb -f "$deb" Pre-Depends)" \
         "$(dpkg-deb -f "$deb" Depends)" "dbus-daemon, at-spi2-core, pulseaudio, libegl1, libgles2, fonts-dejavu-core, \
         fonts-liberation2, fonts-noto-core, fonts-noto-color-emoji, fonts-noto-cjk" \

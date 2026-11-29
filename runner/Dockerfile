@@ -2,8 +2,10 @@
 # the empty home an account's volume takes its ownership from, and the empty folder a session's takes its own from. No program of any vendor: each comes from its vendor's
 # installer, into the account's home, on first use. install.sh builds this on the server it installs, from Debian's own
 # packages, as it adds Chrome to the browser image: easi.run publishes no image of it.
-FROM docker.io/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+# Debian's image can trail its security updates by weeks: its own packages are upgraded with the ones added.
+RUN apt-get update --error-on=any && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         bash ca-certificates curl findutils git perl procps ripgrep socat tmux util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /home/runner/work /run/chat/proxy /run/chat/mcp /run/chat/work /run/chat/home /run/chat/chats \

@@ -6,7 +6,7 @@ has no fallback until its files are checked and copied here again.
 
 - `webauthn-attestation-ca`, `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto` 0.6.2: `LICENSE.md` of
   https://github.com/kanidm/webauthn-rs at ed367d0316a946c86dd402404a9abbafbcc2165d.
-- `crypto-glue` 0.2.2 (https://github.com/kanidm/crypto-glue at e40f0c6ecd5557550fec8ebbd2861521d92ee1a5): its
+- `crypto-glue` 0.2.3 (https://github.com/kanidm/crypto-glue at d2fdb84f5cc13812eb4265d0582e25b21fd8375c): its
   repository holds no license file and its `Cargo.toml` declares MPL-2.0, so the file here is the Mozilla Public
   License 2.0 as the same project's webauthn-rs carries it (the text names no copyright holder).
 - `kbkdf` 0.1.0-rc.1: its own directory in https://github.com/RustCrypto/KDFs holds no license file, so these are
