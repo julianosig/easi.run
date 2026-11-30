@@ -17,6 +17,7 @@ export interface MessageParams {
   "agent.tools.4": Record<string, never>;
   "agent.tools.crashed": Record<string, never>;
   "agent.tools.navigate": Record<string, never>;
+  "agent.tools.passkeys": Record<string, never>;
   "agent.tools.pause": Record<string, never>;
   "agent.tools.read": Record<string, never>;
   "agent.tools.tabs": Record<string, never>;
@@ -276,6 +277,12 @@ export interface MessageParams {
   "config.admin.ADMIN_ORIGIN.what": Record<string, never>;
   "config.admin.ADMIN_OUTPUT.values": Record<string, never>;
   "config.admin.ADMIN_OUTPUT.what": Record<string, never>;
+  "config.admin.ADMIN_PASSKEY_VAULT.values": Record<string, never>;
+  "config.admin.ADMIN_PASSKEY_VAULT.what": Record<string, never>;
+  "config.admin.ADMIN_PASSKEY_VAULT_CA.values": Record<string, never>;
+  "config.admin.ADMIN_PASSKEY_VAULT_CA.what": Record<string, never>;
+  "config.admin.ADMIN_PASSKEY_VAULT_TOKEN.values": Record<string, never>;
+  "config.admin.ADMIN_PASSKEY_VAULT_TOKEN.what": Record<string, never>;
   "config.admin.ADMIN_RELEASE.values": Record<string, never>;
   "config.admin.ADMIN_RELEASE.what": Record<string, never>;
   "config.admin.ADMIN_SDK.what": Record<string, never>;
@@ -304,6 +311,9 @@ export interface MessageParams {
   "config.compose.ADMIN_MAX_FPS.what": Record<string, never>;
   "config.compose.ADMIN_MAX_IDLE_FPS.what": Record<string, never>;
   "config.compose.ADMIN_MAX_SESSIONS.what": Record<string, never>;
+  "config.compose.ADMIN_PASSKEY_VAULT.what": Record<string, never>;
+  "config.compose.ADMIN_PASSKEY_VAULT_CA.what": Record<string, never>;
+  "config.compose.ADMIN_PASSKEY_VAULT_TOKEN.what": Record<string, never>;
   "config.compose.ADMIN_PORT.what": Record<string, never>;
   "config.compose.ADMIN_RELEASE.what": Record<string, never>;
   "config.compose.ADMIN_TIMEZONE.what": Record<string, never>;

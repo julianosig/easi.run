@@ -56,6 +56,8 @@ pub struct Config {
     /// The release this installation runs, the commit its installer names (`ADMIN_RELEASE`): the administrator's page
     /// compares it with the latest one, which https://easi.run/release.json names. None outside an installation.
     pub release: Option<String>,
+    /// The passkey vault agents' passkeys come from (`ADMIN_PASSKEY_VAULT`, see `passkeys`), if any.
+    pub passkey_vault: Option<crate::passkeys::Vault>,
 }
 
 /// What `ADMIN_MAX_FPS` takes, and with it every rate a session is started with: the range measured. Below 5 frames a
@@ -121,6 +123,8 @@ pub struct App {
     pub replays: Arc<crate::replay::Store>,
     /// The administrator's webhook, told when a person is needed (see `notify`).
     pub notify: crate::notify::Notifier,
+    /// The passkey vault, and the counters easi.run gave its counted passkeys (see `passkeys`).
+    pub passkeys: Arc<crate::passkeys::Passkeys>,
     /// What was kept of the sessions that ran as the admin last stopped (see `resume`).
     pub resumes: crate::resume::Resumes,
 }
@@ -709,8 +713,11 @@ impl App {
         };
         let udp = config.udp.clone().map(crate::udp::Udp::new);
         let notify = crate::notify::Notifier::load(&config.state_dir, config.demo.is_some());
+        let mut config = config;
+        let passkeys = Arc::new(crate::passkeys::Passkeys::new(config.passkey_vault.take(), &config.state_dir));
         Arc::new(App {
             notify,
+            passkeys,
             udp,
             config,
             auth: std::sync::Mutex::new(auth),
@@ -910,6 +917,7 @@ pub fn test_app_with(demo: bool, controller: Controller) -> TestApp {
         local_mcp: demo.is_none(),
         udp: None,
         release: None,
+        passkey_vault: None,
         demo,
         frame_ancestors: Vec::new(),
         state_dir: state_dir.to_path_buf(),

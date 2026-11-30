@@ -85,6 +85,21 @@ pub enum Event {
     NavigateStop {
         conn: u64,
     },
+    /// The admin asks that a passkey be put in the page shown, for the agent (see `files::passkey`).
+    Passkey {
+        conn: u64,
+        request: String,
+        /// Where its reader says the passkey's time is over.
+        events: calloop::channel::Sender<Event>,
+    },
+    /// The admin takes out the passkey it asked for on `conn` (see `files::stop_passkey`).
+    PasskeyStop {
+        conn: u64,
+    },
+    /// The launcher said its last word of the passkey asked for on `conn` (see `files::passkey_done`).
+    PasskeyDone {
+        conn: u64,
+    },
     /// The admin asks the holder's browser to open a page (see `files::open_page`).
     OpenPage {
         conn: u64,
@@ -279,6 +294,8 @@ fn handle_event(state: &mut State, event: Event, agent: bool) {
             // Whoever asked for a script is gone: it does not start after them.
             crate::files::stop_script(state, conn);
             crate::files::stop_navigate(state, conn);
+            // Nor does a passkey stay in after them.
+            crate::files::stop_passkey(state, conn);
             // Its writer ends once nothing holds its queue, sound or not.
             state.hub.viewers.prune();
             crate::frame::fit_refresh(state);
@@ -313,6 +330,9 @@ fn handle_event(state: &mut State, event: Event, agent: bool) {
         Event::ScriptStop { conn } => crate::files::stop_script(state, conn),
         Event::Navigate { conn, request, events } => crate::files::navigate(state, conn, request, events),
         Event::NavigateStop { conn } => crate::files::stop_navigate(state, conn),
+        Event::Passkey { conn, request, events } => crate::files::passkey(state, conn, request, events),
+        Event::PasskeyStop { conn } => crate::files::stop_passkey(state, conn),
+        Event::PasskeyDone { conn } => crate::files::passkey_done(state, conn),
         Event::OpenPage { conn, lease_epoch, request, url } => {
             crate::files::open_page(state, conn, lease_epoch, request, url)
         }

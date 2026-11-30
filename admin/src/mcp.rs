@@ -496,6 +496,7 @@ fn all_tools() -> Vec<Value> {
         .chain(crate::person::tools())
         .chain(crate::inspect::tools())
         .chain(crate::windows::tools())
+        .chain(crate::passkeys::tools())
     {
         let mut wrapped = tool.clone();
         let description = tool["description"].as_str().unwrap_or_default();
@@ -621,7 +622,8 @@ async fn call_tool(
             || crate::agent_files::known(tool)
             || crate::person::known(tool)
             || crate::inspect::listed(tool)
-            || crate::windows::known(tool) =>
+            || crate::windows::known(tool)
+            || crate::passkeys::known(tool) =>
         {
             let Some(session) = reached(session_arg) else { return Ok(unreached()) };
             let tool_arguments = match arguments.remove("arguments") {

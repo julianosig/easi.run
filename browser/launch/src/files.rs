@@ -185,6 +185,24 @@ impl Dispatch<EasiFilesV1, ()> for Heard {
                     pages.stop_navigate();
                 }
             }
+            // A passkey for the page shown, its request read whole from its sealed file: with no pages yet, or a
+            // request longer than one may be, it is refused here, nothing put in.
+            easi_files_v1::Event::Passkey { request, answer } => {
+                use std::io::Read;
+                let most = display_protocol::frame::MAX_PASSKEY as u64;
+                let mut text = String::new();
+                let read = std::fs::File::from(request).take(most + 1).read_to_string(&mut text);
+                match (&heard.pages, read, text.len() as u64 <= most) {
+                    (Some(pages), Ok(_), true) => pages.passkey(&text, answer),
+                    (None, _, _) => crate::passkey::refuse(answer, "no_page"),
+                    _ => crate::passkey::refuse(answer, "request"),
+                }
+            }
+            easi_files_v1::Event::StopPasskey => {
+                if let Some(pages) = &heard.pages {
+                    pages.stop_passkey();
+                }
+            }
             // With no pages to ask, there is nothing to wait for.
             easi_files_v1::Event::Settle { serial, strict } => {
                 let (files, conn) = (files.clone(), conn.clone());

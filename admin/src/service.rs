@@ -534,8 +534,13 @@ async fn end(app: &App, session: &Session, keep: bool) -> Result<(), String> {
     }
     let keep = keep && app.config.demo.is_none();
     // A call under way ends first, or its agent is stopped: nothing acts on the page while its profile is saved.
-    let quiet =
-        if session.profile.is_some() || keep { session.agent.quiesce_for_good().await.map(drop) } else { Ok(()) };
+    let quiet = if session.profile.is_some() || keep {
+        session.agent.quiesce_for_good().await.map(drop)
+    } else {
+        // Nor does a passkey's operation lose what a site registered: it ends, and its save is waited for.
+        session.agent.end_passkey().await;
+        Ok(())
+    };
     // Its agent link gives its controller connection back first, so the stop itself finds one free.
     session.agent.detach();
     // Its profile is saved while its browser still runs; a profile that was never restored is not.
@@ -594,13 +599,22 @@ pub async fn save_before_exit(app: &Arc<App>) {
     };
     let _ = tokio::time::timeout(Duration::from_secs(10), settled).await;
     let kept = app.config.demo.is_none() && app.replays.public().is_some();
-    let ending: Vec<Arc<Session>> =
-        app.sessions.lock().unwrap().values().filter(|s| kept || s.profile.is_some()).cloned().collect();
-    if ending.is_empty() {
+    let all: Vec<Arc<Session>> = app.sessions.lock().unwrap().values().cloned().collect();
+    let (ending, others): (Vec<Arc<Session>>, Vec<Arc<Session>>) =
+        all.into_iter().partition(|s| kept || s.profile.is_some());
+    let mut stops = tokio::task::JoinSet::new();
+    // A passkey a site registered goes to the vault before the admin goes, in a session not kept too (one kept ends
+    // its operation as it is saved): it may be the only copy. Beside the saves, within the same deadline.
+    for session in others.into_iter().filter(|s| s.agent.passkey.busy()) {
+        stops.spawn(async move {
+            session.agent.end_passkey().await;
+            Ok(())
+        });
+    }
+    if ending.is_empty() && stops.is_empty() {
         return;
     }
     tracing::info!(sessions = ending.len(), kept, "stopping: saving the sessions that run first");
-    let mut stops = tokio::task::JoinSet::new();
     for session in ending {
         let app = app.clone();
         stops.spawn(async move { end(&app, &session, true).await });
@@ -806,7 +820,14 @@ async fn call_once(
     let scripting = crate::inspect::is_script(tool);
     let inspecting = crate::inspect::known(tool);
     let navigating = crate::inspect::is_navigate(tool);
-    if inspecting || scripting || navigating || crate::agent_files::known(tool) || crate::windows::known(tool) {
+    let passkey = crate::passkeys::known(tool);
+    if inspecting
+        || scripting
+        || navigating
+        || passkey
+        || crate::agent_files::known(tool)
+        || crate::windows::known(tool)
+    {
         use crate::timeline::call_event;
         // A navigation's receipt is taken before it waits for its turn, as a desktop call's is (see `calls`).
         let receipt = match receipt_for(session, call_id.filter(|_| navigating), tool, &arguments, &caller) {
@@ -845,6 +866,8 @@ async fn call_once(
             crate::inspect::navigate(app, who, session, arguments, receipt, &recording.caller).await
         } else if crate::windows::known(tool) {
             crate::windows::call(app, who, session, arguments).await
+        } else if passkey {
+            crate::passkeys::call(app, who, session, tool, arguments).await
         } else {
             crate::agent_files::call(app, who, session, tool, arguments).await
         };

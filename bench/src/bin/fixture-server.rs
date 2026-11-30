@@ -7,6 +7,9 @@
 //! bytes, as a network that drops does, and every later one serves other bytes (each [`big_byte`] inverted), as a
 //! resource that changed does: a download that Chromium starts again must never reach the person mixed. Each request
 //! of an id is logged (`big <id>: request <n>`), so a test can tell that Chromium did start it again.
+//!
+//! `/webauthn/*` is the relying party of `/passkey.html` (see `passkeys`). Started as `fixture-server vault`, it is the
+//! bench's passkey vault instead, on the admin's network.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -15,6 +18,8 @@ use base64::Engine;
 use rcgen::PublicKeyData;
 use sha2::{Digest, Sha256};
 
+#[path = "../passkeys.rs"]
+mod passkeys;
 #[path = "../pattern.rs"]
 mod pattern;
 use pattern::big_byte;
@@ -25,8 +30,42 @@ const LISTEN: std::net::SocketAddr =
     std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 443);
 const SPKI_FILE: &str = "/run/bench/spki";
 
+/// A TLS server configuration for `name`, with a certificate made now, and the certificate.
+fn tls(name: &str) -> Result<(rustls::ServerConfig, rcgen::CertifiedKey<rcgen::KeyPair>), String> {
+    let certified = rcgen::generate_simple_self_signed(vec![name.to_owned()]).map_err(|e| e.to_string())?;
+    let cert = certified.cert.der().clone();
+    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(certified.signing_key.serialize_der().into());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .map_err(|e| e.to_string())?;
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok((config, certified))
+}
+
+/// The bench's passkey vault (see `passkeys`): its certificate's PEM written for the admin to trust.
+async fn vault() -> Result<(), String> {
+    let (config, certified) = tls(passkeys::VAULT_NAME)?;
+    let der = base64::engine::general_purpose::STANDARD.encode(certified.cert.der());
+    let lines: Vec<&str> =
+        der.as_bytes().chunks(64).map(|line| std::str::from_utf8(line).unwrap_or_default()).collect();
+    let pem = format!("-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n", lines.join("\n"));
+    std::fs::write(passkeys::VAULT_CERT, pem).map_err(|e| e.to_string())?;
+    println!("passkey vault {} on {LISTEN}", passkeys::VAULT_NAME);
+    axum_server::bind_rustls(LISTEN, axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(config)))
+        .serve(passkeys::vault().into_make_service())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), String> {
+    if std::env::args().nth(1).as_deref() == Some("vault") {
+        return vault().await;
+    }
     let certified = rcgen::generate_simple_self_signed(vec![NAME.to_owned()]).map_err(|e| e.to_string())?;
     let spki = Sha256::digest(certified.signing_key.subject_public_key_info());
     let spki = base64::engine::general_purpose::STANDARD.encode(spki);
@@ -48,6 +87,7 @@ async fn main() -> Result<(), String> {
         .route("/redirect", axum::routing::get(redirect))
         .route("/hang", axum::routing::get(hang))
         .route("/missing", axum::routing::get(missing))
+        .merge(passkeys::site())
         .fallback_service(tower_http::services::ServeDir::new(DIR));
     axum_server::bind_rustls(LISTEN, axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(config)))
         .serve(app.into_make_service())

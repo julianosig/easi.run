@@ -274,6 +274,10 @@ pub fn summary(tool: &str, arguments: &Value) -> Value {
         // Where to, by its host alone: an address may hold what a person would not want kept.
         "navigate" => json!({"navigated": a["url"].as_str().and_then(host)}),
         "save_download" | "send_file" | "choose_files" => json!({"files": tool}),
+        // Which site, by its relying party alone: never which passkey or whose.
+        "list_passkeys" | "arm_passkey" => {
+            json!({"passkey": a["rp_id"].as_str().and_then(|rp| host(&format!("https://{rp}")))})
+        }
         _ => json!({}),
     }
 }

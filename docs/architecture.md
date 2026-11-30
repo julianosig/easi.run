@@ -336,6 +336,7 @@ Chrome ──portal OpenFile──▶ browser-launch ──open_chooser──▶
 - `admin/src/auth.rs` handles enrollment (the first password), `admin init`, login, and cookies;
   `admin/src/second_step.rs` the optional second step at sign-in (the authenticator app over `admin/src/totp.rs`, the
   recovery codes, passkeys) and `admin reset-second-step`; `admin/src/tokens.rs` the agent tokens;
+  `admin/src/passkeys.rs` agents' passkeys from the installation's passkey vault (see [`passkeys.md`](passkeys.md));
   `admin/src/local.rs` the local MCP socket and `admin mcp`, its stdio relay.
 - `admin/src/service.rs` holds the session operations every way in shares: starting, describing and stopping a
   session, and one agent call with its admission, takeover blocking and redaction. The administrator's page

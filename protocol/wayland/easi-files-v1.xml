@@ -4,7 +4,7 @@
     Copyright easi.run contributors. Licensed under AGPL-3.0-only, as the rest of this repository.
   </copyright>
 
-  <interface name="easi_files_v1" version="4">
+  <interface name="easi_files_v1" version="5">
     <description summary="files between the person and the browser">
       Offered only to the browser container's own launcher, on the browser's Wayland socket, and bound at most once per
       display: files move as descriptors, so the display never opens a path the browser can write. A download streams
@@ -240,6 +240,27 @@
         A person is taking control, whoever asked is gone, or it took too long: the launcher gives up the last
         navigate, which does not begin if it has not, writes on its `answer` what became of it by then, and closes
         it. A navigation the browser already began goes on.
+      </description>
+    </event>
+
+    <event name="passkey" since="5">
+      <description summary="put a passkey in the page shown">
+        At the admin's request, for the agent, in a session without Developer tools (the launcher refuses it in one):
+        the launcher reads the request from `request`, a sealed file (JSON: the relying party's domain, and the
+        passkey for a sign-in, private key included), finds the page that shows, and, if it is that relying party's,
+        puts a virtual authenticator on that page alone. It writes two JSON lines on `answer`: the first once the
+        passkey is in, or why it is not; the last once it is out again, with what the page did with it (the passkey
+        a registration made, private key included), then closes it.
+      </description>
+      <arg name="request" type="fd"/>
+      <arg name="answer" type="fd"/>
+    </event>
+
+    <event name="stop_passkey" since="5">
+      <description summary="take the passkey out">
+        The agent is done, a person is taking control, whoever asked is gone, or its time is over: the launcher takes
+        the last passkey's authenticator off its page (nothing is put in if it was not yet), and writes its last line
+        once the browser said it is gone.
       </description>
     </event>
   </interface>

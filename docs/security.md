@@ -336,6 +336,34 @@ is taken anywhere. Its optional read is `inspect_page`'s, with the same redactio
 asked to go to (where it ended, after a redirect, is the answer's `navigation.url` when the page says it), redacted as
 its other texts are, and nothing else of the address.
 
+A passkey goes into a page over the same pipe, for an agent's one sign-in or one registration ([`passkeys.md`](passkeys.md),
+`admin/src/passkeys.rs`, `browser/launch/src/passkey.rs`): the installation's passkey vault, configured by whoever runs
+it, gives it (easi.run keeps none), and Chromium's virtual authenticator (the `WebAuthn` domain) holds it on the page
+that shows alone. Only for an agent token's call, in a session that token started (revoking it stops the session) and that no saved
+session's grant lets another token reach, with no chat beside it and no other call running as it starts, never
+in the demo, never while a person holds control, and never in a session with Developer tools, where a debugger could read
+the key: the launcher refuses there on its own knowledge, as it does scripts. The page must be the relying party's
+(https, on its domain or below), checked by the launcher on the page that shows; Chromium applies WebAuthn's own scoping
+to each ceremony. easi.run asks the browser to take the passkey out after at most 60 seconds, when the agent ends it,
+when the page leaves the relying party, when its page goes, and before anyone else has the session (a browser that does
+not confirm it leaves the passkey's operation unconfirmed, which the agent is told and which bars any handoff, other
+passkey or chat until the session stops): a takeover, a profile's save and the
+session's end each wait for the browser's answers to clearing the authenticator's credentials, removing it, and
+`WebAuthn.disable`, none of which may fail, a person is never handed an idle session while
+one runs (the operation reserves the session under the agent's activity lock, where an idle claim is decided), and a
+session whose browser never gave that answer is stopped, as for an unconfirmed script. While it is in, the private key is in the admin's, the display's and
+the browser's memory (a sealed file from the display to the launcher), and a browser a page took over could read it
+then; it is in no log line (the link's frame that carries it has no `Debug` text), tool answer, timeline entry or replay,
+and the admin overwrites the parsed copies it keeps once done (the vault's decoded answer among them; the serialized
+request and answer, its HTTP and JSON libraries' buffers, and the display's and the browser's copies are freed without
+being overwritten). A
+refusal of the vault's to a request holding a key is passed on without the vault's words, which may quote it. The vault learns the token's id and the relying party, never the token. A
+counted passkey's counter is reserved on disk before it goes in (1,000 of it, the passkey coming out once it signed
+that many times), so neither a crash nor two sessions give it twice, unless a site had it sign past the range in the
+moment before it came out (the browser signs before it says so)
+(`passkeys` unit tests,
+`agents::an_agent_registers_a_passkey_through_the_vault_and_signs_in_with_it_and_no_key_shows_anywhere`).
+
 While a dialog of a page is open (its alert, its question, or the browser asking whether to leave it), the page runs
 nothing, so it answers none of these. The launcher hears a dialog open and close on the same pipe
 (`Page.javascriptDialogOpening` and `Page.javascriptDialogClosed`, events of the `Page` domain it already has on, which

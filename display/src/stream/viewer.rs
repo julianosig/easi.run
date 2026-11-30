@@ -557,6 +557,7 @@ fn reader(
     let mut script: Option<String> = None;
     let mut scripted = false;
     let mut navigating = false;
+    let mut passkeying = false;
     let mut files_only = false;
     let _ = stream.set_read_timeout(Some(ATTACH_DEADLINE));
     let started = Instant::now();
@@ -635,6 +636,16 @@ fn reader(
                 (false, Link::NavigateStop) if navigating => {
                     let _ = events.send(Event::NavigateStop { conn });
                 }
+                // A link that carries one passkey, its two words answered on it, and what takes it out: nothing else.
+                // It stays open while the passkey is in; closing it takes the passkey out.
+                (false, Link::Passkey { request }) if !injecting && script.is_none() => {
+                    (injecting, passkeying) = (true, true);
+                    let _ = stream.set_read_timeout(None);
+                    let _ = events.send(Event::Passkey { conn, request: request.0, events: events.clone() });
+                }
+                (false, Link::PasskeyStop) if passkeying => {
+                    let _ = events.send(Event::PasskeyStop { conn });
+                }
                 (false, Link::AgentFiles) if !injecting => {
                     attached = true;
                     files_only = true;
@@ -677,6 +688,10 @@ fn reader(
                     | Link::Navigate { .. }
                     | Link::Navigated { .. }
                     | Link::NavigateStop
+                    | Link::Passkey { .. }
+                    | Link::PasskeyArmed { .. }
+                    | Link::PasskeyEnded { .. }
+                    | Link::PasskeyStop
                     | Link::PageTitle { .. }
                     | Link::TabRefused { .. }
                     | Link::TabCrashed { .. },

@@ -527,6 +527,14 @@ pub async fn call(app: &App, who: Owner, session: &Session, tool: &str, argument
     if session.agent.is_blocked() {
         return Called::Controlled;
     }
+    // Asked again once it has its place, which a passkey's reservation waits for: a chat ended, or a token revoked,
+    // while it waited for it acts on nothing.
+    if !app.may_act(who) {
+        return Called::Revoked;
+    }
+    if !app.reachable(who, session) {
+        return Called::Unreached;
+    }
     let Some(epoch) = agent_epoch(session) else { return Called::Controlled };
     let number = |key: &str| arguments.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
     let outcome = match tool {

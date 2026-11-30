@@ -22,6 +22,7 @@ mod files;
 mod forward;
 mod gate;
 mod netns;
+mod passkey;
 mod portal;
 mod profile;
 

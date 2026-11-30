@@ -221,6 +221,7 @@ async fn tools(Bearer(_): Bearer) -> Response {
         .chain(crate::person::tools())
         .chain(crate::inspect::tools())
         .chain(crate::windows::tools())
+        .chain(crate::passkeys::tools())
         .collect();
     Json(json!({ "tools": tools })).into_response()
 }
@@ -246,6 +247,7 @@ async fn call(
         && !crate::person::known(&tool)
         && !crate::inspect::listed(&tool)
         && !crate::windows::known(&tool)
+        && !crate::passkeys::known(&tool)
     {
         return error(StatusCode::NOT_FOUND, Code::BadRequest, "no such tool; GET /api/agent/tools lists them");
     }

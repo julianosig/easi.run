@@ -42,6 +42,7 @@ mod keys;
 mod local;
 mod mcp;
 mod notify;
+mod passkeys;
 mod person;
 mod private;
 mod profiles;
@@ -391,6 +392,11 @@ async fn run() -> Result<(), String> {
         frame_ancestors: frame_ancestors(set("ADMIN_FRAME_ANCESTORS").as_deref())?,
         udp: udp_url(set("ADMIN_UDP_URL").as_deref())?,
         release: release(set("ADMIN_RELEASE").as_deref())?,
+        passkey_vault: crate::passkeys::Vault::configured(
+            set("ADMIN_PASSKEY_VAULT").as_deref(),
+            set("ADMIN_PASSKEY_VAULT_TOKEN").as_deref(),
+            set("ADMIN_PASSKEY_VAULT_CA").as_deref(),
+        )?,
     };
     if config.demo.is_none() && !config.frame_ancestors.is_empty() {
         return Err("only the public demo may be shown in a frame: unset ADMIN_FRAME_ANCESTORS".into());

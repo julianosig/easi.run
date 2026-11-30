@@ -475,9 +475,11 @@ dependencies = [
  "rcgen",
  "rustls",
  "serde",
+ "serde_json",
  "sha2",
  "tokio",
  "tower-http 0.7.1",
+ "webauthn-rs",
 ]
 
 [[package]]

@@ -53,6 +53,11 @@ services:
       ADMIN_UDP_URL: "${ADMIN_UDP_URL:-}"
       # The release installed (install.sh sets it): the administrator's page then says when a newer one is out.
       ADMIN_RELEASE: "${ADMIN_RELEASE:-}"
+      # The passkey vault agents' passkeys come from (docs/passkeys.md), the bearer it is called with, and the PEM it is
+      # trusted by when not by the public roots (a path the admin reads, such as a file in its state volume).
+      ADMIN_PASSKEY_VAULT: "${ADMIN_PASSKEY_VAULT:-}"
+      ADMIN_PASSKEY_VAULT_TOKEN: "${ADMIN_PASSKEY_VAULT_TOKEN:-}"
+      ADMIN_PASSKEY_VAULT_CA: "${ADMIN_PASSKEY_VAULT_CA:-}"
     # HTTPS on the server's loopback only (an SSH tunnel reaches it); the direct media path's UDP port, which admits
     # only viewers signed in over HTTPS (see admin/src/udp.rs), on loopback unless ADMIN_UDP_BIND says every address
     # (0.0.0.0), as install.sh does whenever it sets ADMIN_UDP_URL or .env does.

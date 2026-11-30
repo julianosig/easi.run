@@ -33,6 +33,12 @@ services:
       # Not the default, so the tests see the browsers take them.
       ADMIN_TIMEZONE: America/Sao_Paulo
       ADMIN_LANGUAGES: pt-BR,pt,en-US,en
+      # The bench's passkey vault (bench/src/passkeys.rs), trusted by the certificate it writes as it starts.
+      ADMIN_PASSKEY_VAULT: https://passkey-vault
+      ADMIN_PASSKEY_VAULT_TOKEN: bench-vault-token
+      ADMIN_PASSKEY_VAULT_CA: /run/vault/cert.pem
+    volumes:
+      - vault:/run/vault:ro
 
   init:
     image: easi-run-bench/admin:dev
@@ -78,6 +84,20 @@ services:
     networks:
       bench: { ipv4_address: 10.250.250.10 }
 
+  # The passkey vault the end-to-end tests' agents use (bench/src/passkeys.rs): the fixture image as `vault`, on the
+  # admin's network alone (no browser reaches it), and on the host's loopback for the tests to look at what it keeps.
+  passkey-vault:
+    image: easi-run-bench/fixtures:dev
+    <<: *locked
+    user: "10007:10007"
+    logging: *logging
+    command: ["vault"]
+    sysctls: { net.ipv4.ip_unprivileged_port_start: 0 }
+    volumes:
+      - vault:/run/vault
+    networks: [admin]
+    ports: ["127.0.0.1:9446:443"]
+
   # Builds the KasmVNC image only (scale 0: no container); the runner starts each measured baseline itself, with the
   # same Chromium sandbox as easi.run's browser.
   baseline:
@@ -115,6 +135,9 @@ networks:
     internal: true
 
 volumes:
+  # The vault's certificate, for the admin to trust; writable by the vault's user (the fixture image's).
+  vault:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "uid=10007,gid=10007,mode=0755,size=1m" }
   streams:
     name: easi-run-bench-streams
   bench:

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Passkey</title>
+<!-- A relying party's sign-in page (bench/src/passkeys.rs verifies each ceremony): register a passkey, or sign in
+     with one, for the user "alice". What the server verified shows in #status. -->
+<style>body{font:20px sans-serif;margin:40px}button{font:inherit;padding:16px 28px;margin:0 16px 16px 0}</style>
+<h1>Passkey</h1>
+<button id="register">Register passkey</button>
+<button id="signin">Sign in with passkey</button>
+<p id="status">ready</p>
+<script>
+const NAME = 'alice';
+const status = document.getElementById('status');
+const bytes = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const text = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const post = async (path, body) => {
+  const response = await fetch(path, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const said = await response.json();
+  if (!response.ok) throw new Error(said.error || response.status);
+  return said;
+};
+const described = (list) => (list || []).map((c) => ({...c, id: bytes(c.id)}));
+document.getElementById('register').onclick = async () => {
+  status.textContent = 'registering';
+  try {
+    const {publicKey} = await post('/webauthn/register/start', {name: NAME});
+    // A passkey the browser finds by itself, as most sites ask for one now.
+    publicKey.authenticatorSelection = {...publicKey.authenticatorSelection, residentKey: 'required', requireResidentKey: true};
+    const created = await navigator.credentials.create({publicKey: {...publicKey, challenge: bytes(publicKey.challenge),
+      user: {...publicKey.user, id: bytes(publicKey.user.id)}, excludeCredentials: described(publicKey.excludeCredentials)}});
+    const credential = {id: created.id, rawId: text(created.rawId), type: created.type, response: {
+      clientDataJSON: text(created.response.clientDataJSON), attestationObject: text(created.response.attestationObject),
+      transports: created.response.getTransports()}};
+    const said = await post('/webauthn/register/finish', {name: NAME, credential});
+    status.textContent = `registered ${said.registered}`;
+  } catch (e) {
+    status.textContent = `failed: ${e.name || ''} ${e.message}`;
+  }
+};
+document.getElementById('signin').onclick = async () => {
+  status.textContent = 'signing in';
+  try {
+    const {publicKey} = await post('/webauthn/login/start', {name: NAME});
+    const signed = await navigator.credentials.get({publicKey: {...publicKey, challenge: bytes(publicKey.challenge),
+      allowCredentials: described(publicKey.allowCredentials)}});
+    const credential = {id: signed.id, rawId: text(signed.rawId), type: signed.type, response: {
+      clientDataJSON: text(signed.response.clientDataJSON), authenticatorData: text(signed.response.authenticatorData),
+      signature: text(signed.response.signature), userHandle: signed.response.userHandle ? text(signed.response.userHandle) : null}};
+    const said = await post('/webauthn/login/finish', {name: NAME, credential});
+    status.textContent = `signed in as ${said.signed_in}, counter ${said.counter}`;
+  } catch (e) {
+    status.textContent = `failed: ${e.name || ''} ${e.message}`;
+  }
+};
+</script>

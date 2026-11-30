@@ -645,5 +645,15 @@
   "shell.title": "5718029f1079f83f",
   "agent.tools.navigate": "9c5f1c8d84b5ac72",
   "sessions.chat.7": "620d2e2449595265",
-  "api.route.get-api-sessions-id-chat-folder": "5b4aa4549ceb2e17"
+  "api.route.get-api-sessions-id-chat-folder": "5b4aa4549ceb2e17",
+  "config.compose.ADMIN_PASSKEY_VAULT.what": "47d5ab8a65cd2e76",
+  "config.compose.ADMIN_PASSKEY_VAULT_TOKEN.what": "dca9078564482c18",
+  "config.compose.ADMIN_PASSKEY_VAULT_CA.what": "b95be4c1a23cd7b7",
+  "config.admin.ADMIN_PASSKEY_VAULT.what": "8d9ab9874428c726",
+  "config.admin.ADMIN_PASSKEY_VAULT.values": "0c8c8b040386b8a1",
+  "config.admin.ADMIN_PASSKEY_VAULT_TOKEN.what": "3358af23d9612519",
+  "config.admin.ADMIN_PASSKEY_VAULT_TOKEN.values": "9b0d4ef24ce6bf95",
+  "config.admin.ADMIN_PASSKEY_VAULT_CA.what": "6022df5fb0467819",
+  "config.admin.ADMIN_PASSKEY_VAULT_CA.values": "1fccfce7ad350aab",
+  "agent.tools.passkeys": "abd38a868f21c834"
 }

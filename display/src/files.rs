@@ -122,6 +122,8 @@ pub struct Files {
     script: Option<u64>,
     /// The connection of the navigation the launcher was last given, until it is given up.
     navigation: Option<u64>,
+    /// The connection of the passkey the launcher was last given, until it is taken out.
+    passkey: Option<u64>,
     /// The launcher bound the global; nobody else may.
     bound: bool,
     /// The launcher's object, while it is connected.
@@ -531,6 +533,208 @@ pub fn stop_navigate(state: &mut State, conn: u64) {
     state.files.navigation = None;
     if let Some(launcher) = state.files.launcher.as_ref().filter(|launcher| launcher.version() >= NAVIGATE_SINCE) {
         launcher.stop_navigate();
+    }
+}
+
+/// The admin asks, on connection `conn`, that a passkey be put in the page shown (`request`, as the launcher's
+/// `Pages::passkey` takes it, the passkey's private key among it), for the agent: the launcher reads it from a sealed
+/// file and answers two lines on a pipe of its own, read on a thread of its own: the first (in, or why not) goes to
+/// the admin as `PasskeyArmed`, the last (out again, and how it went) as `PasskeyEnded`, once the launcher closed the
+/// pipe. A launcher from before passkeys is refused at once, nothing put in. Past the passkey's time the launcher is
+/// told to take it out, and what it then says is the last word; if it never closes the pipe, the admin hears no last
+/// word, and so never takes the passkey as out.
+pub fn passkey(state: &mut State, conn: u64, request: String, events: calloop::channel::Sender<crate::stream::Event>) {
+    use display_protocol::frame::{Link, MAX_PASSKEY, PASSKEY_ARM_WAIT, PASSKEY_CLEANUP, PASSKEY_LIFE, Sealed};
+    let viewers = state.hub.viewers.clone();
+    let say = move |armed: Option<String>, ended: Option<String>| {
+        if let Some(answer) = armed {
+            viewers.send_link_to(conn, &Link::PasskeyArmed { answer });
+        }
+        if let Some(answer) = ended {
+            viewers.send_link_to(conn, &Link::PasskeyEnded { answer: Sealed(answer) });
+        }
+    };
+    // Refused before the launcher had it: nothing was put in.
+    let refused = |why: &'static str| {
+        (
+            format!(r#"{{"armed":false,"error":"{why}"}}"#),
+            format!(r#"{{"outcome":"{why}","count":null,"cleanup":"done"}}"#),
+        )
+    };
+    // The launcher has not said its last word of an earlier one (its connection may be gone): that one keeps the
+    // way to take it out, and no other goes in.
+    if state.files.passkey.is_some() {
+        let (armed, ended) = refused("busy");
+        return say(Some(armed), Some(ended));
+    }
+    let launcher = state.files.launcher.as_ref().filter(|launcher| launcher.version() >= PASSKEY_SINCE);
+    let Some(launcher) = launcher else {
+        let (armed, ended) = refused("unsupported");
+        return say(Some(armed), Some(ended));
+    };
+    let (Ok((read, write)), Some(file)) =
+        (rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC), sealed(request.as_bytes()))
+    else {
+        let (armed, ended) = refused("display");
+        return say(Some(armed), Some(ended));
+    };
+    drop(request);
+    let nonblocking =
+        rustix::fs::fcntl_getfl(&read).and_then(|f| rustix::fs::fcntl_setfl(&read, f | rustix::fs::OFlags::NONBLOCK));
+    if nonblocking.is_err() {
+        let (armed, ended) = refused("display");
+        return say(Some(armed), Some(ended));
+    }
+    launcher.passkey(file.as_fd(), write.as_fd());
+    state.files.passkey = Some(conn);
+    drop((write, file));
+    let reading = std::thread::Builder::new().name("passkey".into()).spawn(move || {
+        let mut words = Lines::new(read, MAX_PASSKEY);
+        // Its first word, or none: a pipe closed with nothing on it says the launcher holds nothing.
+        match words.next(PASSKEY_ARM_WAIT) {
+            Line::Said(armed) => say(Some(armed), None),
+            Line::Closed => {
+                let _ = events.send(crate::stream::Event::PasskeyDone { conn });
+                return say(Some(String::new()), Some(String::new()));
+            }
+            // No first word in time: taken out, and the first word, which may come then, waited for a little.
+            Line::Quiet => {
+                let _ = events.send(crate::stream::Event::PasskeyStop { conn });
+                if let Line::Said(armed) = words.next(PASSKEY_CLEANUP) {
+                    say(Some(armed), None);
+                }
+            }
+            // A first word that could not be read: taken out, and the admin told it did not go in as asked.
+            Line::Failed => {
+                let _ = events.send(crate::stream::Event::PasskeyStop { conn });
+                say(Some(String::new()), None);
+            }
+        }
+        let last = match words.rest(PASSKEY_LIFE + PASSKEY_CLEANUP) {
+            Some(last) => Some(last),
+            None => {
+                let _ = events.send(crate::stream::Event::PasskeyStop { conn });
+                words.rest(PASSKEY_CLEANUP)
+            }
+        };
+        // Only the pipe's end says the launcher holds nothing more of it: until then, this connection keeps it.
+        if let Some(last) = last {
+            let _ = events.send(crate::stream::Event::PasskeyDone { conn });
+            say(None, Some(last));
+        }
+    });
+    if let Err(e) = reading {
+        tracing::warn!(%e, "no thread to read the passkey's words");
+    }
+}
+
+/// The admin takes out the passkey it asked for on `conn`, or `conn` closed: if that is the passkey the launcher was
+/// last given, the launcher is told to take it out, and its last word follows. One of another connection is left
+/// alone. The connection keeps it until the launcher's last word ([`passkey_done`]), so it may ask again.
+pub fn stop_passkey(state: &mut State, conn: u64) {
+    if state.files.passkey != Some(conn) {
+        return;
+    }
+    if let Some(launcher) = state.files.launcher.as_ref().filter(|launcher| launcher.version() >= PASSKEY_SINCE) {
+        launcher.stop_passkey();
+    }
+}
+
+/// The launcher said its last word of the passkey asked for on `conn`: it holds nothing of it any more.
+pub fn passkey_done(state: &mut State, conn: u64) {
+    if state.files.passkey == Some(conn) {
+        state.files.passkey = None;
+    }
+}
+
+/// The launcher's first version that takes passkeys.
+const PASSKEY_SINCE: u32 = 5;
+
+/// What a passkey's pipe said next.
+enum Line {
+    Said(String),
+    /// The pipe closed before a whole line.
+    Closed,
+    /// Nothing within the wait.
+    Quiet,
+    Failed,
+}
+
+/// The lines a launcher writes on a pipe whose read end does not block, each at most `most` bytes (a longer one is
+/// taken as none, and the pipe as failed).
+struct Lines {
+    pipe: OwnedFd,
+    most: usize,
+    held: Vec<u8>,
+    closed: bool,
+    /// More came than a word may be: the rest is read and dropped, so the pipe's end is still heard.
+    long: bool,
+}
+
+impl Lines {
+    fn new(pipe: OwnedFd, most: usize) -> Lines {
+        Lines { pipe, most, held: Vec::new(), closed: false, long: false }
+    }
+
+    /// Reads into what it holds until `done` says it has enough, the pipe closes, or `wait` is over: whether it
+    /// read without failing.
+    fn fill(&mut self, wait: Duration, done: impl Fn(&[u8]) -> bool) -> bool {
+        let until = Instant::now() + wait;
+        let mut chunk = [0u8; 4096];
+        while !self.closed && !done(&self.held) {
+            let Some(left) = until.checked_duration_since(Instant::now()) else { return true };
+            let mut waiting = [rustix::event::PollFd::new(&self.pipe, rustix::event::PollFlags::IN)];
+            let timeout = rustix::event::Timespec::try_from(left).ok();
+            if rustix::event::poll(&mut waiting, timeout.as_ref()).is_err() {
+                return false;
+            }
+            match rustix::io::read(&self.pipe, &mut chunk) {
+                Ok(0) => self.closed = true,
+                Ok(n) if !self.long && self.held.len() + n <= 2 * self.most + 2 => {
+                    self.held.extend_from_slice(&chunk[..n])
+                }
+                Ok(_) => self.long = true,
+                Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INTR) => {}
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+
+    /// Its next line, within `wait`.
+    fn next(&mut self, wait: Duration) -> Line {
+        if !self.fill(wait, |held| held.contains(&b'\n')) || self.long {
+            return Line::Failed;
+        }
+        match self.held.iter().position(|&b| b == b'\n') {
+            Some(at) if at <= self.most => {
+                let line: Vec<u8> = self.held.drain(..=at).take(at).collect();
+                String::from_utf8(line).map_or(Line::Failed, Line::Said)
+            }
+            // Longer than a word may be: dropped through its end, so the next line is read as it is.
+            Some(at) => {
+                self.held.drain(..=at);
+                Line::Failed
+            }
+            None if self.closed => Line::Closed,
+            None => Line::Quiet,
+        }
+    }
+
+    /// Everything left once the pipe closed, its last line's end taken off (empty when it is not a word that can be
+    /// read: the pipe's end alone still says the launcher holds nothing more); none if it did not close within
+    /// `wait`.
+    fn rest(&mut self, wait: Duration) -> Option<String> {
+        let read = self.fill(wait, |_| false);
+        if !self.closed {
+            return None;
+        }
+        let mut rest = std::mem::take(&mut self.held);
+        while rest.last() == Some(&b'\n') {
+            rest.pop();
+        }
+        let readable = read && !self.long && rest.len() <= self.most;
+        Some(if readable { String::from_utf8(rest).unwrap_or_default() } else { String::new() })
     }
 }
 

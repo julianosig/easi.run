@@ -31,6 +31,10 @@ const SCRIPT_STOP: u8 = 19;
 const NAVIGATE: u8 = 20;
 const NAVIGATED: u8 = 21;
 const NAVIGATE_STOP: u8 = 22;
+const PASSKEY: u8 = 23;
+const PASSKEY_ARMED: u8 = 24;
+const PASSKEY_ENDED: u8 = 25;
+const PASSKEY_STOP: u8 = 26;
 /// The longest injection line, and answer, an `Inject` or `Injected` carries: the display's `u` line with the longest
 /// text it types for the agent ([`crate::MAX_TEXT`] bytes, two hex digits each), with room for the command and its
 /// target.
@@ -66,6 +70,16 @@ pub const MAX_NAVIGATED: usize = MAX_INSPECTION + 8192;
 /// whatever the browser says. The admin waits a little longer than the display.
 pub const NAVIGATE_LOAD: std::time::Duration = std::time::Duration::from_secs(20);
 pub const NAVIGATE_WAIT: std::time::Duration = std::time::Duration::from_secs(38);
+/// The longest request a `Passkey` carries (the passkey, its key among it), and answer a `PasskeyArmed` or a
+/// `PasskeyEnded` does (a passkey a site registered among it).
+pub const MAX_PASSKEY: usize = 16 * 1024;
+/// How long the launcher may take to find the page that shows and set its authenticator up: the display waits that
+/// long for its first word, the admin a little longer. Then how long a passkey stays in the browser at most: the
+/// display has the launcher take it out past it, and waits [`PASSKEY_CLEANUP`] more for its word that it is out.
+pub const PASSKEY_ARM_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+pub const PASSKEY_LIFE: std::time::Duration = std::time::Duration::from_secs(60);
+pub const PASSKEY_CLEANUP: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// How long an `OpenPage` may wait for its answer before it is given up: by the admin for the display's
 /// `PageOpened`, by the display for the launcher's, and by the launcher for Chromium's.
 pub const PAGE_OPEN_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -171,6 +185,17 @@ impl Archive {
     }
 }
 
+/// Text that may hold a passkey's private key: carried as it is, never shown by `Debug`, so no log line that prints a
+/// [`Link`] prints it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Sealed(pub String);
+
+impl std::fmt::Debug for Sealed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Sealed({} bytes)", self.0.len())
+    }
+}
+
 /// What travels on the admin <-> display link.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
@@ -228,6 +253,19 @@ pub enum Link {
     /// if it has not, and is waited for no longer. The display's `Navigated` that follows says the launcher holds
     /// it no more: nothing of it begins after that.
     NavigateStop,
+    /// Admin -> display, the first frame of its connection: a passkey for the page that shows, as JSON (see the
+    /// launcher's `Pages::passkey`): put in a virtual authenticator of that page's for one sign-in or one
+    /// registration, and taken out again. The connection stays open while it is in: closing it takes it out.
+    Passkey { request: Sealed },
+    /// Display -> admin, on a passkey's connection: the launcher's first word, as JSON: the passkey is in (`armed`),
+    /// or why it is not; empty for none.
+    PasskeyArmed { answer: String },
+    /// Display -> admin, on a passkey's connection: the launcher's last word, as JSON: how it ended, whether it is
+    /// out of the browser, and a passkey the site registered; empty for none.
+    PasskeyEnded { answer: Sealed },
+    /// Admin -> display, on a passkey's connection: take it out now (the agent is done, a person is taking control,
+    /// or its time is over). The display's `PasskeyEnded` that follows says whether it is out.
+    PasskeyStop,
     /// Admin -> display, first frame: this connection carries the automation agent's files, as the holder's would,
     /// while no person holds control: downloads, the page's file chooser and uploads. It gets no media and no sound,
     /// and none of its other input is applied.
@@ -313,6 +351,22 @@ impl Link {
                 w.bytes(answer.as_bytes());
             }
             Link::NavigateStop => w.u8(NAVIGATE_STOP),
+            Link::Passkey { request } => {
+                assert!(request.0.len() <= MAX_PASSKEY, "a request of at most MAX_PASSKEY bytes");
+                w.u8(PASSKEY);
+                w.bytes(request.0.as_bytes());
+            }
+            Link::PasskeyArmed { answer } => {
+                assert!(answer.len() <= MAX_PASSKEY, "an answer of at most MAX_PASSKEY bytes");
+                w.u8(PASSKEY_ARMED);
+                w.bytes(answer.as_bytes());
+            }
+            Link::PasskeyEnded { answer } => {
+                assert!(answer.0.len() <= MAX_PASSKEY, "an answer of at most MAX_PASSKEY bytes");
+                w.u8(PASSKEY_ENDED);
+                w.bytes(answer.0.as_bytes());
+            }
+            Link::PasskeyStop => w.u8(PASSKEY_STOP),
             Link::PageOpened { request, opened } => {
                 w.u8(PAGE_OPENED);
                 w.u32(*request);
@@ -430,6 +484,12 @@ impl Link {
                 }
                 Link::Navigated { answer: answer.to_owned() }
             }
+            (PASSKEY, Direction::ClientToServer) => Link::Passkey { request: Sealed(passkey_text(r.rest())?) },
+            (PASSKEY_ARMED, Direction::ServerToClient) => Link::PasskeyArmed { answer: passkey_text(r.rest())? },
+            (PASSKEY_ENDED, Direction::ServerToClient) => {
+                Link::PasskeyEnded { answer: Sealed(passkey_text(r.rest())?) }
+            }
+            (PASSKEY_STOP, Direction::ClientToServer) => Link::PasskeyStop,
             (SCRIPTED, Direction::ServerToClient) => {
                 let answer = std::str::from_utf8(r.rest()).map_err(|_| Error::InvalidValue("utf-8"))?;
                 if answer.len() > MAX_SCRIPTED {
@@ -464,6 +524,15 @@ impl Link {
         r.finish()?;
         Ok(link)
     }
+}
+
+/// A passkey frame's text: UTF-8 of at most [`MAX_PASSKEY`] bytes.
+fn passkey_text(bytes: &[u8]) -> Result<String, Error> {
+    let text = std::str::from_utf8(bytes).map_err(|_| Error::InvalidValue("utf-8"))?;
+    if text.len() > MAX_PASSKEY {
+        return Err(Error::InvalidValue("passkey"));
+    }
+    Ok(text.to_owned())
 }
 
 /// An address the browser may be told to open: https, printable ASCII, at most [`MAX_PAGE_URL`] bytes.
@@ -552,7 +621,9 @@ impl FrameReader {
 
 #[cfg(test)]
 mod tests {
-    use super::{Link, MAX_NAVIGATE, NAVIGATE, output_size_ok, parse_color, parse_output_size};
+    use super::{
+        Link, MAX_NAVIGATE, MAX_PASSKEY, NAVIGATE, PASSKEY, Sealed, output_size_ok, parse_color, parse_output_size,
+    };
     use crate::Direction;
 
     #[test]
@@ -570,6 +641,26 @@ mod tests {
         // Past its bound, a request is refused as it is read.
         let mut long = vec![NAVIGATE];
         long.extend(std::iter::repeat_n(b'a', MAX_NAVIGATE + 1));
+        assert!(Link::decode(&long, Direction::ClientToServer).is_err());
+    }
+
+    #[test]
+    fn a_passkey_goes_one_way_and_its_words_the_other_and_its_key_is_never_shown() {
+        let asked = Link::Passkey { request: Sealed(r#"{"private_key":"c2VjcmV0"}"#.into()) };
+        let body = &asked.encode()[4..];
+        assert_eq!(Link::decode(body, Direction::ClientToServer).unwrap(), asked);
+        assert!(Link::decode(body, Direction::ServerToClient).is_err(), "a display asks no passkey");
+        assert!(!format!("{asked:?}").contains("c2VjcmV0"), "{asked:?}");
+        let armed = Link::PasskeyArmed { answer: r#"{"armed":true}"#.into() };
+        assert_eq!(Link::decode(&armed.encode()[4..], Direction::ServerToClient).unwrap(), armed);
+        assert!(Link::decode(&armed.encode()[4..], Direction::ClientToServer).is_err());
+        let ended = Link::PasskeyEnded { answer: Sealed(r#"{"credential":{"private_key":"a2V5"}}"#.into()) };
+        assert_eq!(Link::decode(&ended.encode()[4..], Direction::ServerToClient).unwrap(), ended);
+        assert!(!format!("{ended:?}").contains("a2V5"));
+        let stop = &Link::PasskeyStop.encode()[4..];
+        assert_eq!(Link::decode(stop, Direction::ClientToServer).unwrap(), Link::PasskeyStop);
+        let mut long = vec![PASSKEY];
+        long.extend(std::iter::repeat_n(b'a', MAX_PASSKEY + 1));
         assert!(Link::decode(&long, Direction::ClientToServer).is_err());
     }
 

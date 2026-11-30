@@ -278,6 +278,9 @@ pub struct Agent {
     pub timeline: Arc<crate::timeline::Timeline>,
     /// The calls running now, and the receipts of those made with a `call_id` (see `calls`).
     pub calls: Arc<crate::calls::Calls>,
+    /// The passkey operation on the session's page (see `passkeys`): while one runs, nobody else takes the session
+    /// until the browser said the passkey is out (see [`Agent::quiesce`], [`Agent::claim_if_idle`]).
+    pub passkey: Arc<crate::passkeys::Slot>,
 }
 
 /// How an agent uses its session, besides the calls placed.
@@ -345,6 +348,7 @@ impl Agent {
             assist: Arc::new(Assist::new(display)),
             timeline: Arc::default(),
             calls: Arc::default(),
+            passkey: Arc::default(),
         }
     }
 
@@ -380,14 +384,47 @@ impl Agent {
             && activity.running == 0
             && activity.last.is_none_or(|at| quiet_since.is_some_and(|since| at <= since));
         // A link held while nothing is counted is a takeover's or a stop's; and with a script the browser is not known
-        // to be done with (see [`Agent::script`]), an idle agent proves nothing about the page.
+        // to be done with (see [`Agent::script`]), an idle agent proves nothing about the page. Nor with a passkey in
+        // it, or on its way in or out: only a takeover, which takes it out first, has the session then.
         let ready = unused
             && !self.unconfirmed.load(Ordering::SeqCst)
+            && !self.passkey.active()
+            && !self.passkey.unconfirmed()
             && matches!(self.link.try_lock().as_deref(), Ok(State::Fresh | State::Open(_)));
         if ready {
             self.gate.block();
         }
         ready
+    }
+
+    /// Reserves the session's passkey operation for `token` (see `passkeys`), giving what tells it the agent ended it:
+    /// none when a person holds control or is taking it, or another operation runs. Under the activity lock, as [`Agent::claim_if_idle`] decides under it: a
+    /// session is either claimed for a person or reserved for the passkey, never both.
+    pub fn reserve_passkey(&self, token: u64) -> Option<tokio::sync::watch::Receiver<bool>> {
+        let activity = self.activity.lock().unwrap();
+        // Nor while any call runs or waits on the session (a chat's, admitted before it was stopped, among them):
+        // none may drive the page once the passkey is in but the operation's own.
+        // And with the same proof an idle claim takes: no script or navigation the browser is not known to be done
+        // with, and a link ready for the next call (a lost one's exec may still be acting).
+        let quiet = activity.running == 0
+            && self.waiting.load(Ordering::SeqCst) == 0
+            && !self.unconfirmed.load(Ordering::SeqCst)
+            && matches!(self.link.try_lock().as_deref(), Ok(State::Fresh | State::Open(_)));
+        if self.is_blocked() || !quiet { None } else { self.passkey.reserve(token) }
+    }
+
+    /// Ends the session's passkey operation, if one runs, for a session being stopped: new calls are blocked for good,
+    /// which takes the passkey out, and the operation's end, a registration's save included, is waited for (bounded).
+    pub async fn end_passkey(&self) {
+        if self.passkey.busy() {
+            self.gate.stop();
+            self.passkey.done(crate::passkeys::Slot::SAVE_BOUND).await;
+        }
+    }
+
+    /// What tells a passkey operation that a takeover (or a stop) began.
+    pub fn stopped(&self) -> Stopped {
+        Stopped(self.gate.clone())
     }
 
     /// A place for one call on this session, or none when [`MAX_CALLS`] calls are waiting or holding their result
@@ -551,6 +588,11 @@ impl Agent {
     /// container was killed and proven stopped. An error means neither proof came and the session must be stopped.
     pub async fn quiesce(&self) -> Result<Quiescence, String> {
         self.gate.block();
+        // A passkey in the page comes out first: its operation, told by the block, takes it out, and the session
+        // changes hands only once the browser said it is out. One it never said so of stops the session.
+        if !self.passkey.settle(2 * QUIESCENCE).await {
+            return Err("a passkey put in the page was not confirmed out: the session cannot change hands".into());
+        }
         let proven = match tokio::time::timeout(QUIESCENCE, self.link.lock()).await {
             // A lost link's exec may still be running its tool: only a proven stop makes the agent quiescent.
             Ok(state) if matches!(*state, State::Lost) => {
@@ -584,7 +626,11 @@ impl Agent {
     /// whose profile is saved next.
     pub async fn quiesce_for_good(&self) -> Result<Quiescence, String> {
         self.gate.stop();
-        self.quiesce().await
+        let quiet = self.quiesce().await;
+        // A passkey a site registered goes to the vault before the session's end lets the admin go: a restart would
+        // lose its only copy.
+        self.passkey.done(crate::passkeys::Slot::SAVE_BOUND).await;
+        quiet
     }
 
     /// Blocks new calls for good (a resume or give-back still under way never unblocks them) and closes an idle link, so

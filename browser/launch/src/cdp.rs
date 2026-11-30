@@ -6,7 +6,8 @@
 //! isolated world, which needs no `Runtime.enable`, the debugger's mark pages look for; taking the page that shows to
 //! an address ([`Pages::navigate`], with that page's lifecycle events on meanwhile); running an agent's script in the
 //! page's own world, as a person's gesture, in a session with developer tools alone ([`Pages::run_script`]); hearing
-//! that a tab's page crashed, and why ([`Crashes`]); saying once Chromium's pages have run what they had to run
+//! that a tab's page crashed, and why ([`Crashes`]); putting a passkey in the page that shows for the agent's one
+//! sign-in or registration, and taking it out again ([`Pages::passkey`], see `passkey`); saying once Chromium's pages have run what they had to run
 //! before, an agent's keys among it ([`Pages::settle`]); and hearing that a page opened a dialog of its own (an
 //! alert, a question, whether to leave it), until which closes the page answers nothing: it is not asked, and whoever
 //! asks the page that shows anything is told so at once ([`Pages::dialog`]).
@@ -310,6 +311,8 @@ struct Opening {
     /// The pages whose lifecycle events a navigation turned on and could not turn off (the queue was full): turned
     /// off when the pages are next read.
     loud: Arc<Mutex<Vec<String>>>,
+    /// The passkey in a page now, from the page that shows being found until its last word (see [`Pages::passkey`]).
+    passkey: Option<crate::passkey::Passkey>,
 }
 
 impl Opening {
@@ -325,8 +328,32 @@ impl Opening {
             self.give_up("timeout");
             return;
         }
-        let Opening { inspection: slot, queue, ids, loud, .. } = self;
+        let Opening { inspection: slot, queue, ids, loud, passkey: holding, .. } = self;
         let Some(inspection) = slot.as_mut().filter(|inspection| inspection.waiting.is_empty()) else { return };
+        // A passkey's page: the one page that shows, with no doubt which, as for a navigation; it is set up there.
+        if let Some(mut passkey) = inspection.passkey.take() {
+            let dialog = inspection.dialog;
+            let shown = sole_visible(&inspection.answers, inspection.missed || dialog).map(|shown| shown.cloned());
+            *slot = None;
+            match shown {
+                Ok(Some((session, said))) => {
+                    let said = serde_json::from_str::<serde_json::Value>(&said).unwrap_or_default();
+                    let url = said["url"].as_str().unwrap_or_default();
+                    let mut send = |method: &str, params: &str| {
+                        queued(queue.as_ref()?, ids, method, params, Some(&session), None).ok()
+                    };
+                    passkey.found(&session, url, &mut send);
+                    if !passkey.done() {
+                        *holding = Some(passkey);
+                    }
+                }
+                Ok(None) if dialog => passkey.refused("dialog"),
+                Ok(None) => passkey.refused("no_page"),
+                Err(()) if dialog => passkey.refused("dialog"),
+                Err(()) => passkey.refused("ambiguous"),
+            }
+            return;
+        }
         if let Some(navigation) = inspection.navigation.as_mut() {
             // The page it navigated loads: its lifecycle says when (see [`Pages::lifecycle`]).
             if navigation.loading() {
@@ -401,6 +428,11 @@ impl Opening {
     fn give_up(&mut self, outcome: &'static str) {
         let Opening { inspection: slot, queue, ids, dialogs, .. } = self;
         let Some(inspection) = slot.as_mut() else { return };
+        if let Some(passkey) = inspection.passkey.take() {
+            *slot = None;
+            passkey.refused(outcome);
+            return;
+        }
         let Some(navigation) = inspection.navigation.as_mut() else {
             *slot = None;
             return;
@@ -595,6 +627,9 @@ struct Inspection {
     script: Option<String>,
     /// For a navigation of the page that shows: the reading first finds that page, as for a script.
     navigation: Option<Navigation>,
+    /// For a passkey: the reading only finds the page that shows, where the passkey is then put (see
+    /// [`Opening::inspected`]).
+    passkey: Option<crate::passkey::Passkey>,
     /// For one asked for a script or a navigation, begun by now or not: what its command is written under.
     hold: Option<Hold>,
     /// Whether a page was not asked, or stopped being asked, because its dialog is open: when no other page says it
@@ -916,6 +951,11 @@ impl Pages {
                 &mut *inner,
                 Opening { generation, began: Some(Instant::now()), queue: Some(queue), ids, ..Opening::default() },
             );
+            // What a passkey put in the browser before went with it.
+            let mut old = old;
+            if let Some(mut passkey) = old.passkey.take() {
+                passkey.gone();
+            }
             (old.pending.into_values().map(|(request, _)| request).collect(), old.fences)
         };
         for request in stale {
@@ -1004,7 +1044,7 @@ impl Pages {
         if serde_json::from_str::<serde_json::Value>(query).is_err() {
             return;
         }
-        self.read(query, None, None, answer);
+        self.read(query, None, None, None, Some(answer));
     }
 
     /// Takes the page shown to the address `request` names (JSON: `url`, and `read`, a question as
@@ -1030,7 +1070,7 @@ impl Pages {
         let navigation = Navigation::to(url, read);
         // No page to ask (the browser is starting, or has none): said, so that whoever asked knows nothing was
         // navigated and may ask again.
-        if let Some(answer) = self.read(SHOWN_QUERY, None, Some(navigation), answer) {
+        if let Some(answer) = self.read(SHOWN_QUERY, None, Some(navigation), None, Some(answer)) {
             no_page(answer);
         }
     }
@@ -1156,7 +1196,7 @@ impl Pages {
     /// ([`Pages::debugged`]): in any other, nothing an agent wrote runs on a page.
     pub fn run_script(&self, script: String, answer: OwnedFd) {
         if self.debugged.load(Ordering::Relaxed) {
-            self.read(SHOWN_QUERY, Some(script), None, answer);
+            self.read(SHOWN_QUERY, Some(script), None, None, Some(answer));
         }
     }
 
@@ -1175,16 +1215,23 @@ impl Pages {
     }
 
     /// Begins a reading of every page: `answer` back when none could be asked (no browser yet, no page of it
-    /// attached, or a queue that takes nothing), and nothing begins.
+    /// attached, or a queue that takes nothing), and nothing begins. A passkey's has no answer of its own (the passkey
+    /// answers): one that cannot begin is refused here.
     fn read(
         &self,
         query: &str,
         script: Option<String>,
         navigation: Option<Navigation>,
-        answer: OwnedFd,
+        passkey: Option<crate::passkey::Passkey>,
+        answer: Option<OwnedFd>,
     ) -> Option<OwnedFd> {
         let mut inner = self.inner.lock().unwrap();
-        let Some(queue) = inner.queue.clone() else { return Some(answer) };
+        let Some(queue) = inner.queue.clone() else {
+            if let Some(passkey) = passkey {
+                passkey.refused("no_page");
+            }
+            return answer;
+        };
         // A page a navigation left telling its lifecycle is asked again to stop, while it is still there.
         let loud = std::mem::take(&mut *inner.loud.lock().unwrap());
         let still: Vec<String> = loud
@@ -1212,10 +1259,15 @@ impl Pages {
             hold: (script.is_some() || navigation.is_some()).then(Hold::default),
             script,
             navigation,
+            passkey,
             dialog,
-            answer: Some(answer),
+            answer,
         };
         if inspection.waiting.is_empty() {
+            if let Some(passkey) = inspection.passkey.take() {
+                passkey.refused(if dialog { "dialog" } else { "no_page" });
+                return None;
+            }
             // Nothing could be asked: only a page whose dialog is open has anything to say, which is said now.
             if !dialog {
                 return inspection.answer.take();
@@ -1361,7 +1413,8 @@ impl Pages {
                 // be the one. If it cannot be asked, which page shows is in doubt.
                 let Opening { inspection, queue, ids, .. } = &mut *inner;
                 let looking = inspection.as_mut().filter(|inspection| {
-                    inspection.navigation.as_ref().is_some_and(|n| n.page.is_none() && n.outcome.is_none())
+                    inspection.passkey.is_some()
+                        || inspection.navigation.as_ref().is_some_and(|n| n.page.is_none() && n.outcome.is_none())
                 });
                 if let Some(inspection) = looking {
                     let asked = queue
@@ -1376,6 +1429,12 @@ impl Pages {
             }
             inner.sessions.remove(session);
             inner.dialogs.remove(session);
+            // The page a passkey is in: what Chromium kept for its session went with it.
+            if inner.passkey.as_ref().is_some_and(|passkey| passkey.session.as_deref() == Some(session))
+                && let Some(mut passkey) = inner.passkey.take()
+            {
+                passkey.gone();
+            }
             // A page that went away mid-reading answers nothing: the reading goes on with the others.
             if let Some(inspection) = inner.inspection.as_mut() {
                 inspection.waiting.retain(|_, (asked, _)| asked != session);
@@ -1418,6 +1477,129 @@ impl Pages {
         if inner.generation == generation {
             inner.frames.insert(session.to_owned());
         }
+    }
+
+    /// Puts a passkey in the page that shows for one sign-in or one registration of the agent's, as `request` asks
+    /// (see `passkey`), answering on `answer`: the page that shows is found as for a navigation, and must be the
+    /// relying party's (https, on its domain or below); a virtual authenticator is set up on that page's session alone,
+    /// with the credential in it for a sign-in, empty for a registration. It stays until [`Pages::stop_passkey`],
+    /// the registration it was for, its page leaving the relying party's scope, or its page going; a counter that
+    /// reaches the request's ceiling takes it out too. Never in a session with developer tools ([`Pages::debugged`]):
+    /// a debugger there could read it. One at a time.
+    pub fn passkey(&self, request: &str, answer: OwnedFd) {
+        if self.debugged.load(Ordering::Relaxed) {
+            return crate::passkey::refuse(answer, "devtools");
+        }
+        let busy = {
+            let inner = self.inner.lock().unwrap();
+            inner.passkey.is_some() || inner.inspection.as_ref().is_some_and(|inspection| inspection.passkey.is_some())
+        };
+        if busy {
+            return crate::passkey::refuse(answer, "busy");
+        }
+        match crate::passkey::Passkey::asked(request, answer) {
+            Ok(passkey) => drop(self.read(SHOWN_QUERY, None, None, Some(passkey), None)),
+            Err(Some((answer, why))) => crate::passkey::refuse(answer, why),
+            Err(None) => {}
+        }
+    }
+
+    /// Takes the passkey out, if one is in or being put in: still looking for its page, it ends at once with nothing
+    /// put in; else the page's authenticators are taken away, and its last word waits for Chromium's answer to that.
+    pub fn stop_passkey(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(passkey) = inner.inspection.as_mut().and_then(|inspection| inspection.passkey.take()) {
+            inner.inspection = None;
+            passkey.refused("stopped");
+            return;
+        }
+        let Opening { passkey: holding, queue, ids, .. } = &mut *inner;
+        let Some(passkey) = holding.as_mut() else { return };
+        let session = passkey.session.clone();
+        let mut send =
+            |method: &str, params: &str| queued(queue.as_ref()?, ids, method, params, session.as_deref(), None).ok();
+        passkey.end("stopped", &mut send);
+        if passkey.done() {
+            *holding = None;
+        }
+    }
+
+    /// Runs `act` on the passkey in a page of Chromium `generation`, with what sends a command to its page; true
+    /// when there is one. It is let go once it said its last word.
+    fn with_passkey(
+        &self,
+        generation: u64,
+        act: impl FnOnce(&mut crate::passkey::Passkey, &mut dyn FnMut(&str, &str) -> Option<u64>) -> bool,
+    ) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.generation != generation {
+            return false;
+        }
+        let Opening { passkey: holding, queue, ids, .. } = &mut *inner;
+        let Some(passkey) = holding.as_mut() else { return false };
+        let session = passkey.session.clone();
+        let mut send =
+            |method: &str, params: &str| queued(queue.as_ref()?, ids, method, params, session.as_deref(), None).ok();
+        let handled = act(passkey, &mut send);
+        if passkey.done() {
+            *holding = None;
+        }
+        handled
+    }
+
+    /// The answer to command `id` of Chromium `generation`, if it was a step of the passkey's: true then.
+    fn passkeying(&self, generation: u64, id: u64, message: &serde_json::Value) -> bool {
+        self.with_passkey(generation, |passkey, send| match passkey.awaited(id) {
+            Some(step) => {
+                passkey.answered(step, message, send);
+                true
+            }
+            None => false,
+        })
+    }
+
+    /// What a page of Chromium `generation` said on `session` of its authenticators (`WebAuthn.credentialAsserted`
+    /// or `WebAuthn.credentialAdded`): for the passkey's page, what it did with the passkey.
+    fn webauthn(&self, generation: u64, session: &str, added: bool, params: &serde_json::Value) {
+        self.with_passkey(generation, |passkey, send| {
+            if passkey.session.as_deref() == Some(session)
+                && let Some(authenticator) = params["authenticatorId"].as_str()
+            {
+                match added {
+                    true => passkey.added(authenticator, &params["credential"], send),
+                    false => passkey.asserted(authenticator, &params["credential"], send),
+                }
+            }
+            true
+        });
+    }
+
+    /// The main frame of the page on `session` of Chromium `generation` went to `url`: the passkey's page leaving
+    /// its relying party's scope takes the passkey out.
+    fn frame_navigated(&self, generation: u64, session: &str, url: &str) {
+        // Still finding the page for a passkey: what this page said of itself was of the document before, so it is
+        // not taken, and which page shows is in doubt unless another has the keyboard.
+        {
+            let mut inner = self.inner.lock().unwrap();
+            let searching = inner.generation == generation
+                && inner.inspection.as_ref().is_some_and(|inspection| inspection.passkey.is_some());
+            if searching && let Some(inspection) = inner.inspection.as_mut() {
+                // Nor anything it still owes of that reading: its answer would be of the document before too.
+                inspection.waiting.retain(|_, (asked, _)| asked != session);
+                inspection.answers.retain(|(said, _)| said != session);
+                inspection.missed = true;
+            }
+            // It may have been the last one awaited: the search ends with what the others said.
+            if searching {
+                inner.inspected();
+            }
+        }
+        self.with_passkey(generation, |passkey, send| {
+            if passkey.session.as_deref() == Some(session) {
+                passkey.navigated(url, send);
+            }
+            true
+        });
     }
 
     /// Asks the running Chromium to close the way a person quitting it does (`Browser.close`), for a saved profile's
@@ -1870,6 +2052,23 @@ impl<W: Write> Commands<W> {
                 }
                 true
             }
+            // What a page's virtual authenticator did: the passkey's page signed in, or registered one.
+            Some(method @ ("WebAuthn.credentialAsserted" | "WebAuthn.credentialAdded")) => {
+                if let (Some((pages, generation)), Some(session)) = (&self.pages, message["sessionId"].as_str()) {
+                    pages.webauthn(*generation, session, method == "WebAuthn.credentialAdded", params);
+                }
+                true
+            }
+            // A page's main frame went to another document: the passkey's page may have left its relying party.
+            Some("Page.frameNavigated") => {
+                let frame = &params["frame"];
+                if let (Some((pages, generation)), Some(session), None, Some(url)) =
+                    (&self.pages, message["sessionId"].as_str(), frame.get("parentId"), frame["url"].as_str())
+                {
+                    pages.frame_navigated(*generation, session, url);
+                }
+                true
+            }
             // A page's process ended under it, said on the page's own session: a navigation of it ends there.
             Some("Inspector.targetCrashed") => {
                 if let (Some((pages, generation)), Some(session)) = (&self.pages, message["sessionId"].as_str()) {
@@ -1890,7 +2089,9 @@ impl<W: Write> Commands<W> {
             // The answer to a page opened: its other pages close; to a step of reading a page; or to an attachment.
             None => {
                 if let (Some((pages, generation)), Some(id)) = (&self.pages, message["id"].as_u64())
-                    && (pages.fenced(*generation, id, message) || pages.inspecting(*generation, id, message))
+                    && (pages.fenced(*generation, id, message)
+                        || pages.inspecting(*generation, id, message)
+                        || pages.passkeying(*generation, id, message))
                 {
                     return true;
                 }
@@ -3241,5 +3442,113 @@ mod tests {
         assert_eq!(sizes.lookup("big.bin", false), Lookup::Wait, "the earlier Chromium's reader is ignored");
         hear(&sizes, generation, &text);
         assert_eq!(sizes.lookup("big.bin", false), Lookup::Size(Some(7)));
+    }
+
+    /// Finds the page that shows among A and B for a passkey: each answers its reading, B showing at `url`.
+    fn passkey_page(pages: &Pages, queued: &Receiver<Command>, url: &str) {
+        for (_, id) in asked(queued, "Page.getFrameTree") {
+            assert!(pages.inspecting(1, id, &tree("OLD")));
+        }
+        for id in asked(queued, "Page.createIsolatedWorld").values() {
+            assert!(pages.inspecting(1, *id, &serde_json::json!({"result": {"executionContextId": 7}})));
+        }
+        for (session, id) in asked(queued, "Runtime.evaluate") {
+            let shows = session == "B";
+            let said = serde_json::json!({"visible": shows, "focused": shows, "url": url}).to_string();
+            assert!(pages.inspecting(1, id, &serde_json::json!({"result": {"result": {"value": said}}})));
+        }
+    }
+
+    /// The commands queued for the passkey, each with its id: all on the page that shows (B).
+    fn passkey_commands(queued: &Receiver<Command>) -> Vec<(u64, String)> {
+        let sent = commands_in(queued);
+        for command in &sent {
+            assert!(command.contains(r#""sessionId":"B""#), "{command}");
+        }
+        sent.iter().map(|c| (id_of(c), c.clone())).collect()
+    }
+
+    #[test]
+    fn a_passkey_goes_into_the_page_that_shows_alone_hears_its_page_and_comes_out_when_the_page_leaves() {
+        let pages = Pages::new(|_, _| {});
+        let (queue, queued) = sync_channel::<Command>(16);
+        pages.begin(1, queue, Arc::new(AtomicU64::new(0)));
+        pages.page_session(1, "A", true);
+        pages.page_session(1, "B", true);
+        let (reading, writing) = rustix::pipe::pipe().unwrap();
+        let request = r#"{"mode":"sign_in","rp_id":"example.com","credential":{"credentialId":"Yw==","isResidentCredential":true,"rpId":"example.com","privateKey":"S0VZ","userHandle":"dQ==","signCount":-1}}"#;
+        pages.passkey(request, writing);
+        // A second one meanwhile is refused at once.
+        let (busy, second) = rustix::pipe::pipe().unwrap();
+        pages.passkey(request, second);
+        assert_eq!(crate::passkey::lines(busy)[0]["error"], "busy");
+        passkey_page(&pages, &queued, "https://login.example.com/");
+        let sent = passkey_commands(&queued);
+        assert!(
+            sent[0].1.contains("WebAuthn.enable") && sent[1].1.contains("WebAuthn.addVirtualAuthenticator"),
+            "{sent:?}"
+        );
+        assert!(pages.passkeying(1, sent[0].0, &serde_json::json!({"result": {}})));
+        assert!(pages.passkeying(1, sent[1].0, &serde_json::json!({"result": {"authenticatorId": "AU"}})));
+        let sent = passkey_commands(&queued);
+        assert!(sent[0].1.contains("WebAuthn.addCredential") && sent[0].1.contains(r#""authenticatorId":"AU""#));
+        assert!(pages.passkeying(1, sent[0].0, &serde_json::json!({"result": {}})));
+        // What another page's authenticator does is not the passkey's; its own page's is.
+        pages.webauthn(1, "A", false, &serde_json::json!({"authenticatorId": "AU", "credential": {"signCount": 7}}));
+        // A counterless credential signs saying -1.
+        pages.webauthn(
+            1,
+            "B",
+            false,
+            &serde_json::json!({"authenticatorId": "AU", "credential": {"credentialId": "Yw==", "signCount": -1}}),
+        );
+        pages.frame_navigated(1, "A", "https://evil.test/");
+        assert!(commands_in(&queued).is_empty(), "another page's navigation takes nothing out");
+        pages.frame_navigated(1, "B", "https://evil.test/");
+        let sent = passkey_commands(&queued);
+        assert!(sent[0].1.contains("WebAuthn.clearCredentials") && sent[2].1.contains("WebAuthn.disable"), "{sent:?}");
+        for (id, _) in &sent {
+            assert!(pages.passkeying(1, *id, &serde_json::json!({"result": {}})));
+        }
+        assert!(pages.inner.lock().unwrap().passkey.is_none(), "let go once it said its last word");
+        let said = crate::passkey::lines(reading);
+        assert_eq!(said[0], serde_json::json!({"armed": true, "url": "https://login.example.com/"}));
+        assert_eq!(said[1], serde_json::json!({"outcome": "left", "count": null, "asserted": true, "cleanup": "done"}));
+    }
+
+    #[test]
+    fn a_passkey_is_refused_in_a_session_with_developer_tools_and_gone_with_its_page_or_its_browser() {
+        let pages = Pages::new(|_, _| {});
+        let (queue, queued) = sync_channel::<Command>(16);
+        pages.begin(1, queue.clone(), Arc::new(AtomicU64::new(0)));
+        pages.page_session(1, "A", true);
+        pages.page_session(1, "B", true);
+        let request = r#"{"mode":"register","rp_id":"example.com"}"#;
+        // Its page closes while it is in: nothing left to take out.
+        let (reading, writing) = rustix::pipe::pipe().unwrap();
+        pages.passkey(request, writing);
+        passkey_page(&pages, &queued, "https://example.com/");
+        let sent = passkey_commands(&queued);
+        assert!(pages.passkeying(1, sent[1].0, &serde_json::json!({"result": {"authenticatorId": "AU"}})));
+        pages.page_session(1, "B", false);
+        let said = crate::passkey::lines(reading);
+        assert_eq!(
+            said[1],
+            serde_json::json!({"outcome": "gone", "count": null, "asserted": false, "cleanup": "done"})
+        );
+        // The browser relaunches while one is in: it went with the browser.
+        pages.page_session(1, "B", true);
+        let (reading, writing) = rustix::pipe::pipe().unwrap();
+        pages.passkey(request, writing);
+        passkey_page(&pages, &queued, "https://example.com/");
+        let _ = passkey_commands(&queued);
+        pages.begin(2, queue, Arc::new(AtomicU64::new(0)));
+        assert_eq!(crate::passkey::lines(reading)[1]["cleanup"], "done");
+        // Developer tools: refused, nothing asked.
+        pages.debugged();
+        let (reading, writing) = rustix::pipe::pipe().unwrap();
+        pages.passkey(request, writing);
+        assert_eq!(crate::passkey::lines(reading)[0], serde_json::json!({"armed": false, "error": "devtools"}));
+        assert!(commands_in(&queued).is_empty());
     }
 }

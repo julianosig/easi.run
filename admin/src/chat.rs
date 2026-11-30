@@ -323,6 +323,16 @@ pub async fn open(app: &Shared, session: &str, account: &str) -> Result<Account,
         if chat.is_some() {
             return Err(busy());
         }
+        // A passkey in the page is the token's that started the session, which a chat beside it could use: none
+        // starts until it is out. Decided under the chat's lock, which an agent reserving a passkey takes after its
+        // reservation, so one of the two always sees the other.
+        if session.agent.passkey.busy() || session.agent.passkey.unconfirmed() {
+            return Err(refused(
+                StatusCode::CONFLICT,
+                Code::ChatBusy,
+                "a passkey is in this session's page; start the chat once it is out",
+            ));
+        }
         *chat = Some(Chat { account: account.clone(), generation: rand::random(), terminal: 0, serving: None });
     }
     let dir = directory(app, &session.id);

@@ -1893,3 +1893,212 @@ async fn the_pinned_tools_are_the_live_driver_s() {
     let out = std::process::Command::new("python3").args([script, "--check"]).output().expect("python3 runs");
     assert!(out.status.success(), "scripts/tools.py --check: {}", String::from_utf8_lossy(&out.stderr));
 }
+
+/// The bench's passkey vault on the host's loopback (compose.bench.yaml), and the bearer it takes.
+const VAULT: &str = "https://127.0.0.1:9446";
+const VAULT_TOKEN: &str = "bench-vault-token";
+const PASSKEY_PAGE: &str = "https://fixture.bench/passkey.html";
+
+/// Accepts the vault's certificate, made as it started: the tests only read what it keeps.
+#[derive(Debug)]
+struct AnyCertificate;
+
+impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
+    fn verify_server_cert(
+        &self,
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &[rustls::pki_types::CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+    fn verify_tls13_signature(
+        &self,
+        _: &[u8],
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::ring::default_provider().signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// Every private key the bench vault holds, in each form one could take: base64url (as the vault keeps it) and
+/// standard base64 (as Chromium says it).
+async fn vault_keys() -> Vec<String> {
+    use base64::Engine;
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let tls = rustls::ClientConfig::builder()
+        .dangerous()
+        .with_custom_certificate_verifier(std::sync::Arc::new(AnyCertificate))
+        .with_no_client_auth();
+    let http = reqwest::Client::builder().use_preconfigured_tls(tls).build().expect("a client");
+    let said: Value = http
+        .get(format!("{VAULT}/debug/keys"))
+        .bearer_auth(VAULT_TOKEN)
+        .send()
+        .await
+        .expect("the bench vault answers")
+        .json()
+        .await
+        .expect("its keys");
+    let mut forms = Vec::new();
+    for key in said["private_keys"].as_array().expect("its keys") {
+        let url = key.as_str().expect("a key");
+        let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(url).expect("base64url");
+        forms.push(url.to_owned());
+        forms.push(base64::engine::general_purpose::STANDARD.encode(&bytes));
+        // Long enough a piece of either that no unrelated text holds it.
+        forms.push(url[8..40].to_owned());
+    }
+    forms
+}
+
+/// Clicks the page's button named `name`, by its row in the window's tree.
+async fn click_button(agent: &Agent, session: &str, target: &Value, name: &str) {
+    let wanted = format!("] button \"{name}\"");
+    let token = common::until!(40, Duration::from_millis(250), {
+        let (status, read) = agent.tool(session, "get_window_state", target.clone()).await;
+        let markdown = read["structuredContent"]["tree_markdown"].as_str().unwrap_or_default().to_owned();
+        let row = markdown.lines().find(|line| line.contains(&wanted)).map(str::to_owned);
+        let index = row.and_then(|row| Some(row.split_once('[')?.1.split_once(']')?.0.to_owned()));
+        let snapshot = read["structuredContent"]["snapshot_id"].as_str().map(str::to_owned);
+        index.zip(snapshot).filter(|_| status == StatusCode::OK).map(|(index, snapshot)| format!("{snapshot}:{index}"))
+    });
+    let token = token.unwrap_or_else(|| panic!("no button {name:?} in the window's tree"));
+    let mut click = target.clone();
+    click["element_token"] = json!(token);
+    let (status, clicked) = agent.tool(session, "click", click).await;
+    assert!(status == StatusCode::OK && clicked["isError"] != true, "{clicked}");
+}
+
+/// The fixture page's status line, as the agent reads it.
+async fn page_status(agent: &Agent, session: &str) -> String {
+    let (_, read) = agent.tool(session, "inspect_page", json!({"selector": "#status"})).await;
+    read["structuredContent"]["elements"][0]["text"].as_str().unwrap_or_default().to_owned()
+}
+
+/// An agent registers a passkey on a site through the installation's vault and signs in with it twice: the site
+/// verifies each ceremony (webauthn-rs: the signature, the origin, a counter that moves on), the vault keeps the
+/// passkey the site made, the passkey is out of the page after each, and a person taking control takes it out too.
+/// A page outside the relying party's domain gets none. No answer, the timeline, or the admin's log ever holds a key.
+#[tokio::test]
+#[ignore = "needs the bench stack: scripts/e2e.sh"]
+async fn an_agent_registers_a_passkey_through_the_vault_and_signs_in_with_it_and_no_key_shows_anywhere() {
+    let admin = Admin::login().await;
+    let agent = agent(&admin, "passkeys").await;
+    let (status, started) = agent.rest(Method::POST, "/api/agent/sessions", Some(json!({"url": PASSKEY_PAGE}))).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let session = started["id"].as_str().unwrap().to_owned();
+    admin.adopt(&session);
+    admin.wait_title(&session, "Passkey").await;
+    let (pid, window) = admin.wait_windows(&session, "the page's window", common::first_window).await;
+    let target = json!({"pid": pid, "window_id": window});
+    let mut answers: Vec<String> = Vec::new();
+    let mut tool = async |name: &str, arguments: Value| {
+        let (status, answer) = agent.tool(&session, name, arguments).await;
+        assert_eq!(status, StatusCode::OK, "{name}: {answer}");
+        answers.push(answer.to_string());
+        answer
+    };
+    let ended = |answer: &Value| answer["structuredContent"]["state"] == "ended";
+
+    // Out of the relying party's domain: refused, nothing put in.
+    let (status, wrong) = agent.tool(&session, "arm_passkey", json!({"rp_id": "example.com", "register": true})).await;
+    assert_ne!(status, StatusCode::OK, "{wrong}");
+    assert!(wrong.to_string().contains("not the site's"), "{wrong}");
+
+    let listed = tool("list_passkeys", json!({"rp_id": "fixture.bench"})).await;
+    assert_eq!(listed["structuredContent"]["register"], true, "{listed}");
+    let before = listed["structuredContent"]["credentials"].as_array().unwrap().len();
+
+    // Registration: armed, the site's own button, the site verifies it, and the vault keeps it.
+    let armed = tool("arm_passkey", json!({"rp_id": "fixture.bench", "register": true})).await;
+    assert_eq!(armed["structuredContent"]["armed"], true, "{armed}");
+    assert_eq!(armed["structuredContent"]["origin"], "https://fixture.bench", "its origin alone");
+    click_button(&agent, &session, &target, "Register passkey").await;
+    let said = common::until!(40, Duration::from_millis(250), {
+        Some(page_status(&agent, &session).await)
+            .filter(|said| said.starts_with("registered") || said.starts_with("failed"))
+    });
+    assert_eq!(said.as_deref(), Some("registered alice"));
+    let registered =
+        common::until!(40, Duration::from_millis(250), Some(tool("passkey_status", json!({})).await).filter(ended))
+            .expect("the registration ended");
+    let status = &registered["structuredContent"];
+    assert_eq!(status["outcome"], "registered", "{registered}");
+    assert!(status.get("error").is_none(), "{registered}");
+    let id = status["saved_id"].as_str().expect("the vault's id").to_owned();
+    let listed = tool("list_passkeys", json!({"rp_id": "fixture.bench"})).await;
+    let credentials = listed["structuredContent"]["credentials"].as_array().unwrap().clone();
+    assert_eq!(credentials.len(), before + 1, "{listed}");
+    assert!(credentials.iter().any(|c| c["id"] == id.as_str() && c["user_name"] == "alice"), "{listed}");
+
+    // Two sign-ins: each verified by the site, the second's counter past the first's.
+    let mut counters = Vec::new();
+    for _ in 0..2 {
+        let armed = tool("arm_passkey", json!({"rp_id": "fixture.bench", "id": id})).await;
+        assert_eq!(armed["structuredContent"]["armed"], true, "{armed}");
+        click_button(&agent, &session, &target, "Sign in with passkey").await;
+        let said = common::until!(40, Duration::from_millis(250), {
+            Some(page_status(&agent, &session).await)
+                .filter(|said| said.starts_with("signed in") || said.starts_with("failed"))
+        });
+        let said = said.unwrap_or_default();
+        let counter: u64 = said
+            .strip_prefix("signed in as alice, counter ")
+            .and_then(|c| c.parse().ok())
+            .unwrap_or_else(|| panic!("{said}"));
+        counters.push(counter);
+        let out = tool("end_passkey", json!({})).await;
+        let status = &out["structuredContent"];
+        assert_eq!(
+            (&status["state"], &status["outcome"], &status["signed"]),
+            (&json!("ended"), &json!("stopped"), &json!(true)),
+            "{out}"
+        );
+        assert!(status.get("error").is_none(), "taken out, and the browser said so: {out}");
+    }
+    assert!(counters[1] > counters[0] && counters[0] > 1, "{counters:?}");
+
+    // A person taking control takes it out first, and gets control.
+    let armed = tool("arm_passkey", json!({"rp_id": "fixture.bench", "id": id})).await;
+    assert_eq!(armed["structuredContent"]["armed"], true, "{armed}");
+    let person = admin.watch(&session, 0).await;
+    person.wait_lease(LeaseHolder::Agent).await;
+    let held = admin.take(&session, &person).await;
+    assert!(held > 0);
+    let taken = tool("passkey_status", json!({})).await;
+    let status = &taken["structuredContent"];
+    assert_eq!((&status["state"], &status["outcome"]), (&json!("ended"), &json!("stopped")), "{taken}");
+    assert!(status.get("error").is_none(), "{taken}");
+    admin.hand_back(&session, &person).await;
+    person.close().await;
+
+    // No key anywhere: the answers, the session's timeline, the admin's log.
+    let keys = vault_keys().await;
+    assert!(!keys.is_empty());
+    let timeline = admin.get(&format!("/api/sessions/{session}/timeline")).await.expect("its timeline").to_string();
+    let (_, logs) = docker(&["logs", "easi-run-bench-admin-1"]);
+    for key in &keys {
+        for answer in &answers {
+            assert!(!answer.contains(key.as_str()), "a key in an answer: {answer}");
+        }
+        assert!(!timeline.contains(key.as_str()), "a key in the timeline");
+        assert!(!logs.contains(key.as_str()), "a key in the admin's log");
+    }
+    assert!(timeline.contains("fixture.bench"), "the passkey calls name their site: {timeline}");
+    admin.stop(&session).await;
+}
