@@ -1851,6 +1851,35 @@ async fn a_page_larger_than_one_read_comes_whole_by_its_continuations() {
     admin.stop(&session).await;
 }
 
+/// A deeply nested page reads at once. The reply describing its document nests two JSON levels for each of the page's:
+/// past about 63 the driver's release could not parse it, so its read waited out the call's 20 seconds and came back
+/// from its bounded-depth fallback, incomplete; past about 150 Chrome refuses to write it, which the release passed on
+/// as a refusal to read the page. With scripts/patches/cua-driver-deep-replies.patch the first reads whole, and the
+/// second takes the bounded-depth read at once, saying it is incomplete.
+#[tokio::test]
+#[ignore = "needs the bench stack: scripts/e2e.sh"]
+async fn a_deeply_nested_page_reads_at_once() {
+    let admin = Admin::login().await;
+    for (depth, whole) in [(100, true), (200, false)] {
+        let deep = format!(
+            "let box = document.body; for (let n = 0; n < {depth}; n++) {{ \
+            const inner = document.createElement('div'); box.append(inner); box = inner; }} \
+            box.innerHTML = '<button>Deep down</button>'; 'nested'"
+        );
+        let (session, page) = page_to_read(&admin, &deep).await;
+        let started = std::time::Instant::now();
+        let read = admin.agent(&session, "get_browser_state", page).await.expect("a read");
+        let elapsed = started.elapsed();
+        let read = &read["structuredContent"];
+        assert_eq!(read["status"], "ok", "{depth} levels: {read}");
+        assert_eq!(read["snapshot"]["complete"], whole, "{depth} levels: {}", read["snapshot"]);
+        let outline = read["outline"].as_str().unwrap_or_default();
+        assert!(outline.contains("Deep down"), "{depth} levels: {read}");
+        assert!(elapsed < Duration::from_secs(10), "{depth} levels: the read took {elapsed:?}");
+        admin.stop(&session).await;
+    }
+}
+
 /// The pinned tool snapshot (`admin/src/tools.json`) is what the agent image's driver lists today for those tools:
 /// checked by the script that writes it, through the same handshake.
 /// A window whose tabs share one title still names the tab it shows: the driver's release proves the selected tab only

@@ -15,7 +15,7 @@ ARG BROWSER_BASE=browser-base
 # (scripts/driver.sh), so that no other build compiles it again. CUA_DRIVER names what the agent image takes it from:
 # that image by digest, or the `driver` stage, which builds it here (`--build-arg CUA_DRIVER=driver`). Its recipe is
 # the version and commit below and the patches in scripts/patches; the agent image refuses a driver built from another.
-ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.62.1-3f69010ccd90-d6ff7045f646@sha256:7cae1a0967674efd6566a0b3a19c41a97ce915e1b3d4e26202ad70821d9485b5
+ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.62.1-3f69010ccd90-39c609143ebc@sha256:ddecc90ace6ec26d5b503ca3164a844defb6f76e90af4ed48292d2afd9e80bbb
 ARG CUA_DRIVER_VERSION=0.62.1
 ARG CUA_DRIVER_COMMIT=3f69010ccd901a04ecf7b009b2b95400c3cb4ab8
 
@@ -23,7 +23,7 @@ ARG CUA_DRIVER_COMMIT=3f69010ccd901a04ecf7b009b2b95400c3cb4ab8
 # loads each member, built or not), the patched dependencies, and the Wayland protocol the crates generate code from;
 # so a change to the client, a test, or a fixture leaves the stages below cached. display/Dockerfile and
 # bench/Dockerfile copy the same.
-FROM docker.io/library/rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS workspace
+FROM docker.io/library/rust:1.100.1-trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5 AS workspace
 WORKDIR /src
 COPY --parents Cargo.toml Cargo.lock admin/Cargo.toml admin/src affinity/Cargo.toml affinity/src agent/Cargo.toml \
     agent/src bench/Cargo.toml bench/src browser/launch/Cargo.toml browser/launch/build.rs browser/launch/src \
@@ -40,7 +40,7 @@ RUN /skeleton.sh /src
 # The runtime programs' dependencies, compiled from the skeleton into this stage's own layer (no cache mount): a CI
 # runner keeps image layers between runs but no cargo target directory, so a source change then compiles the
 # workspace's crates alone. The skeleton's own crates are cleaned away, so none of them stands in for the real one.
-FROM docker.io/library/rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS deps
+FROM docker.io/library/rust:1.100.1-trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5 AS deps
 WORKDIR /src
 COPY --from=skeleton /src ./
 RUN --mount=type=cache,id=cargo-registry-main,target=/usr/local/cargo/registry,sharing=locked \
@@ -95,7 +95,7 @@ RUN set -eu; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y -
     mv google-chrome-stable_*_amd64.deb google-chrome-stable.deb
 
 # The admin web application and its client.
-FROM docker.io/library/node:26@sha256:f8e5d4bb28fa55c74f1345166a082a10b7c68f22304350c1ce0d18358ae94996 AS client
+FROM docker.io/library/node:26@sha256:6d0ae40489ede3f88e546051a5cfb39e4f84390909f8966590da1956b37ad65c AS client
 WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -141,10 +141,15 @@ ENTRYPOINT ["/usr/local/bin/admin"]
 # - cua-driver-editable-value.patch: a window read gives a labelled text field of a page (an input, a text area, the
 #   address bar) what it holds as its value, which Chrome says through the field's text and editable state rather than
 #   the editable-text interface the release looks for (trycua/cua#8517, kept to text fields, and a text area's lines
-#   kept on its row); a password field's text is never shown.
+#   kept on its row); a password field's text is never shown;
+# - cua-driver-deep-replies.patch: a read of a page nested past about 63 levels comes at once and whole, where
+#   DevTools' description of it was too deep for the release's JSON parser (the read waited out its 20 seconds, then
+#   answered from its bounded-depth read, incomplete); past about 150 levels, which Chrome refuses to describe, a
+#   `semantic_v2` read takes that bounded-depth read at once (incomplete, and saying so) where the release refused it,
+#   and a `dom_refs_v1` read still refuses (trycua/cua#8340, released in 0.72.0).
 # The source is the release's tag by its commit, which names every byte fetched, and of it only the driver's
 # workspace and what its build reads beside it.
-FROM docker.io/library/rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS driver-build
+FROM docker.io/library/rust:1.100.1-trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5 AS driver-build
 ARG CUA_DRIVER_VERSION
 ARG CUA_DRIVER_COMMIT
 RUN apt-get update \

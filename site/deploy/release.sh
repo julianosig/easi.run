@@ -56,7 +56,7 @@ done
 # Node 26, as every Node workload here runs, whatever the host has, pinned by digest like every base image (bump the
 # tag and digest together). HOME=/tmp keeps npm's cache writable for any uid.
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_update_notifier=false -v "$repo:/w" -w /w/site \
-  docker.io/library/node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 \
+  docker.io/library/node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 \
   sh -c 'npm ci --no-audit --no-fund && npm run build'
 version="$(date -u +%Y%m%d%H%M%S)"
 mkdir "$releases/$version"
