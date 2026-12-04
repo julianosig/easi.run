@@ -58,7 +58,7 @@ jobs:
           # A runner is thrown away whole: removing the builder at its end only costs time (5–27 s).
           cleanup: false
           driver-opts: |
-            image=moby/buildkit:v0.35.0@sha256:aa632b921ef07411d2cb77292cd34213d4f7b384001d6fceef1e1f25bf9752bb
+            image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
       # The images a server runs (the bench profile's fixture host and KasmVNC baseline ship nowhere, and nothing here
       # runs them), as `docker compose build` builds them, with their layers in the GitHub Actions cache: a scope for
       # each (one would overwrite another's), written by main's pushes and read by every run. The scopes change each
@@ -148,7 +148,7 @@ jobs:
           # A runner is thrown away whole: removing the builder at its end only costs time (5–27 s).
           cleanup: false
           driver-opts: |
-            image=moby/buildkit:v0.35.0@sha256:aa632b921ef07411d2cb77292cd34213d4f7b384001d6fceef1e1f25bf9752bb
+            image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
       - id: images
         env:
           WEEK: ${{ needs.images.outputs.week }}
