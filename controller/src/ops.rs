@@ -53,14 +53,23 @@ const MAX_USAGE_ANSWER: usize = 256;
 /// How long a chat's start waits for the other accounts to be settled (see `settle_others`) before it goes on.
 const SETTLE_WAIT: Duration = Duration::from_secs(10);
 
-/// The bytes a runner's count says: the digits its answer starts with, before a tab. What it says is its own, never
-/// trusted for more than a number to show.
-fn counted(said: &[u8]) -> Option<u64> {
-    let digits = said.iter().take_while(|b| b.is_ascii_digit()).count();
-    if digits == 0 || said.get(digits) != Some(&b'\t') {
-        return None;
+/// The bytes a runner's count says, each line `<digits>\t<label>`: the session's (its first line labelled otherwise,
+/// as a runner from before the account was counted says it) and the account home's (`account`), each on its own,
+/// none for a line not so made. What it says is its own, never trusted for more than numbers to show.
+fn counted(said: &[u8]) -> (Option<u64>, Option<u64>) {
+    let (mut session, mut account) = (None, None);
+    for line in said.split(|b| *b == b'\n') {
+        let digits = line.iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits == 0 || line.get(digits) != Some(&b'\t') {
+            continue;
+        }
+        let Some(bytes) = std::str::from_utf8(&line[..digits]).ok().and_then(|n| n.parse().ok()) else { continue };
+        match &line[digits + 1..] {
+            b"account" => account = account.or(Some(bytes)),
+            _ => session = session.or(Some(bytes)),
+        }
     }
-    std::str::from_utf8(&said[..digits]).ok()?.parse().ok()
+    (session, account)
 }
 
 pub type ExecOutput = Pin<Box<dyn Stream<Item = Result<LogOutput, DockerError>> + Send>>;
@@ -917,8 +926,9 @@ impl Controller {
         Ok(json!({ "ok": true }))
     }
 
-    /// What the chat's session folder takes on disk, in bytes, as its runner counts it: none when the runner does not
-    /// say within [`USAGE_WAIT`] (a folder of very many files), which is an answer too.
+    /// What the chat's session folder (with its conversations) and its account's home take on disk, in bytes, as its
+    /// runner counts them: none for one the runner does not say within [`USAGE_WAIT`] (very many files), which is an
+    /// answer too.
     pub async fn chat_usage(&self, id: &SessionId) -> OpResult {
         let (_, mut output, _input) = self.attach_exec(id, Exec::ChatUsage).await?;
         let mut said = Vec::new();
@@ -933,7 +943,8 @@ impl Controller {
             }
         };
         let _ = tokio::time::timeout(USAGE_WAIT, told).await;
-        Ok(json!({ "ok": true, "bytes": counted(&said) }))
+        let (bytes, account_bytes) = counted(&said);
+        Ok(json!({ "ok": true, "bytes": bytes, "account_bytes": account_bytes }))
     }
 
     /// Removes an account's home, unless a chat is using it (Docker refuses then). An absent home is a removed one.
@@ -1301,14 +1312,26 @@ mod tests {
     use bollard::models::{ContainerCpuStats, ContainerCpuUsage, ContainerMemoryStats};
 
     #[test]
-    fn a_folder_s_count_is_the_number_its_runner_s_answer_starts_with() {
-        assert_eq!(counted(b"4096\t/home/runner/work/0123456789ab\n"), Some(4096));
-        assert_eq!(counted(b"18446744073709551615\t/x\n"), Some(u64::MAX));
+    fn a_folder_s_and_an_account_s_counts_are_each_the_number_of_their_own_line() {
+        assert_eq!(
+            counted(b"4096\t/home/runner/work/0123456789ab\n"),
+            (Some(4096), None),
+            "an older runner's one line"
+        );
+        assert_eq!(counted(b"18446744073709551615\ttotal\n"), (Some(u64::MAX), None));
+        assert_eq!(counted(b"4096\ttotal\n8192\taccount\n"), (Some(4096), Some(8192)));
+        assert_eq!(counted(b"8192\taccount\n4096\ttotal\n"), (Some(4096), Some(8192)), "in either order");
+        assert_eq!(counted(b"8192\taccount\n"), (None, Some(8192)), "each on its own");
         for none in
             [&b""[..], b"\t/x", b"12", b"12 /x", b"-1\t/x", b"1e3\t/x", b"18446744073709551616\t/x", b"du: no\n"]
         {
-            assert_eq!(counted(none), None, "{:?}", String::from_utf8_lossy(none));
+            assert_eq!(counted(none), (None, None), "{:?}", String::from_utf8_lossy(none));
         }
+        assert_eq!(
+            counted(b"du: no\n12\ttotal\n-3\taccount\n"),
+            (Some(12), None),
+            "a line not so made counts for nothing"
+        );
     }
 
     /// A controller whose Docker Engine is unreachable (`/dev/null` is no socket), allowed `max_sessions` sessions and

@@ -158,8 +158,10 @@ impl Controller {
     }
 
     /// What the session's folder takes on disk, in bytes, as its chat's runner counts it: none when it does not say.
-    pub async fn chat_usage(&self, session: &str) -> Result<Option<u64>, String> {
-        self.session_request("chat_usage", session).await.map(|(answer, _)| answer["bytes"].as_u64())
+    /// What the chat's session folder (with its conversations) and its account's home take, each if counted.
+    pub async fn chat_usage(&self, session: &str) -> Result<(Option<u64>, Option<u64>), String> {
+        let (answer, _) = self.session_request("chat_usage", session).await?;
+        Ok((answer["bytes"].as_u64(), answer["account_bytes"].as_u64()))
     }
 
     /// Removes an account's home.

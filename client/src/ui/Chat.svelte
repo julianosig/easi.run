@@ -90,19 +90,30 @@
   const uid = $props.id();
   // Whether the "hide while you hold control" explanation stays open: on a tap, where nothing hovers.
   let explaining = $state(false);
-  // What the session's folder takes on disk (admin/src/chat.rs, `folder`): every account's chat in the session works
-  // in it. Asked as the chat shows and each minute while it does; a count that did not come shows nothing.
+  // What the session's folder takes on disk (admin/src/chat.rs, `folder`), every account's chat in the session working
+  // in it, and what this chat's account's home takes besides. Asked as the chat shows and each minute while it does, for
+  // this session and account: another account's chat starts again from nothing. A count that did not come shows nothing.
   let folderBytes: number | null = $state(null);
+  let accountBytes: number | null = $state(null);
+  // The account alone, not the chat's whole record, which every change of the session's state replaces.
+  const account = $derived(chat.account);
   let aboutFolder = $state(false);
   // Escape closes its explanation under a pointer too, until the pointer has left.
   let folderHushed = $state(false);
   $effect(() => {
     if (!shown) return;
+    // Read here, so another account's chat in this place asks anew.
+    void account;
     let gone = false;
+    folderBytes = null;
+    accountBytes = null;
+    const count = (bytes: unknown) => (typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0 ? bytes : null);
     const ask = () =>
-      api<{ bytes: number | null }>('GET', `/api/sessions/${id}/chat/folder`).then(
+      api<{ bytes?: unknown; account_bytes?: unknown }>('GET', `/api/sessions/${id}/chat/folder`).then(
         (answer) => {
-          if (!gone) folderBytes = answer.bytes;
+          if (gone) return;
+          folderBytes = count(answer?.bytes);
+          accountBytes = count(answer?.account_bytes);
         },
         () => {},
       );
@@ -367,13 +378,19 @@
       <span class="truncate text-sm font-semibold">{t(`chat.product.${chat.product}`)}</span>
       <span class="shrink-[99999] truncate text-[13px] text-muted">{chat.name}</span>
     </span>
-    <!-- The session's folder: what it takes, and what it is on a hover or a tap. A narrow panel does without it. -->
-    {#if folderBytes !== null}
+    <!-- The session's folder and the account's home: what each takes, and what they are on a hover or a tap. A narrow
+         panel does without it. -->
+    {#if folderBytes !== null || accountBytes !== null}
       <span class="group relative hidden shrink-0 @xl:block">
         <button
           type="button"
           class="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-[13px] tabular-nums text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          aria-label={t('chat.folder', { size: formatSize(folderBytes, i18n.locale) })}
+          aria-label={[
+            folderBytes !== null ? t('chat.folder', { size: formatSize(folderBytes, i18n.locale) }) : '',
+            accountBytes !== null ? t('chat.account', { size: formatSize(accountBytes, i18n.locale) }) : '',
+          ]
+            .filter(Boolean)
+            .join('. ')}
           aria-describedby="{uid}-folder-help"
           aria-expanded={aboutFolder}
           onclick={() => (aboutFolder = !aboutFolder)}
@@ -386,7 +403,11 @@
           }}
         >
           <Icon d={ICONS.folder} class="size-4" />
-          <span aria-hidden="true">{formatSize(folderBytes, i18n.locale)}</span>
+          <span aria-hidden="true">
+            <!-- What each number is: always for one alone, which could pass for the other; for both, only where the header
+                 has room, their order and full words (in the label and the help) telling them apart. -->
+            {#if folderBytes !== null}<span class={accountBytes !== null ? 'hidden @3xl:inline' : ''}>{t('chat.folder.short')}{' '}</span>{formatSize(folderBytes, i18n.locale)}{/if}{#if folderBytes !== null && accountBytes !== null}{' · '}{/if}{#if accountBytes !== null}<span class={folderBytes !== null ? 'hidden @3xl:inline' : ''}>{t('chat.account.short')}{' '}</span>{formatSize(accountBytes, i18n.locale)}{/if}
+          </span>
         </button>
         <span
           id="{uid}-folder-help"
@@ -397,7 +418,10 @@
               ? 'invisible opacity-0'
               : 'invisible opacity-0 group-hover:visible group-hover:opacity-100'}"
         >
-          {t('chat.folder.help')}
+          <!-- Each count by its name, so one shown alone says which it is. -->
+          {#if folderBytes !== null}<span class="block font-semibold">{t('chat.folder', { size: formatSize(folderBytes, i18n.locale) })}</span>{/if}
+          {#if accountBytes !== null}<span class="block font-semibold">{t('chat.account', { size: formatSize(accountBytes, i18n.locale) })}</span>{/if}
+          <span class="mt-1 block">{t('chat.folder.help')}</span>
         </span>
       </span>
     {/if}

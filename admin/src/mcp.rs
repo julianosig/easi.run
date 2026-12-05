@@ -416,7 +416,10 @@ fn instructions(who: Owner) -> String {
             "Every tool here works in the Chrome session open beside this chat ({}), the only one you reach; a tool's own \
              arguments go under `arguments`. The person sees it live. While they hold \
              control, its desktop tools answer an error saying so: call wait_for_control, which returns once they give \
-             it back. When only they can go on (a login, a challenge for humans, a choice that is theirs), ask them here.",
+             it back. When only they can go on (a login, a challenge for humans, a choice that is theirs), ask them here. \
+             Disk: /usr/local/bin/easi-space shows what this session's folder, its kept conversations and this account's \
+             home take and where; put large disposable work (installs, builds, downloads) under $EASI_SCRATCH, in this \
+             session's folder, and leave the kept conversations as they are.",
             String::from_utf8_lossy(&id)
         ),
         _ => INSTRUCTIONS.to_owned(),

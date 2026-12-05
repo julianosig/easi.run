@@ -144,8 +144,15 @@ and labels as the session's, so that its stop or a cleanup removes them too:
   conversations of an account that was removed are not cleaned: only a home's settling cleans them.
   Codex's conversations stay whole: Codex follows a conversation's file by how far into it it has read, under the
   conversation's id, so a file that became shorter is one it no longer follows, and a cleaned copy under a new id
-  would be a new conversation to it, without what it keeps beside the old one by id. The controller's execs there are the terminal
-  (`runner-attach`) and `runner-usage`, which counts what the folder and the keep take on disk.
+  would be a new conversation to it, without what it keeps beside the old one by id. The program is told of
+  `EASI_SCRATCH`, `.easi-scratch` in the folder (made as the chat starts, and never a link), for large disposable work,
+  which the folder's count then takes in; its own temporary files stay where it puts them (`TMPDIR` is not changed).
+  `/usr/local/bin/easi-space` says where what the session and the account keep is and how big, reading only: the
+  folder, each kept conversation, the account's home without the folder, and the disk. The keep's README says to leave
+  the conversations as they are; one in an earlier release's words is replaced by the current one as the place is
+  settled, never one anyone else wrote. The controller's execs there are the terminal (`runner-attach`) and
+  `runner-usage`, which counts what the folder and the keep take on disk (`total`) and, at the same time, what the
+  account's home takes without the folder (`account`, `/run/chat/home`), each within 10 seconds or not at all.
 - `<instance>-<id>-settle`, before the runner and only when other accounts have homes: the runner image with
   `RUNNER_SETTLE=1`, no network, 1 CPU, 512 MiB, 128 processes, the folder, the keep, and each other account's home
   at `/run/chat/others/<account>`. It runs `runner-settle` for each, so that what the others did in the place before

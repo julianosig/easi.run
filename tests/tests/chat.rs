@@ -58,6 +58,11 @@ fn in_chat(session: &str, script: &str) -> String {
     said
 }
 
+/// `text` as one single-quoted shell word.
+fn shell_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
 fn inspected(container: &str) -> Value {
     let (ok, text) = docker(&["inspect", container]);
     assert!(ok, "{text}");
@@ -392,6 +397,104 @@ mod exclusive {
         assert!(docker(&["volume", "inspect", &kept(&session)]).0, "and its conversations");
         forget_folder(&session);
         forget_folder(&first);
+    }
+
+    /// A chat's panel counts the session's folder (with its conversations) and the account's home apart, each from
+    /// what is there now; the program is told of a scratch folder in the session's folder, which the folder's count takes
+    /// in; `easi-space` shows where each thing is; and a keep's README in an earlier release's words gets the current
+    /// ones as the place is settled.
+    #[tokio::test]
+    #[ignore = "needs the bench stack: scripts/e2e.sh"]
+    async fn a_chat_counts_its_session_and_account_apart_and_easi_space_says_where_things_are() {
+        let admin = Admin::login().await;
+        let session = admin.create(TYPING).await;
+        let account = account_of(&admin, "space codex", "codex").await;
+        // A home with Codex already in it: a stand-in that notes the scratch folder it was told of and waits. The
+        // vendor's installer then never runs, and the home holds still while it is counted.
+        let stand_in = "mkdir -p /home/runner/.local/bin && printf '%s\\n' '#!/bin/sh' \\
+            'printf %s \"$EASI_SCRATCH\" > /home/runner/scratch-told' 'exec sleep infinity' \\
+            > /home/runner/.local/bin/codex && chmod 755 /home/runner/.local/bin/codex";
+        let home_volume = format!("{INSTANCE}-account-{account}:/home/runner");
+        let (ok, said) = docker(&[
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "sh",
+            "-v",
+            &home_volume,
+            "easi-run-bench/runner:dev",
+            "-c",
+            stand_in,
+        ]);
+        assert!(ok, "{said}");
+        let chat = format!("/api/sessions/{session}/chat");
+        admin.call(Method::POST, &chat, Some(json!({"account": account}))).await.expect("a chat");
+        let size = format!("/api/sessions/{session}/chat/folder");
+        let counts = || {
+            let (admin, size) = (&admin, &size);
+            async move {
+                let said = admin.get(size).await.expect("its sizes");
+                (said["bytes"].as_u64().expect("the folder's"), said["account_bytes"].as_u64().expect("the account's"))
+            }
+        };
+        // The program is told of the scratch folder, in the session's folder.
+        let scratch = format!("/home/runner/work/{session}/.easi-scratch");
+        let told = common::until!(120, Duration::from_millis(500), {
+            (in_chat(&session, "cat ~/scratch-told 2>/dev/null; true") == scratch).then_some(())
+        });
+        assert!(told.is_some(), "{}", in_chat(&session, "ls -la ~ ~/.local/bin; true"));
+        assert_eq!(in_chat(&session, &format!("test -d {scratch} && ! test -L {scratch} && echo made")), "made\n");
+        let (folder, home) = counts().await;
+        // In the account's home, outside the folder: the account's count alone takes it in.
+        in_chat(&session, "head -c 3000000 /dev/urandom > ~/space-junk");
+        let (folder_then, home_then) = counts().await;
+        assert!(home_then >= home + 3_000_000 && home_then < home + 4_000_000, "{home} then {home_then}");
+        assert!(folder_then.abs_diff(folder) < 1_000_000, "{folder} then {folder_then}");
+        // In the scratch folder: the folder's count alone takes it in.
+        in_chat(&session, &format!("head -c 3000000 /dev/urandom > {scratch}/big"));
+        let (folder_now, home_now) = counts().await;
+        assert!(
+            folder_now >= folder_then + 3_000_000 && folder_now < folder_then + 4_000_000,
+            "{folder_then} then {folder_now}"
+        );
+        assert!(
+            home_now.abs_diff(home_then) < 1_000_000,
+            "the session's folder is not the account's: {home_then} then {home_now}"
+        );
+        // Where each thing is, and how big.
+        let space = in_chat(&session, "/usr/local/bin/easi-space");
+        for part in [
+            &format!("This session's folder: /home/runner/work/{session}")[..],
+            "Scratch for large disposable work: $EASI_SCRATCH",
+            &format!("This session's kept conversations: /run/chat/chats/{session}"),
+            "Leave them as they are",
+            "This account's home, without this session's folder: /home/runner",
+            "space-junk",
+            "The disk they are on:",
+        ] {
+            assert!(space.contains(part), "{part:?} missing from:\n{space}");
+        }
+        // A README in the words of the release before is replaced as the place is settled; another is left as it is.
+        let readme = format!("/run/chat/chats/{session}/README.md");
+        let earlier = "# Conversations of this session's chats\n\nEvery chat account that works in this session works in the same folder, and its conversations there are kept here,\neach account's in a directory of its own, `<program>-<account>`:\n\n- Each `.jsonl` file is one conversation, in its program's own format, one JSON object per line. The file changed\n  last is the latest conversation.\n- `memory/` is what Claude Code noted about the folder.\n\nThese are the conversations themselves, which their programs go on writing: read them, and leave them as they are.\n";
+        in_chat(&session, &format!("printf '%s' {} > {readme}", shell_quoted(earlier)));
+        admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");
+        admin.call(Method::POST, &chat, Some(json!({"account": account}))).await.expect("a chat again");
+        let current = common::until!(60, Duration::from_millis(250), {
+            let said = in_chat(&session, &format!("grep -c 'shared history' {readme}; true"));
+            (said == "1\n").then_some(())
+        });
+        assert!(current.is_some(), "{}", in_chat(&session, &format!("cat {readme}")));
+        in_chat(&session, &format!("echo mine > {readme}"));
+        admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");
+        admin.call(Method::POST, &chat, Some(json!({"account": account}))).await.expect("a chat again");
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(in_chat(&session, &format!("cat {readme}")), "mine\n", "one of the folder's people's own stays");
+        in_chat(&session, "rm -f ~/space-junk");
+        admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");
+        admin.stop(&session).await;
     }
 
     /// The pictures a tool showed Claude Code leave the conversations a session keeps of it, before a chat starts

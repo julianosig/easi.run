@@ -158,6 +158,8 @@ export interface MessageParams {
   "agents.token.unfinished": Record<string, never>;
   "agents.token.unused": Record<string, never>;
   "agents.token.used": { when: string | number };
+  "chat.account": { size: string | number };
+  "chat.account.short": Record<string, never>;
   "chat.account.subtitle": Record<string, never>;
   "chat.account.title": Record<string, never>;
   "chat.accounts": Record<string, never>;
@@ -168,6 +170,7 @@ export interface MessageParams {
   "chat.current": Record<string, never>;
   "chat.folder": { size: string | number };
   "chat.folder.help": Record<string, never>;
+  "chat.folder.short": Record<string, never>;
   "chat.here": Record<string, never>;
   "chat.hide": Record<string, never>;
   "chat.hideOnTake": Record<string, never>;

@@ -1,0 +1,122 @@
+#!/bin/bash
+# easi-space: where what this chat's session and account keep on the server's disk is, and how big, for the person and
+# the agent alike. It only reads, and it never says what to remove: that is for whoever knows what a file is for. Each
+# count is bounded; one that did not end in time, or could not read all it counted, says so.
+set -u -o pipefail
+shopt -s dotglob nullglob
+case "${RUNNER_PLACE:-}" in
+  '' | *[!0-9a-f]*)
+    echo "easi-space: this is no chat's terminal" >&2
+    exit 1
+    ;;
+esac
+folder="$HOME/work/$RUNNER_PLACE"
+keep="/run/chat/chats/$RUNNER_PLACE"
+home=/run/chat/home
+# The most entries of a directory shown, largest first.
+TOP=12
+
+# A name as the terminal shows it: anything that is not printable (a control sequence) as `?`.
+shown() { printf '%s' "${1//[^[:print:]]/?}"; }
+
+# The largest few of NUL-ended records that each begin with a number, largest first, as they stream: never more of them
+# held than are kept, nothing written to disk.
+# shellcheck disable=SC2016
+TOP_OF='{ b = $0 + 0
+  if (c < n) { c++; r[c] = $0; s[c] = b; next }
+  m = 1; for (i = 2; i <= c; i++) if (s[i] < s[m]) m = i
+  if (b > s[m]) { r[m] = $0; s[m] = b } }
+END { for (k = 1; k <= c; k++) { m = 0; for (i = 1; i <= c; i++) if (!(i in d) && (m == 0 || s[i] > s[m])) m = i
+  d[m] = 1; printf "%s%c", r[m], 0 } }'
+
+# A size as people read it.
+human() { /usr/bin/numfmt --to=iec --suffix=B --format='%.1f' "$1" 2>/dev/null || printf '%sB' "$1"; }
+
+# The total of a directory, or why there is none.
+total() {
+  local said
+  if said=$(/usr/bin/timeout -k 2 10 /usr/bin/du -sx -B1 -- "$1" 2>/dev/null); then
+    human "${said%%[[:space:]]*}"
+  else
+    printf 'not counted whole within 10 seconds'
+  fi
+}
+
+# The largest entries of a directory, each with its size and what the function named second says of it. Streamed: the
+# entries go to du as find names them, and only the largest few are kept, so a directory of very many takes no more
+# memory, nor any of /tmp, than they do. Each record ends with a NUL, never a newline, which a name may hold, and is split at its first tab
+# alone, a name keeping any tab of its own.
+largest() {
+  local dir=$1 note=$2 said
+  # shellcheck disable=SC2016
+  if ! said=$(/usr/bin/timeout -k 2 20 /bin/bash -o pipefail -c '/usr/bin/find "$1" -mindepth 1 -maxdepth 1 -print0 \
+    | /usr/bin/du -0 -sx -B1 --files0-from=- | /usr/bin/mawk -v RS="\\0" -v n="$2" "$3"' _ "$dir" "$TOP" "$TOP_OF" \
+    2>/dev/null | /usr/bin/base64 -w0); then
+    echo "    (not every entry counted whole in time)"
+  fi
+  printf '%s' "$said" | /usr/bin/base64 -d | while IFS= read -r -d '' record; do
+    local bytes=${record%%$'\t'*} path=${record#*$'\t'}
+    printf '    %9s  %s%s\n' "$(human "$bytes")" "$(shown "${path#"$dir"/}")" "$("$note" "${path#"$dir"/}")"
+  done
+}
+
+no_note() { :; }
+
+# What an entry of the account's home is, as far as easi.run knows.
+home_note() {
+  case "$1" in
+    .codex | .claude | .claude.json | .local | .config)
+      printf '  (the program'"'"'s own: its sign-in, settings, database and conversations)'
+      ;;
+    .cache) printf '  (caches: some programs rebuild theirs, others keep what they need there)' ;;
+    work) printf '  (folders of this account from before each session had its own)' ;;
+  esac
+}
+
+echo "This session's folder: $folder"
+echo "  Every account that chats in this session works here. The panel counts it."
+echo "  Total: $(total "$folder")"
+largest "$folder" no_note
+if [ -d "$folder/.easi-scratch" ] && [ ! -L "$folder/.easi-scratch" ]; then
+  echo "  Scratch for large disposable work: \$EASI_SCRATCH, $folder/.easi-scratch"
+fi
+echo
+
+echo "This session's kept conversations: $keep"
+echo "  The session's shared history: every account's chat here reads them and goes on with them. The panel counts"
+echo "  them. Leave them as they are: removing or editing one by hand can break resuming it, another account's"
+echo "  handoff, and what the program keeps about it elsewhere."
+echo "  Total: $(total "$keep")"
+for dir in "$keep"/*/; do
+  dir=${dir%/}
+  echo "  $(shown "${dir##*/}"): $(total "$dir")"
+  # Its conversations, largest first: each one's size, and when it changed last.
+  # Each conversation's record ends with a NUL, never a newline, which a name may hold, and is split at its first two
+  # tabs alone, a name keeping any tab of its own. Only the largest few are kept as they stream. A listing that did not
+  # end whole within its bound says so.
+  # shellcheck disable=SC2016
+  if ! listed=$(/usr/bin/timeout -k 2 10 /bin/bash -o pipefail -c '/usr/bin/find "$1" -maxdepth 1 -type f \
+    -name "*.jsonl" -printf "%s\t%TY-%Tm-%Td %TH:%TM\t%f\0" | /usr/bin/mawk -v RS="\\0" -v n="$2" "$3"' \
+    _ "$dir" "$TOP" "$TOP_OF" 2>/dev/null | /usr/bin/base64 -w0); then
+    echo "    (not every conversation listed in time)"
+  fi
+  printf '%s' "$listed" | /usr/bin/base64 -d | while IFS= read -r -d '' record; do
+    bytes=${record%%$'\t'*}
+    record=${record#*$'\t'}
+    printf '    %9s  changed %s  %s\n' "$(human "$bytes")" "${record%%$'\t'*}" "$(shown "${record#*$'\t'}")"
+  done
+  more=$(/usr/bin/timeout -k 2 10 /usr/bin/find "$dir" -maxdepth 1 -type f -name '*.jsonl' -printf . 2>/dev/null \
+    | /usr/bin/wc -c)
+  more=$((more - TOP))
+  [ "$more" -le 0 ] || echo "    ($more smaller conversations not listed)"
+done
+echo
+
+echo "This account's home, without this session's folder: $HOME"
+echo "  Shared by every session this account chats in, its other chats included."
+echo "  Total: $(total "$home")"
+largest "$home" home_note
+echo
+
+echo "The disk they are on:"
+/usr/bin/df -h --output=size,used,avail,pcent "$home" 2>/dev/null | /usr/bin/sed 's/^/  /'

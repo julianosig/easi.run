@@ -71,6 +71,13 @@ run() {
     sleep 1
   done
 }
+# A place for large disposable work (an install, a build, a download), told to the program as EASI_SCRATCH: in this
+# session's folder, so the panel counts it, easi-space shows it, and it goes with the folder. Every account that chats
+# here shares it, as it shares the folder. A directory of its own only: a link or a file of that name is not used.
+# Programs' own temporary files stay where they put them (TMPDIR is not changed).
+if [ ! -L .easi-scratch ] && { [ -d .easi-scratch ] || mkdir .easi-scratch 2>/dev/null; } && [ ! -L .easi-scratch ]; then
+  export EASI_SCRATCH="$PWD/.easi-scratch"
+fi
 case "$RUNNER_PRODUCT" in
   codex)
     # Its installer is also how it updates.

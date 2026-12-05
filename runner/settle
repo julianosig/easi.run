@@ -264,11 +264,28 @@ copies() {
   exec 7>&-
 }
 
-# How the folder says where the conversations are: a link, which whatever empties the folder takes without them.
+# How the folder says where the conversations are: a link, which whatever empties the folder takes without them. The
+# README says what they are; one with an earlier release's words is replaced by the current one in one step, never one
+# the folder's people wrote or a link.
 shown() {
   own "$keep" || return 0
-  if [ ! -e "$keep/README.md" ] && [ ! -L "$keep/README.md" ]; then
-    cat >"$keep/README.md" <<'ABOUT'
+  local readme="$keep/README.md" draft
+  if [ ! -e "$readme" ] && [ ! -L "$readme" ]; then
+    # Never over one that appeared meanwhile.
+    (set -C && about >"$readme") 2>/dev/null
+  elif [ -f "$readme" ] && [ ! -L "$readme" ] && earlier "$readme"; then
+    # Written beside it first, and put in its place only if it still holds the earlier words then.
+    if draft=$(mktemp "$keep/.README.XXXXXX") && about >"$draft" && [ -f "$readme" ] && [ ! -L "$readme" ] \
+      && earlier "$readme"; then
+      mv -fT -- "$draft" "$readme"
+    fi
+    [ -n "${draft:-}" ] && rm -f -- "$draft"
+  fi
+  [ -e "$folder/.chats" ] || [ -L "$folder/.chats" ] || ln -s "$keep" "$folder/.chats"
+}
+
+about() {
+  cat <<'ABOUT'
 # Conversations of this session's chats
 
 Every chat account that works in this session works in the same folder, and its conversations there are kept here,
@@ -276,12 +293,19 @@ each account's in a directory of its own, `<program>-<account>`:
 
 - Each `.jsonl` file is one conversation, in its program's own format, one JSON object per line. The file changed
   last is the latest conversation.
-- `memory/` is what Claude Code noted about the folder.
+- `memory/` is what Claude Code noted about the folder; its other directories are its own records of a conversation.
 
-These are the conversations themselves, which their programs go on writing: read them, and leave them as they are.
+These are the session's shared history: every account's chat here reads them and goes on with them. Read them, and
+leave them as they are: removing or editing one by hand can break resuming it, another account's handoff, and what
+the program keeps about it elsewhere. `/usr/local/bin/easi-space` shows what they, this session's folder and this
+account's home take on disk.
 ABOUT
-  fi
-  [ -e "$folder/.chats" ] || [ -L "$folder/.chats" ] || ln -s "$keep" "$folder/.chats"
+}
+
+# Whether the README holds an earlier release's words exactly: of their length first, so a long one is never read.
+earlier() {
+  [ "$(stat -c %s -- "$1" 2>/dev/null)" = 543 ] \
+    && [ "$(head -c 543 -- "$1" | sha256sum | cut -d' ' -f1)" = 753469e37422976079b804a65d4ca5cde986059d3ba3243fd3bf08b0f5945a64 ]
 }
 
 # The conversations a Claude Code account has in the keep, without the pictures it wrote into them (runner/lean): as
