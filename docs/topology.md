@@ -109,8 +109,8 @@ as `<repository>@sha256:<digest>`, or a local tag the controller resolves to its
 A session's chat (`chat_start`, never part of creating the session; see `admin/src/chat.rs`) adds, with the same hardening
 and labels as the session's, so that its stop or a cleanup removes them too:
 - `<instance>-<id>-runner-proxy` (C) and its volume, as `proxy` is, but with no upstream ever and the runner as its one
-  client (`PROXY_CLIENT_UID=10007`): the session's own network, the same public-address and port rules, 0.5 CPU, 128 MiB,
-  256 processes.
+  client (`PROXY_CLIENT_UID=10007`): the session's own network, the default public-address and port rules (never the
+  private network allowlist), 0.5 CPU, 128 MiB, 256 processes.
 - `<instance>-<id>-runner` (G): no network; 2 CPUs, 2 GiB by `compose.yaml`'s default (`CHAT_MEMORY_MIB`), no swap, 512
   processes; `/tmp` tmpfs (256 MiB, `noexec`);
   `/home/runner`, read-write, the account's home; the session's folder, a volume of its own

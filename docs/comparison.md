@@ -66,16 +66,18 @@ Two rows need a definition:
   or on the server itself (`docker exec … admin mcp`, over SSH from elsewhere) with no token; works with Claude Code and
   Codex — [Agents docs](../site/src/docs/pages/Agents.svelte), [admin/src/mcp.rs](../admin/src/mcp.rs),
   [admin/src/local.rs](../admin/src/local.rs)
-- **Your typing redacted in what the agent reads:** Yes: the agent never reads password fields' values, it waits and sees nothing
-  while you hold control, and text of four characters or more you typed or pasted is `[redacted]` in what it reads
-  afterwards — [security](security.md#boundaries) (What the agent
+- **Your typing redacted in what the agent reads:** Yes: the agent never reads password fields' values, it waits and sees
+  nothing while you hold control, and text of four characters or more you typed or pasted is `[redacted]` in what it
+  reads afterwards; but in a session with Developer tools, which you choose or let its token choose, its scripts read
+  the page as it is, password fields and your typing included — [security](security.md#boundaries) (What the agent
   learns of the person), [admin/src/redact.rs](../admin/src/redact.rs)
 - **Encrypted session vaults only your password unlocks:** Yes: logins, site data (caches aside), history and
   preferences kept between sessions, encrypted with a key your password unlocks; locked after a restart until you enter it; agents
   resume only the ones you allow; stopping or updating the admin saves the running ones first — [security](security.md#boundaries) (Persistent sessions),
   [admin/src/profiles.rs](../admin/src/profiles.rs), [admin/src/keys.rs](../admin/src/keys.rs)
 - **Private network off-limits:** Yes, by default: Chrome has no network of its own, and its proxy refuses private and
-  special addresses, but the destinations the administrator allows (`PRIVATE_NETWORK_ALLOW`, plain HTTP included) — [security](security.md#boundaries) (Browser to everything else), [egress/src/destination.rs](../egress/src/destination.rs)
+  special addresses; the administrator may allow private destinations (`PRIVATE_NETWORK_ALLOW`, plain HTTP included),
+  never loopback, link-local or cloud metadata ones — [security](security.md#boundaries) (Browser to everything else), [egress/src/destination.rs](../egress/src/destination.rs)
 - **Built-in stealth:** Yes: real Google Chrome, `navigator.webdriver` false, nothing spoofed from JavaScript; clean on
   BrowserScan, bot.sannysoft.com and rebrowser's bot detector (2026-10-21, from a datacenter address) —
   [stealth](stealth.md)

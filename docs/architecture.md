@@ -13,7 +13,7 @@ networks, and CPU, memory and process limits; [`security.md`](security.md) expla
 | [`client/`](../client) | TypeScript | The viewer (WebCodecs, WebGL2 or Canvas 2D), the admin page, the benchmark page |
 | [`admin/`](../admin) | Rust | The HTTPS application: enrollment, login, sessions, persistent sessions, the viewer relay, the lease, agent calls, redaction, agent tokens, the agent API and the MCP endpoint |
 | [`controller/`](../controller) | Rust | The only Docker-socket holder: a closed set of operations on fixed templates |
-| [`proxy/`](../proxy) | Rust | The browser's egress proxy, which refuses private and special destinations |
+| [`proxy/`](../proxy) | Rust | The browser's egress proxy, which refuses private and special destinations (private ones the administrator allows aside) |
 | [`egress/`](../egress) | Rust | An upstream proxy a session may leave through, as admin, controller, and proxy all check it, and the destination rules the controller and the proxy share |
 | [`locale/`](../locale) | Rust | A session's time zone and languages, as admin, controller, and launcher all check them |
 | [`line/`](../line) | Rust | One bounded line from a stream, as admin and controller both read their peers' |

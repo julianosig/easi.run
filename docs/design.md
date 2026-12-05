@@ -8,7 +8,7 @@ comments throughout the repository.
 
 An agent drives a disposable Chrome inside a hardened container: non-root, read-only root, every capability
 dropped, a strict seccomp profile, `no-new-privileges`, noexec tmpfs storage, 2 GiB of memory, 2 CPUs, and no direct
-network (every request leaves through a proxy that refuses private destinations). The agent works through the
+network (every request leaves through a proxy that refuses private destinations, but those the administrator allows). The agent works through the
 [Cua Driver](https://github.com/trycua/cua) (`cua-driver mcp`) and the page's accessibility tree. A person must be able
 to watch the browser live and take control of it (to sign in, pass a 2FA prompt or a CAPTCHA) and hand it back, from a
 web application over HTTPS, possibly from outside the local network.
@@ -47,8 +47,8 @@ Six roles, by default each with its own uid ([`topology.md`](topology.md) has th
   reads online in a namespace of its launcher's that reaches nothing else ([security](security.md#boundaries)).
 - **`proxy`** (uid C): an HTTP proxy on the egress network that accepts only uid A on its Unix socket, refuses every
   non-public destination (a rebinding name's included) and any port but 443, and logs each tunnel. Production
-  policy has no exception but the private destinations the administrator names (`PRIVATE_NETWORK_ALLOW`, for sessions
-  that leave directly; [security](security.md)); only the `bench` profile admits its fixture host, by exact name and address, and the public
+  policy has no exception but the destinations and ports the administrator names (`PRIVATE_NETWORK_ALLOW`, plain
+  HTTP to them included, for sessions that leave directly; [security](security.md)); only the `bench` profile admits its fixture host, by exact name and address, and the public
   demo's walled garden sends every destination to its one pages server. When the person picks one of the
   egresses the administrator added in the dashboard (HTTP `CONNECT`, over TLS for `https`, or SOCKS5; each checked
   before a session starts through it) for the session, the proxy connects only
@@ -212,7 +212,8 @@ Each is proven by a test ([`security.md`](security.md) maps them to tests):
 3. Socket inventories of every container show only the intended endpoints; no UDP socket exists in `browser` or
    `display`.
 4. From `browser`, direct connections to the internet, the host, private ranges, and any UDP destination fail; through
-   the proxy, private and loopback destinations are refused, including after DNS rebinding.
+   the proxy, private destinations are refused by default (but those the administrator allows) and loopback ones
+   always, including after DNS rebinding.
 5. The controller refuses every operation outside its closed set; the admin application has no Docker access.
 6. Uid A cannot connect to the privileged Wayland socket, and Chrome's socket offers no privileged protocol.
 7. Every image, video, or sound byte the client decodes is produced by `display`, from compositor-owned pixels or the

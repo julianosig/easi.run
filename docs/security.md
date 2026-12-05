@@ -47,19 +47,21 @@ Pages see an ordinary storage quota while each site stores a bounded amount: the
 holds each site to 192 MiB, and the browser's memory limit bounds what all sites store together
 (`security::a_site_sees_an_ordinary_quota_but_stores_only_a_bounded_amount` checks a quota of at least 10 GiB and a
 site stopped between 64 and 256 MiB). The proxy resolves names itself and
-connects to the address it resolved, so DNS rebinding cannot redirect it. It refuses private, loopback, link-local,
-and other special addresses on every resolution, and it connects only to port 443: it accepts only `CONNECT` and refuses
-any request to forward plain HTTP. Chrome tries every `http://` address over HTTPS first (`HttpsOnlyMode`), so a site
-without HTTPS does not open. Chrome's own plain HTTP fetches are refused too: its clock check, and a certificate's
-missing intermediate from its AIA address, so a site that relies on that fetch fails certificate validation.
+connects to the address it resolved, so DNS rebinding cannot redirect it. By default it refuses private, loopback,
+link-local, and other special addresses on every resolution, and it connects only to port 443: it accepts only
+`CONNECT` and refuses any request to forward plain HTTP (the private network allowlist below is the one exception). Chrome tries every `http://` address over HTTPS first (`HttpsOnlyMode`), so a site
+without HTTPS does not open, but one the allowlist admits, which Chrome may first warn about. Chrome's own plain HTTP fetches are refused too, unless the allowlist admits their destination: its clock check, and a certificate's
+missing intermediate from its AIA address, so a site whose chain needs that intermediate fails certificate validation
+when the proxy refuses its AIA request.
 
 **Private network allowlist, a setting.** Only the administrator widens that, with `PRIVATE_NETWORK_ALLOW` in the
 installation's `.env` (empty by default: nothing changes), which the controller checks at start (a rule it refuses stops
 it; the walled garden refuses any) and gives the proxy of every session that leaves directly
 (`egress::destination::Allow`): never one through an egress, whose upstream dials from outside the host rule below.
 The session networks are IPv4 only, so each rule names an IPv4 target and its ports: an address or network, a name, or
-every name under one (`*.internal.example`, not that name itself), such as `192.168.1.0/24:80,443 nas.lan:5001`; an
-IPv6 rule is refused. A rule admits public addresses and private ones (RFC 1918, shared address space) on its ports;
+every name under one (`*.internal.example`, not that name itself), such as `192.168.1.0/24:80,443 nas.lan:5001`; a
+native IPv6 rule is refused (an IPv4-mapped one in brackets, such as `[::ffff:192.168.7.0/120]:80`, is its IPv4
+network). A rule admits public addresses and private ones (RFC 1918, shared address space) on its ports;
 loopback, link-local (and so cloud metadata at 169.254.169.254), multicast and the other special addresses stay
 refused whatever a rule names, as do Alibaba Cloud's metadata service (100.100.100.200, in the shared address space)
 and Azure's WireServer (168.63.129.16, a public address, refused even without a rule), and the host's own addresses
@@ -439,8 +441,8 @@ left behind whole in memory (1.3 GiB for over three minutes, measured), counted 
 DevTools mode ([`agent-compatibility.md`](agent-compatibility.md)) is a per-session choice, off by default, for
 `run_javascript`. A session a token starts has it only when the administrator let that token ask for it (a switch on
 the token, `devtools` in `tokens.json`, written only while on; `PUT /api/tokens/{id}`), checked as the session starts;
-the local MCP clients never may, and turning the switch off refuses the next start while the token's running sessions
-keep their mode. A person who chooses it, or lets a token choose it, lets an agent run scripts in that session's
+the local MCP clients never may, and turning the switch off refuses the token's next start with DevTools while the token's running sessions
+keep their mode, as does one the admin starts again after a restart (see Resume). A person who chooses it, or lets a token choose it, lets an agent run scripts in that session's
 pages, where they can read a password field's value and what the page holds, so the redaction above does not cover what
 a script does with them, and a debugging port listens, which a page may notice. The agent then runs as uid A in its own
 container, in the browser's network namespace (it shares the browser's PID namespace in every mode). Its main process
@@ -550,8 +552,9 @@ stream.
 random bytes; the admin keeps only its SHA-256, in `tokens.json` (mode 0600, replaced atomically), and compares a
 presented token with every stored hash in constant time. A token reaches only the agent API (`/api/agent/`) and the MCP
 endpoint (`/mcp`), and through them only the sessions it started, those running from a saved session that allows it,
-whoever started them, and those the administrator let it reach as they started them (that run alone; `agents` in the
-start, listed with the run in `GET /api/sessions`; stopping the run, or revoking the token, withdraws it sooner): every session records the principal that started it (the administrator, a token, the local MCP
+whoever started them, and the temporary runs the administrator let it reach as they started them (that run alone; `agents` in the
+start, listed with the run in `GET /api/sessions`, and kept with it when the admin starts it again after a restart;
+stopping the run yourself, or revoking the token, withdraws it): every session records the principal that started it (the administrator, a token, the local MCP
 clients, or a demo visitor) and the saved session it runs from, if any (`admin/src/app.rs`); that saved session's
 allowed list is read again at every request, and by a call waiting for its turn once it is admitted, so taking a token
 or the local clients off it withdraws their reach to the runs someone else started, while the runs they started stay
@@ -657,7 +660,10 @@ agent API and MCP call it a saved session. What keeps it:
   start again; one whose record was written does, even if the stop was cut short after it. Without that key pair (no
   password ever made it), and in the demo, nothing is kept. For this, `profile_save` is allowed in any session but a
   walled one; `profile_restore` stays for a session started to wait for one. Once the password opened the recordings,
-  each session starts again as any start would be allowed to: for its recorded principal, refused for a token revoked
+  each session starts again as any start would be allowed to (but a token's run keeps its DevTools mode, and a
+  temporary run the grants the administrator gave agents as it started, a token among them reaching it only while it is live and the local MCP
+  clients while their socket is on; a saved session's run
+  follows that saved session's list as it is then): for its recorded principal, refused for a token revoked
   since, a saved session deleted or no longer theirs, or an egress that is gone, never direct in its place; under a
   new id (the stopped run keeps its timeline and replay under the old one), its redactions in place before anyone
   reaches it. What was kept of a session is removed once it started or was refused, its record first; a start refused
@@ -714,7 +720,7 @@ keep on any server, readable by whoever can run Docker here.
   lists allow, with no way to start, stop or resume one. Its calls are blocked while a person holds control, as every agent's.
   Its results are redacted as every agent's are. Its screenshots go to the account's provider, which is said where it is opened.
 - **Its container.** Non-root, no capabilities, read-only root, no Docker socket, no network: only its own proxy, which holds
-  the browser's proxy rules (public addresses, port 443), and two read-only socket directories. Both programs are
+  the browser's default proxy rules (public addresses, port 443; never the private network allowlist), and two read-only socket directories. Both programs are
   started to run their commands and change their files without asking first (`runner/chat`): Codex with its
   approvals off and its own sandbox off, which needs user namespaces this container refuses; Claude Code with its
   permission prompts off, as the container's own user, never root. A chat that comes back with its session is started
@@ -780,7 +786,7 @@ unless noted.
 |---|---|
 | 1, 2: no root, capability, device, or writable root; distinct uids; the browser shares only the Wayland directory with the display, read-only | `security::containers_run_unprivileged_with_distinct_identities`; for capabilities, devices and read-only roots, `controller/tests/docker.rs` against the real Docker Engine (`scripts/e2e.sh` runs it whenever the controller can be affected) |
 | 3: socket inventories; no UDP in `browser` or `display` | `security::socket_inventories_show_only_the_intended_endpoints` |
-| 4: no direct egress from the browser; private and loopback refused through the proxy, also by a rebinding name | `security::the_browser_reaches_nothing_but_the_proxy`; `proxy` unit tests |
+| 4: no direct egress from the browser; private (by default) and loopback refused through the proxy, also by a rebinding name | `security::the_browser_reaches_nothing_but_the_proxy`; `proxy` unit tests |
 | The private network allowlist: only what a rule names, on its ports, plain HTTP to it included, one request a connection; special addresses (cloud metadata included) refused whatever it names, and a name's answers checked at each request | `egress` and `proxy` unit tests (`destination`, `tests`); `controller` unit tests; `security::an_allowlisted_private_site_opens_in_plain_http_past_chrome_s_warning` |
 | 5: the controller's closed set; no Docker access for the admin | `security::the_controller_refuses_everything_outside_its_closed_set`; `security::containers_run_unprivileged_with_distinct_identities`; `controller` unit tests |
 | 6: uid A cannot reach the privileged socket; Chrome's socket has no privileged global | `security::the_privileged_socket_is_out_of_the_browsers_reach`; `hostile::a_connection_from_another_uid_is_refused` |
@@ -793,7 +799,7 @@ unless noted.
 | 12: setting the first password once, CSRF, expiry, logout closing streams, crash cleanup | `admin` unit tests; `admin/tests/cli.rs`; `security::logout_closes_live_streams`; `security::exclusive::a_restarted_admin_removes_what_the_last_run_left` |
 | 13: the UDP port admits only a live ticket of a connected viewer, from the admin's origin; the session's media, and the fallback to the WebSocket | `admin` unit tests (`udp`, `main`); `udp::the_port_admits_only_a_live_ticket_from_the_admins_origin`; `udp::media_take_the_direct_path_and_its_keyframe_requests_are_answered_there`; `udp::a_lost_session_brings_the_media_back_on_the_websocket_in_a_new_epoch`; the admin's one UDP socket in `security::socket_inventories_show_only_the_intended_endpoints` |
 | The second step: TOTP vectors, codes used once, recovery codes hashed and used once, the shared backoff, the pending step's expiry, the password for every change but turning the app on, passkeys with user verification at the exact origin, `admin reset-second-step` | `admin` unit tests (`totp`, `second_step`, `auth`, `api`); `admin/tests/cli.rs`; `security::exclusive::the_second_step_signs_in_with_a_code_and_turns_off_with_the_password` |
-| Agent tokens: their own sessions, the runs of the saved sessions that allow them and the runs the administrator let them into only, nothing behind the login, takeover with no image item after it, revocation, DevTools only when allowed | `admin` unit tests (`tokens`, `app`, `mcp`, `api`); `agents::the_administrator_lets_a_token_into_a_run_and_lets_it_start_sessions_with_developer_tools`; `agents::a_token_reaches_neither_another_s_sessions_nor_anything_behind_the_login`; `agents::a_person_s_takeover_pauses_a_token_s_tools_until_they_give_back`; `agents::exclusive::revoking_a_token_stops_its_sessions_and_one_still_starting` |
+| Agent tokens: their own sessions, the runs of the saved sessions that allow them and the runs the administrator let them into only, nothing behind the login, takeover with no image item after it, revocation, DevTools only when allowed (that a run the admin starts again keeps its mode, and a temporary run its agents, by inspection of `admin/src/resume.rs`) | `admin` unit tests (`tokens`, `app`, `mcp`, `api`); `agents::the_administrator_lets_a_token_into_a_run_and_lets_it_start_sessions_with_developer_tools`; `agents::a_token_reaches_neither_another_s_sessions_nor_anything_behind_the_login`; `agents::a_person_s_takeover_pauses_a_token_s_tools_until_they_give_back`; `agents::exclusive::revoking_a_token_stops_its_sessions_and_one_still_starting` |
 | Persistent sessions: the key hierarchy, locked until a password since the start, tokens only on the saved sessions that allow them, one running session per saved one, the archive's bound, safe unpacking of a crafted archive, a login carried over | `admin` unit tests (`keys`, `auth`, `profiles`, `api`, `agent_api`); `browser-launch` unit tests (`profile`); `controller` unit tests (`template`); `profiles::a_login_carries_over_through_a_saved_session_and_a_token_resumes_only_one_it_is_allowed` |
 | Local MCP: the admin's uid only, its own sessions, the runs of the saved sessions that allow it and the runs the administrator let it into only, never DevTools of its own asking, off in the demo | by construction for the uid (`admin/src/local.rs`); `admin` unit tests (`local`, `app`, and `main`'s `the_local_mcp_socket_is_on_by_default_outside_the_demo_only`); `admin/tests/cli.rs`; `agents::a_local_mcp_client_starts_a_session_and_calls_its_tools_over_admin_mcp` |
 | Redaction of what the person typed or pasted | `admin` unit tests (`redact`); `control::takeover_waits_for_the_in_flight_call_and_blocks_the_agent`; `control::the_holders_clipboard_pastes_once_and_the_agent_reads_it_redacted`; `control::give_back_follows_a_64_kib_paste_and_a_full_redaction_set_hides_what_the_agent_reads`; `control::a_fresh_session_opens_holding_control_and_takes_input_at_once` |
