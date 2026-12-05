@@ -58,7 +58,7 @@ zurück, und der Agent macht weiter.
   zurückgibst, sieht er die Seite so, wie du sie verlassen hast, und der genaue Text, den du getippt oder eingefügt
   hast, ab vier Zeichen, steht als `[redacted]` in dem, was er liest ([wie](../security.md#boundaries)).
 - 🧱 **Jeder Browser in seiner eigenen Sandbox.** Eigene Container, kein eigenes Netzwerk, kein Weg in dein privates
-  Netzwerk und das öffentliche Web nur über HTTPS, eine Website ohne HTTPS öffnet sich also nicht ([Sicherheitsmodell](../security.md)).
+  Netzwerk und das öffentliche Web nur über HTTPS, eine Website ohne HTTPS öffnet sich also nicht, außer du gibst Teile deines Netzwerks frei ([Sicherheitsmodell](../security.md)).
 - 🕵️ **Ein echtes Chrome, das Websites als echtes Chrome behandeln.** Google Chrome selbst, sauber bei BrowserScan,
   sannysoft und dem Bot-Detektor von rebrowser ([was Websites sehen](../stealth.md)).
 - 📁 **Dateien, Ton und Zwischenablage funktionieren einfach.** Zieh eine Datei auf die Seite, wähle eine mit dem

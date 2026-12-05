@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use egress::destination::{self, BenchFixture};
+use egress::destination::{self, Allow, BenchFixture};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UnixListener};
 use tokio::sync::Semaphore;
@@ -28,6 +28,9 @@ const RELAY_BUFFER: usize = 16 * 1024;
 pub struct Config {
     pub max_tunnels: usize,
     pub bench_fixture: Option<BenchFixture>,
+    /// The administrator's private network allowlist (`PROXY_PRIVATE_ALLOW`): what it admits beyond the production
+    /// policy, plain HTTP included; empty, nothing.
+    pub allow: Allow,
     /// The public demo's walled garden: every destination, whatever its name or address, goes to the fixture, and
     /// nothing is ever resolved or dialled elsewhere. The fixture answers an unknown name by sending the page home.
     pub fixture_only: bool,
@@ -47,6 +50,7 @@ impl Config {
         Self {
             max_tunnels,
             bench_fixture,
+            allow: Allow::default(),
             fixture_only: false,
             upstream: None,
             head_timeout: Duration::from_secs(10),
@@ -163,8 +167,8 @@ async fn handle<S: Client>(mut client: S, peer: Option<SocketAddr>, ctx: &Contex
     let start = Instant::now();
     let mut record = Record { client: peer, ..Record::default() };
     match proxy_one(&mut client, &mut record, ctx).await {
-        Ok(reason) => {
-            record.allowed = true;
+        Ok((reason, allowed)) => {
+            record.allowed = allowed;
             record.reason = reason;
         }
         Err((status, reason)) => {
@@ -176,7 +180,13 @@ async fn handle<S: Client>(mut client: S, peer: Option<SocketAddr>, ctx: &Contex
     (ctx.sink)(record.to_json());
 }
 
-async fn proxy_one<S: Client>(client: &mut S, record: &mut Record, ctx: &Context) -> Result<&'static str, Refusal> {
+/// How a request went: why it ended and whether it was let through, or a refusal still to answer. (A plain request
+/// refused once it was read again as HTTP was answered there: it is `Ok`, not let through.)
+async fn proxy_one<S: Client>(
+    client: &mut S,
+    record: &mut Record,
+    ctx: &Context,
+) -> Result<(&'static str, bool), Refusal> {
     let head = match request::read_head(client, ctx.config.head_timeout).await {
         Ok(head) => head,
         Err((error, method)) => {
@@ -184,24 +194,34 @@ async fn proxy_one<S: Client>(client: &mut S, record: &mut Record, ctx: &Context
             return Err(error.status());
         }
     };
-    record.method = Some("CONNECT".to_owned());
-    let (host, port) = (&head.host, head.port);
+    record.method = Some(head.plain.as_ref().map_or("CONNECT", |(method, _)| method.as_str()).to_owned());
+    let (host, port, plain) = (&head.host, head.port, head.plain.is_some());
     record.host = Some(host.display());
     record.port = Some(port);
-    if !destination::port_allowed(port) {
+    // Without an allowlist, a plain request is refused as it always was: no proxy request but `CONNECT`.
+    if plain && ctx.config.allow.is_empty() {
+        return Err(request::HeadError::Method.status());
+    }
+    if !ctx.config.allow.port_allowed(port) {
         return Err((403, "port_not_allowed"));
     }
-    let (addrs, fixture) = vetted_addresses(host, port, record, ctx).await?;
+    let (addrs, fixture) = vetted_addresses(host, port, plain, record, ctx).await?;
     let fixture = fixture.then(|| host.display());
     let mut upstream = connect(&addrs, port, fixture.as_deref(), record, ctx).await?;
+    if let Some((_, raw)) = head.plain {
+        let destination = (head.host, head.port);
+        return Ok(
+            crate::plain::serve(client, raw, head.rest, upstream, destination, ctx.config.idle_timeout, record).await
+        );
+    }
     client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await.map_err(|_| (400, "client_closed"))?;
     // The tunnel is established: a failure now ends the connection, since any response written into it would reach the
     // client as tunnelled bytes.
     if upstream.write_all(&head.rest).await.is_err() {
-        return Ok("upstream_write_failed");
+        return Ok(("upstream_write_failed", true));
     }
     record.bytes_up = head.rest.len() as u64;
-    Ok(relay(client, &mut upstream, ctx.config.idle_timeout, record).await)
+    Ok((relay(client, &mut upstream, ctx.config.idle_timeout, record).await, true))
 }
 
 /// Resolves the host once and vets every answer; one forbidden answer refuses the whole request. Also says whether the
@@ -209,6 +229,7 @@ async fn proxy_one<S: Client>(client: &mut S, record: &mut Record, ctx: &Context
 async fn vetted_addresses(
     host: &Host,
     port: u16,
+    plain: bool,
     record: &mut Record,
     ctx: &Context,
 ) -> Result<(Vec<IpAddr>, bool), Refusal> {
@@ -222,6 +243,10 @@ async fn vetted_addresses(
         Host::Ip(ip) => vec![*ip],
         Host::Name(name) => {
             if let Some(fixture) = fixture.filter(|f| f.name == *name) {
+                // Its HTTPS tunnel alone, whatever ports or plain requests the allowlist admits elsewhere.
+                if plain || !destination::port_allowed(port) {
+                    return Err((403, "port_not_allowed"));
+                }
                 return Ok((vec![IpAddr::V4(fixture.addr)], true));
             }
             match timeout(ctx.config.connect_timeout, ctx.resolver.resolve(name, port)).await {
@@ -232,7 +257,11 @@ async fn vetted_addresses(
             }
         }
     };
-    if let Err((addr, reason)) = destination::vet(&addrs, fixture) {
+    let name = match host {
+        Host::Name(name) => Some(name.as_str()),
+        Host::Ip(_) => None,
+    };
+    if let Err((addr, reason)) = ctx.config.allow.vet(name, port, plain, &addrs, fixture) {
         record.resolved = Some(addr);
         return Err((403, reason));
     }

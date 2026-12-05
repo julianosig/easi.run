@@ -56,7 +56,7 @@ espera. Você digita a senha, aprova o 2FA ou resolve o desafio. Você devolve o
   como você deixou, e o texto exato que você digitou ou colou, de quatro caracteres ou mais, aparece como `[redacted]`
   no que ele lê ([como](../security.md#boundaries)).
 - 🧱 **Cada navegador na sua própria sandbox.** Seus próprios contêineres, nenhuma rede própria, nenhum caminho para a
-  sua rede privada, e a web pública apenas por HTTPS, então um site sem HTTPS não abre ([modelo de segurança](../security.md)).
+  sua rede privada, e a web pública apenas por HTTPS, então um site sem HTTPS não abre, a menos que você permita partes da sua rede ([modelo de segurança](../security.md)).
 - 🕵️ **Um Chrome de verdade, que os sites tratam como um Chrome de verdade.** O próprio Google Chrome, limpo no
   BrowserScan, no sannysoft e no detector de bots do rebrowser ([o que os sites veem](../stealth.md)).
 - 📁 **Arquivos, som e área de transferência simplesmente funcionam.** Arraste um arquivo para a página, escolha um

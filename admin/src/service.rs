@@ -73,6 +73,12 @@ pub fn describe(session: &Session) -> Value {
         "was": session.origin.was,
         "url": session.url,
         "devtools": session.devtools,
+        // The agents the administrator let reach this run besides its owner (a saved session's are its own list).
+        "agents": session.allowed.iter().filter_map(|who| match who {
+            app::Owner::Token(id) => Some(crate::tokens::id_text(*id)),
+            app::Owner::Local => Some("local".to_owned()),
+            _ => None,
+        }).collect::<Vec<_>>(),
         // Not once it is ending: its relay may be gone already, and its port another session's.
         "cdp_port": session.cdp_port.filter(|_| !*session.ended.borrow()),
         "egress": session.egress,
@@ -152,6 +158,9 @@ pub struct Start {
     pub fps: Fps,
     /// What it brings with it, when it is a session the admin starts again after it was stopped itself (see `resume`).
     pub resumed: Option<crate::resume::Resumed>,
+    /// The agents (tokens, the local MCP clients) the administrator let reach it besides its owner, for this run alone
+    /// (see `App::reachable`).
+    pub allowed: Vec<app::Owner>,
 }
 
 /// The frames a second a session is started with. Its screen refreshes at `idle` while nobody watches, and its browser
@@ -249,11 +258,26 @@ pub async fn start(app: &Arc<App>, start: Start) -> Result<Arc<Session>, Refused
         languages,
         fps,
         resumed,
+        allowed,
     } = start;
     let (idle_fps, watch_fps) =
         fps.started(cdp, app.config.max_fps, app.config.max_idle_fps).map_err(|why| (StatusCode::BAD_REQUEST, why))?;
     if cdp && (owner != app::Owner::Admin || app.config.demo.is_some()) {
         let why = "CDP is the administrator's choice alone, and never the demo's";
+        return Err((StatusCode::FORBIDDEN, Coded::new(Code::Forbidden, why)).into());
+    }
+    // An agent's own session runs in DevTools mode only when the administrator let its token start one (see
+    // `Tokens::may_devtools`); the local MCP clients never may. One the admin starts again after it stopped (see
+    // `resume`) is that session going on, which keeps its mode as a running one does when the permission is taken back.
+    let may_devtools = resumed.is_some()
+        || match owner {
+            app::Owner::Token(id) => app.tokens.lock().unwrap().may_devtools(id),
+            app::Owner::Local => false,
+            _ => true,
+        };
+    if devtools && !may_devtools {
+        let why = "the administrator has not let this agent start sessions with DevTools; ask them to allow it for \
+                   its token, or to start the session and let the agent reach it";
         return Err((StatusCode::FORBIDDEN, Coded::new(Code::Forbidden, why)).into());
     }
     // Whoever it starts for must still be allowed to act: a session that starts again has no request of theirs behind
@@ -419,6 +443,7 @@ pub async fn start(app: &Arc<App>, start: Start) -> Result<Arc<Session>, Refused
     let name = egress.as_ref().map(|e| e.name.clone());
     let agent = agent::Agent::new(id.clone(), app.controller.clone(), dir.join("display.sock"));
     let mut session = Session::new(id.clone(), url, devtools, name, owner, features, agent);
+    session.allowed = allowed;
     // An agent's start (through the agent API or MCP) gives it control: a person who opens it watches until they take
     // over (see `Session::admit`).
     if for_agent {
@@ -455,11 +480,20 @@ pub async fn start(app: &Arc<App>, start: Start) -> Result<Arc<Session>, Refused
     // so one of them always finds the session.
     // A session that starts again is listed only while the admin is not stopping, which is set under the same lock: it
     // is then either kept again by that stop, under its new id, or undone here, and what was kept of it stays.
-    let (allowed, stopped) = {
+    // Likewise a token's DevTools mode, which the administrator may have stopped allowing while it started.
+    let (allowed, stopped, devtools_withdrawn) = {
         let mut sessions = app.sessions.lock().unwrap();
         sessions.insert(id.clone(), session.clone());
         drop(reservation);
-        (app.may_act(owner), again && app.stopping.load(std::sync::atomic::Ordering::SeqCst))
+        let withdrawn = session.devtools
+            && !again
+            && matches!(owner, app::Owner::Token(token) if !app.tokens.lock().unwrap().may_devtools(token));
+        // Failed before anyone can reach it: no call is admitted on its way out.
+        if withdrawn {
+            let why = "the administrator stopped letting this token start sessions with DevTools as it started";
+            session.state.lock().unwrap().failed = Some(Coded::new(Code::Forbidden, why));
+        }
+        (app.may_act(owner), again && app.stopping.load(std::sync::atomic::Ordering::SeqCst), withdrawn)
     };
     let failed = failed.or_else(|| {
         let why = "the admin is stopping (an update or a restart); try again once it is back";
@@ -484,6 +518,12 @@ pub async fn start(app: &Arc<App>, start: Start) -> Result<Arc<Session>, Refused
         session.state.lock().unwrap().failed = Some(Coded::new(Code::TokenRevoked, "its token was revoked"));
         let _ = stop(app, &session).await;
         return Err((StatusCode::UNAUTHORIZED, Coded::new(Code::TokenRevoked, "the token was revoked")).into());
+    }
+    if devtools_withdrawn {
+        let why = "the administrator stopped letting this token start sessions with DevTools as it started";
+        tracing::info!(session = %id, "{why}; stopping it");
+        let _ = stop(app, &session).await;
+        return Err((StatusCode::FORBIDDEN, Coded::new(Code::Forbidden, why)).into());
     }
     // A saved session remembers where it left from, so a resume that names no egress leaves from there again.
     if let Some(profile) = &session.profile {

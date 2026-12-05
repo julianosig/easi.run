@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use egress::destination::BenchFixture;
+use egress::destination::{Allow, BenchFixture};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::timeout;
@@ -325,6 +325,240 @@ async fn every_port_but_443_is_refused() {
     assert_eq!(hits.load(Ordering::SeqCst), 0);
     let line = proxy.log_line("\"port\":22").await;
     assert!(line.contains("\"reason\":\"port_not_allowed\""), "{line}");
+}
+
+/// An upstream that keeps what each connection sent until it closed, and answers `200 OK` once the head arrived.
+async fn recording_upstream() -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    let addr = upstream(move |mut stream: TcpStream| {
+        let kept = kept.clone();
+        async move {
+            let mut data = Vec::new();
+            let mut chunk = [0u8; 4096];
+            while !data.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                data.extend_from_slice(&chunk[..n]);
+            }
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await.unwrap();
+            kept.lock().unwrap().push(String::from_utf8_lossy(&data).into_owned());
+        }
+    })
+    .await;
+    (addr, seen)
+}
+
+#[tokio::test]
+async fn the_allowlist_admits_its_private_destinations_plain_http_included() {
+    let (origin, seen) = recording_upstream().await;
+    let (alarm, hits) = alarm_upstream().await;
+    let upstreams = vec![
+        (sock("192.168.1.10:80"), origin),
+        (sock("192.168.1.10:443"), origin),
+        (sock("10.1.2.3:8080"), origin),
+        (sock("192.168.2.10:80"), alarm),
+        (sock("93.184.216.34:80"), alarm),
+        (sock("127.0.0.1:80"), alarm),
+    ];
+    let mut config = config_with(upstreams);
+    config.allow = Allow::parse("192.168.1.0/24:80,443 *.lan:8080").unwrap();
+    let answers: &[(&str, &[&str])] = &[
+        ("public.test", &[PUBLIC]),
+        ("app.lan", &["10.1.2.3"]),
+        ("rebound.lan", &["10.1.2.3", "127.0.0.1"]),
+        ("other.test", &["192.168.2.10"]),
+    ];
+    let proxy = Proxy::start(config, answers).await;
+    // A plain request goes to the origin in origin form, with its own Host and its connection closed after it.
+    let response = proxy
+        .exchange(
+            b"GET http://192.168.1.10/a/b?c=1#frag HTTP/1.1\r\nHost: elsewhere.test\r\nProxy-Connection: keep-alive\r\n\
+              Proxy-Authorization: Basic eDp5\r\nKeep-Alive: 5\r\nAccept: */*\r\n\r\n",
+        )
+        .await;
+    assert!(response.starts_with("HTTP/1.1 200 OK") && response.ends_with("ok"), "{response}");
+    let sent = message(&seen.lock().unwrap().pop().unwrap());
+    assert_eq!(sent.0, "GET /a/b?c=1 HTTP/1.1");
+    assert_eq!(sent.1, lines(&["accept: */*", "host: 192.168.1.10", "connection: close"]));
+    let response = proxy.exchange(b"POST http://app.lan:8080?q HTTP/1.1\r\nContent-Length: 4\r\n\r\nbody").await;
+    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+    let sent = message(&seen.lock().unwrap().pop().unwrap());
+    assert_eq!(sent.0, "POST /?q HTTP/1.1");
+    assert!(sent.1.contains("host: app.lan:8080") && sent.1.contains("content-length: 4"), "{sent:?}");
+    // A tunnel to a private address the allowlist names.
+    let stream = proxy.tunnel("192.168.1.10:443").await;
+    drop(stream);
+    // What it does not name stays refused: another network, a port, a public address in plain HTTP, a rebinding name.
+    for request in [
+        "GET http://192.168.2.10/ HTTP/1.1\r\n\r\n",
+        "GET http://other.test/ HTTP/1.1\r\n\r\n",
+        "GET http://public.test/ HTTP/1.1\r\n\r\n",
+        "GET http://rebound.lan:8080/ HTTP/1.1\r\n\r\n",
+        "GET http://127.0.0.1/ HTTP/1.1\r\n\r\n",
+        "CONNECT 192.168.1.10:22 HTTP/1.1\r\n\r\n",
+        "CONNECT app.lan:443 HTTP/1.1\r\n\r\n",
+    ] {
+        let response = proxy.exchange(request.as_bytes()).await;
+        assert_eq!(status(&response), "403", "{request:?}: {response}");
+    }
+    assert!(proxy.log_line("plain_http_not_allowed").await.contains("\"method\":\"GET\""));
+    // Only an absolute http:// target is a plain request.
+    for request in ["GET https://192.168.1.10/ HTTP/1.1\r\n\r\n", "GET /a HTTP/1.1\r\nHost: 192.168.1.10\r\n\r\n"] {
+        assert_eq!(status(&proxy.exchange(request.as_bytes()).await), "405", "{request:?}");
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+}
+
+/// A message's first line, its header lines lower-cased, and what follows them.
+fn message(text: &str) -> (String, std::collections::BTreeSet<String>, String) {
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text, ""));
+    let mut lines = head.split("\r\n");
+    let first = lines.next().unwrap_or_default().to_owned();
+    (first, lines.map(str::to_ascii_lowercase).collect(), body.to_owned())
+}
+
+fn lines(list: &[&str]) -> std::collections::BTreeSet<String> {
+    list.iter().map(|l| l.to_string()).collect()
+}
+
+/// An origin that reads what arrives within a moment (a request, and a second if one came), keeps it, answers with a
+/// keep-alive response after an informational one, and keeps its connection open for more.
+async fn keep_alive_origin() -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    let addr = upstream(move |mut stream: TcpStream| {
+        let kept = kept.clone();
+        async move {
+            let mut data = Vec::new();
+            let mut chunk = [0u8; 4096];
+            // Everything that arrives within a moment: a second request would be in it.
+            while let Ok(Ok(n)) = timeout(Duration::from_millis(300), stream.read(&mut chunk)).await {
+                if n == 0 {
+                    break;
+                }
+                data.extend_from_slice(&chunk[..n]);
+            }
+            kept.lock().unwrap().push(String::from_utf8_lossy(&data).into_owned());
+            let _ = stream
+                .write_all(b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\nKeep-Alive: timeout=60\r\n\r\nok")
+                .await;
+            // Open for more, as a keep-alive origin is.
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+    })
+    .await;
+    (addr, seen)
+}
+
+#[tokio::test]
+async fn a_plain_request_is_one_request_and_one_response_on_a_connection_of_its_own() {
+    let (origin, seen) = keep_alive_origin().await;
+    let (alarm, hits) = alarm_upstream().await;
+    let mut config = config_with(vec![(sock("192.168.1.10:80"), origin), (sock("192.168.1.11:80"), alarm)]);
+    config.allow = Allow::parse("192.168.1.0/24:80").unwrap();
+    let proxy = Proxy::start(config, &[]).await;
+    // A second request sent behind the first goes nowhere, and the response says the connection closes.
+    let mut stream = TcpStream::connect(proxy.addr).await.unwrap();
+    stream
+        .write_all(
+            b"POST http://192.168.1.10/form HTTP/1.1\r\nContent-Length: 3\r\nConnection: keep-alive, X-Hop\r\nX-Hop: 1\r\nExpect: 100-continue\r\n\r\n\
+              abcGET http://192.168.1.11/ HTTP/1.1\r\nHost: 192.168.1.11\r\n\r\n",
+        )
+        .await
+        .unwrap();
+    let mut response = Vec::new();
+    let mut chunk = [0u8; 4096];
+    while !response.ends_with(b"ok") {
+        let n = timeout(WAIT, stream.read(&mut chunk)).await.expect("a response").unwrap();
+        assert!(n > 0, "closed before the body: {:?}", String::from_utf8_lossy(&response));
+        response.extend_from_slice(&chunk[..n]);
+    }
+    // The client that asked to continue was told to; the origin's informational answer is hyper's to drop.
+    let response = String::from_utf8(response).unwrap();
+    let (before, final_response) = response.split_once("HTTP/1.1 200 OK").expect("the final response");
+    assert_eq!(before, "HTTP/1.1 100 Continue\r\n\r\n");
+    let (_, headers, body) = message(&format!("HTTP/1.1 200 OK{final_response}"));
+    assert!(headers.contains("content-length: 2") && headers.contains("connection: close"), "{headers:?}");
+    assert!(!headers.iter().any(|h| h.contains("keep-alive")), "{headers:?}");
+    assert_eq!(body, "ok");
+    // Its answer whole, the proxy closes the connection, though the origin keeps its own open.
+    let mut after = Vec::new();
+    timeout(WAIT, stream.read_to_end(&mut after)).await.expect("closed after the answer").unwrap();
+    assert!(after.is_empty(), "nothing past the body: {after:?}");
+    let line = proxy.log_line("\"method\":\"POST\"").await;
+    assert!(line.contains("\"reason\":\"closed\""), "{line}");
+    let sent = message(&seen.lock().unwrap().pop().unwrap());
+    assert_eq!(sent.0, "POST /form HTTP/1.1");
+    assert_eq!(sent.1, lines(&["content-length: 3", "host: 192.168.1.10", "connection: close"]));
+    assert_eq!(
+        sent.2, "abc",
+        "exactly its body: neither its Expect, the header its Connection names, nor the next request"
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    // A request whose length cannot be told is refused; a chunked one goes on chunked.
+    for request in [
+        "POST http://192.168.1.10/ HTTP/1.1\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\nabcd",
+        "POST http://192.168.1.10/ HTTP/1.1\r\nContent-Length: 3, 4\r\n\r\nabcd",
+        "POST http://192.168.1.10/ HTTP/1.1\r\nContent-Length: +3\r\n\r\nabc",
+    ] {
+        assert_eq!(status(&proxy.exchange(request.as_bytes()).await), "400", "{request:?}");
+    }
+    let line = proxy.log_line("plain_http_malformed").await;
+    assert!(line.contains("\"result\":\"refused\""), "hyper's own refusal, logged as one: {line}");
+    let mut stream = TcpStream::connect(proxy.addr).await.unwrap();
+    stream
+        .write_all(b"POST http://192.168.1.10/c HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n")
+        .await
+        .unwrap();
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"ok") {
+        let n = timeout(WAIT, stream.read(&mut chunk)).await.expect("an answer").unwrap();
+        assert!(n > 0, "closed: {:?}", String::from_utf8_lossy(&answer));
+        answer.extend_from_slice(&chunk[..n]);
+    }
+    let sent = message(&seen.lock().unwrap().pop().unwrap());
+    assert_eq!((sent.0.as_str(), sent.2.as_str()), ("POST /c HTTP/1.1", "3\r\nabc\r\n0\r\n\r\n"), "{sent:?}");
+    // A transfer coding hyper would pass on unnamed goes nowhere.
+    for coded in ["gzip, chunked", "chunked, chunked"] {
+        let request = format!("POST http://192.168.1.10/z HTTP/1.1\r\nTransfer-Encoding: {coded}\r\n\r\n0\r\n\r\n");
+        assert_eq!(status(&proxy.exchange(request.as_bytes()).await), "501", "{coded}");
+    }
+    let line = proxy.log_line("plain_http_transfer_coding").await;
+    assert!(line.contains("\"result\":\"refused\""), "answered there, and logged as refused: {line}");
+    // A client that waits to be told to continue is told, then sends its body.
+    let mut stream = TcpStream::connect(proxy.addr).await.unwrap();
+    stream
+        .write_all(b"PUT http://192.168.1.10/w HTTP/1.1\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n")
+        .await
+        .unwrap();
+    assert_eq!(read_head(&mut stream).await, "HTTP/1.1 100 Continue\r\n\r\n");
+    stream.write_all(b"hi").await.unwrap();
+    // It stops sending, and still gets the whole answer.
+    stream.shutdown().await.unwrap();
+    let mut answer = Vec::new();
+    timeout(WAIT, stream.read_to_end(&mut answer)).await.expect("the answer, then the close").unwrap();
+    assert!(
+        answer.starts_with(b"HTTP/1.1 200 OK") && answer.ends_with(b"ok"),
+        "{:?}",
+        String::from_utf8_lossy(&answer)
+    );
+    assert_eq!(message(&seen.lock().unwrap().pop().unwrap()).2, "hi");
+    assert!(sent.1.contains("transfer-encoding: chunked"), "{sent:?}");
+}
+
+#[tokio::test]
+async fn the_bench_fixture_stays_an_https_tunnel_whatever_the_allowlist_admits() {
+    let (alarm, hits) = alarm_upstream().await;
+    let mut config = fixture_config(Some("fixture.bench=10.250.250.10"), vec![(sock("10.250.250.10:80"), alarm)]);
+    config.allow = Allow::parse("192.168.1.0/24:80").unwrap();
+    let proxy = Proxy::start(config, &[]).await;
+    for request in ["CONNECT fixture.bench:80 HTTP/1.1\r\n\r\n", "GET http://fixture.bench/ HTTP/1.1\r\n\r\n"] {
+        assert_eq!(status(&proxy.exchange(request.as_bytes()).await), "403", "{request:?}");
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

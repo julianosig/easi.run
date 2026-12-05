@@ -5,7 +5,7 @@
   "concurrency": "So viele, wie du einstellst und dein Serverspeicher hergibt",
   "downloads": "Landen schon beim Schreiben Byte für Byte in den Downloads deines Browsers; eine mit „Speichern unter“ gesicherte Seite kommt komplett in einer Datei an",
   "duration": "Bis du stoppst",
-  "egress": "Kein eigenes Netzwerk; dein privates Netzwerk ist tabu",
+  "egress": "Kein eigenes Netzwerk; dein privates Netzwerk ist standardmäßig tabu",
   "files": "Dateien direkt auf die Seite ziehen, mit echtem Fortschritt genau dort, wo du sie ablegst",
   "host": "Ja. Ein Befehl auf einem Linux-x86-64-Server mit Docker",
   "mcp": "Eingebauter MCP-Endpunkt oder direkt auf dem Server ohne Token; läuft mit Claude Code und Codex",

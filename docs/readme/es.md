@@ -58,7 +58,7 @@ agente sigue.
   como la dejaste, y el texto exacto que escribiste o pegaste, de cuatro caracteres o más, aparece como `[redacted]`
   en lo que lee ([cómo](../security.md#boundaries)).
 - 🧱 **Cada navegador en su propio sandbox.** Sus propios contenedores, ninguna red propia, ningún camino hacia tu red
-  privada y la web pública solo por HTTPS, así que un sitio sin HTTPS no se abre ([modelo de seguridad](../security.md)).
+  privada y la web pública solo por HTTPS, así que un sitio sin HTTPS no se abre, salvo que permitas partes de tu red ([modelo de seguridad](../security.md)).
 - 🕵️ **Un Chrome de verdad que los sitios tratan como un Chrome de verdad.** El propio Google Chrome, limpio en
   BrowserScan, sannysoft y el detector de bots de rebrowser ([lo que ven los sitios](../stealth.md)).
 - 📁 **Archivos, sonido y portapapeles funcionan sin más.** Arrastra un archivo a la página, elige uno con el propio

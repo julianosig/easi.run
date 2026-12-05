@@ -27,6 +27,8 @@
   "subtitle": "Un token permite a un agente iniciar y usar sus propias sesiones del navegador.",
   "title": "Agentes",
   "token.created": "Creado {when}",
+  "token.devtools": "Puede iniciar sesiones con herramientas para desarrolladores",
+  "token.devtools.help": "Así puede ejecutar scripts en sus páginas y leer todo lo que hay en ellas. Los sitios pueden notarlo.",
   "token.finish": "Revócalo de nuevo para completarla.",
   "token.unfinished": "La revocación no se completó",
   "token.unused": "Nunca usado",

@@ -457,6 +457,47 @@ async fn a_person_s_takeover_pauses_a_token_s_tools_until_they_give_back() {
     revoke(&admin, &agent).await;
 }
 
+/// The administrator lets a token into a run as they start it, for that run alone, and lets a token start its own
+/// sessions with Developer tools: until then such a start is refused, and once that is taken back the next one is,
+/// while the session it started keeps its mode.
+#[tokio::test]
+#[ignore = "needs the bench stack: scripts/e2e.sh"]
+async fn the_administrator_lets_a_token_into_a_run_and_lets_it_start_sessions_with_developer_tools() {
+    let admin = Admin::login().await;
+    let allowed = agent(&admin, "let in").await;
+    let other = agent(&admin, "left out").await;
+    let run = admin.create_with(json!({"url": FIXTURE, "devtools": false, "agents": [allowed.id]})).await;
+    let path = format!("/api/agent/sessions/{run}");
+    assert_eq!(allowed.rest(Method::GET, &path, None).await.0, StatusCode::OK, "the token it names reaches it");
+    assert_eq!(other.rest(Method::GET, &path, None).await.0, StatusCode::NOT_FOUND, "no other");
+    let listed = allowed.rest(Method::GET, "/api/agent/sessions", None).await.1;
+    assert!(listed["sessions"].as_array().unwrap().iter().any(|s| s["id"] == run.as_str()), "{listed}");
+    assert_eq!(allowed.tool(&run, "list_windows", json!({})).await.0, StatusCode::OK);
+    admin.stop(&run).await;
+
+    let start = json!({"url": FIXTURE, "devtools": true});
+    let (status, refused) = allowed.rest(Method::POST, "/api/agent/sessions", Some(start.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "not before the administrator allows it: {refused}");
+    let token = format!("/api/tokens/{}", allowed.id);
+    let changed = admin.call(Method::PUT, &token, Some(json!({"devtools": true}))).await.expect("allowed");
+    assert_eq!(changed["devtools"], true);
+    let (status, started) = allowed.rest(Method::POST, "/api/agent/sessions", Some(start.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let session = started["id"].as_str().expect("an id").to_owned();
+    admin.adopt(&session);
+    assert_eq!(started["devtools"], true);
+    let (status, refused) = other.rest(Method::POST, "/api/agent/sessions", Some(start.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "another token still may not: {refused}");
+    admin.call(Method::PUT, &token, Some(json!({"devtools": false}))).await.expect("taken back");
+    let (status, _) = allowed.rest(Method::POST, "/api/agent/sessions", Some(start)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "taken back, the next start is refused");
+    let path = format!("/api/agent/sessions/{session}");
+    assert_eq!(allowed.rest(Method::GET, &path, None).await.1["devtools"], true, "the one it started keeps its mode");
+    admin.stop(&session).await;
+    revoke(&admin, &allowed).await;
+    revoke(&admin, &other).await;
+}
+
 #[tokio::test]
 #[ignore = "needs the bench stack: scripts/e2e.sh"]
 async fn a_token_reaches_neither_another_s_sessions_nor_anything_behind_the_login() {

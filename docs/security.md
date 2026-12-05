@@ -53,6 +53,34 @@ any request to forward plain HTTP. Chrome tries every `http://` address over HTT
 without HTTPS does not open. Chrome's own plain HTTP fetches are refused too: its clock check, and a certificate's
 missing intermediate from its AIA address, so a site that relies on that fetch fails certificate validation.
 
+**Private network allowlist, a setting.** Only the administrator widens that, with `PRIVATE_NETWORK_ALLOW` in the
+installation's `.env` (empty by default: nothing changes), which the controller checks at start (a rule it refuses stops
+it; the walled garden refuses any) and gives the proxy of every session that leaves directly
+(`egress::destination::Allow`): never one through an egress, whose upstream dials from outside the host rule below.
+The session networks are IPv4 only, so each rule names an IPv4 target and its ports: an address or network, a name, or
+every name under one (`*.internal.example`, not that name itself), such as `192.168.1.0/24:80,443 nas.lan:5001`; an
+IPv6 rule is refused. A rule admits public addresses and private ones (RFC 1918, shared address space) on its ports;
+loopback, link-local (and so cloud metadata at 169.254.169.254), multicast and the other special addresses stay
+refused whatever a rule names, as do Alibaba Cloud's metadata service (100.100.100.200, in the shared address space)
+and Azure's WireServer (168.63.129.16, a public address, refused even without a rule), and the host's own addresses
+stay behind the host rule below. A name is admitted by what the proxy itself resolves it to
+for each request, every answer checked and the checked address dialed, so DNS rebinding cannot carry a request past that
+check; but a name rule admits whatever private or public address its name resolves to at that moment, so it trusts the
+DNS that answers for it. To those
+destinations alone the proxy also forwards plain HTTP (`GET http://host/...`, in origin form, with `Connection: close`
+and without the proxy's own or hop-by-hop headers), one request and its response to a connection: hyper reads and
+frames the request as an HTTP/1 server (a length it cannot tell is refused; a client that waits for `100 Continue`
+gets it) and sends it as an HTTP/1 client on the vetted connection, the response's head saying the connection closes,
+so a byte reaches the origin only as part of that request and no second request reaches it unchecked
+(`proxy/src/plain.rs`); everywhere else the proxy refuses plain HTTP as before. Chrome still tries such an address
+over HTTPS first: when that fails (a rule without 443, say), it warns that the connection is not secure, and opens the
+site in plain HTTP once the person or the agent chooses to go on
+(`security::an_allowlisted_private_site_opens_in_plain_http_past_chrome_s_warning`).
+Every rule widens what sessions, the sites they open and their agents reach: name only what they need. Each session's
+proxy keeps the rules it started with: a change applies once the installer runs again (`bash install.sh`), which
+restarts the admin and the controller, so the sessions running then stop, and those the admin keeps across a restart
+(see Resume) come back under the new rules, as every session after does.
+
 **Host services, a setup step.** One host rule keeps sessions off the services on every address assigned to the host
 itself, the ports Docker publishes on them included: `iptables -t raw -I PREROUTING 1 -i er-+ -m addrtype --dst-type
 LOCAL -j DROP`. Every session's egress bridge's interface is named `er-<session>`, and the rule, first in the raw table's
@@ -95,7 +123,8 @@ The session's proxy receives its upstream on standard input from the controller,
 exits. Every connection then goes through the upstream and none directly, even when the upstream fails; the names
 pages ask for resolve through it too, by DNS over HTTPS to 1.1.1.1 (its certificate verified), so none of them is
 resolved from the deployment's network; and every answer and literal is vetted as before, so pages still reach only
-public addresses (`security::an_egress_is_checked_before_use_and_a_session_leaves_only_through_it`,
+public addresses, the private network allowlist being never such a session's
+(`security::an_egress_is_checked_before_use_and_a_session_leaves_only_through_it`,
 `proxy::tests::with_an_upstream_every_connection_goes_through_it_by_the_vetted_address`). An `https` upstream receives
 its credentials over TLS verified against the public roots (`proxy/src/upstream.rs`).
 
@@ -407,8 +436,11 @@ page crashed, whether the browser had reached its memory limit, and that its tab
 reload or leave. Nothing reloads it for the agent. Chromium's back/forward cache is off (`chrome-flags`): it kept a page
 left behind whole in memory (1.3 GiB for over three minutes, measured), counted against the same limit.
 
-DevTools mode ([`agent-compatibility.md`](agent-compatibility.md)) is a per-session choice, off by default and never in
-a session a token starts, for `run_javascript`: a person who chooses it lets an agent run scripts in that session's
+DevTools mode ([`agent-compatibility.md`](agent-compatibility.md)) is a per-session choice, off by default, for
+`run_javascript`. A session a token starts has it only when the administrator let that token ask for it (a switch on
+the token, `devtools` in `tokens.json`, written only while on; `PUT /api/tokens/{id}`), checked as the session starts;
+the local MCP clients never may, and turning the switch off refuses the next start while the token's running sessions
+keep their mode. A person who chooses it, or lets a token choose it, lets an agent run scripts in that session's
 pages, where they can read a password field's value and what the page holds, so the redaction above does not cover what
 a script does with them, and a debugging port listens, which a page may notice. The agent then runs as uid A in its own
 container, in the browser's network namespace (it shares the browser's PID namespace in every mode). Its main process
@@ -517,8 +549,9 @@ stream.
 **Agent tokens.** The administrator may create up to 32 bearer tokens for agents (never in the demo). Each is 32
 random bytes; the admin keeps only its SHA-256, in `tokens.json` (mode 0600, replaced atomically), and compares a
 presented token with every stored hash in constant time. A token reaches only the agent API (`/api/agent/`) and the MCP
-endpoint (`/mcp`), and through them only the sessions it started and those running from a saved session that allows it,
-whoever started them: every session records the principal that started it (the administrator, a token, the local MCP
+endpoint (`/mcp`), and through them only the sessions it started, those running from a saved session that allows it,
+whoever started them, and those the administrator let it reach as they started them (that run alone; `agents` in the
+start, listed with the run in `GET /api/sessions`; stopping the run, or revoking the token, withdraws it sooner): every session records the principal that started it (the administrator, a token, the local MCP
 clients, or a demo visitor) and the saved session it runs from, if any (`admin/src/app.rs`); that saved session's
 allowed list is read again at every request, and by a call waiting for its turn once it is admitted, so taking a token
 or the local clients off it withdraws their reach to the runs someone else started, while the runs they started stay
@@ -537,8 +570,9 @@ slow the administrator's login or a valid token.
 **Local MCP.** `admin mcp`, run in the admin's container (`docker exec -i`, over `ssh -T` from another computer),
 relays an MCP client's stdio to a Unix socket in the admin's state directory: mode 0600 in a 0700 directory, and the
 admin answers only a peer with its own uid (`admin/src/local.rs`). Its clients share one principal, `Local`, with
-exactly a token's rights: the agent tools, and only the sessions local clients started and those running from a saved
-session that allows `local`. It needs no token, port or
+a token's rights: the agent tools, and only the sessions local clients started, those running from a saved session
+that allows `local`, and those the administrator let `local` reach as they started them; but they never start one with
+DevTools of their own asking. It needs no token, port or
 certificate, and reaches the admin only for someone who may already run commands in its container. `ADMIN_LOCAL_MCP=0`
 turns it off; the demo never serves it.
 
@@ -747,6 +781,7 @@ unless noted.
 | 1, 2: no root, capability, device, or writable root; distinct uids; the browser shares only the Wayland directory with the display, read-only | `security::containers_run_unprivileged_with_distinct_identities`; for capabilities, devices and read-only roots, `controller/tests/docker.rs` against the real Docker Engine (`scripts/e2e.sh` runs it whenever the controller can be affected) |
 | 3: socket inventories; no UDP in `browser` or `display` | `security::socket_inventories_show_only_the_intended_endpoints` |
 | 4: no direct egress from the browser; private and loopback refused through the proxy, also by a rebinding name | `security::the_browser_reaches_nothing_but_the_proxy`; `proxy` unit tests |
+| The private network allowlist: only what a rule names, on its ports, plain HTTP to it included, one request a connection; special addresses (cloud metadata included) refused whatever it names, and a name's answers checked at each request | `egress` and `proxy` unit tests (`destination`, `tests`); `controller` unit tests; `security::an_allowlisted_private_site_opens_in_plain_http_past_chrome_s_warning` |
 | 5: the controller's closed set; no Docker access for the admin | `security::the_controller_refuses_everything_outside_its_closed_set`; `security::containers_run_unprivileged_with_distinct_identities`; `controller` unit tests |
 | 6: uid A cannot reach the privileged socket; Chrome's socket has no privileged global | `security::the_privileged_socket_is_out_of_the_browsers_reach`; `hostile::a_connection_from_another_uid_is_refused` |
 | 7: every decoded byte comes from compositor-owned pixels or the sound's samples; a flooded sound FIFO costs bounded work | by construction (`display/src/shm.rs`, `display/src/compose.rs`); `hostile::a_pool_truncated_before_the_frame_disconnects`; `audio::a_tone_in_the_page_reaches_the_viewer_as_opus_and_stops_after_it`; `audio::a_writer_flooding_the_fifo_costs_the_display_bounded_work_and_is_not_heard` |
@@ -758,9 +793,9 @@ unless noted.
 | 12: setting the first password once, CSRF, expiry, logout closing streams, crash cleanup | `admin` unit tests; `admin/tests/cli.rs`; `security::logout_closes_live_streams`; `security::exclusive::a_restarted_admin_removes_what_the_last_run_left` |
 | 13: the UDP port admits only a live ticket of a connected viewer, from the admin's origin; the session's media, and the fallback to the WebSocket | `admin` unit tests (`udp`, `main`); `udp::the_port_admits_only_a_live_ticket_from_the_admins_origin`; `udp::media_take_the_direct_path_and_its_keyframe_requests_are_answered_there`; `udp::a_lost_session_brings_the_media_back_on_the_websocket_in_a_new_epoch`; the admin's one UDP socket in `security::socket_inventories_show_only_the_intended_endpoints` |
 | The second step: TOTP vectors, codes used once, recovery codes hashed and used once, the shared backoff, the pending step's expiry, the password for every change but turning the app on, passkeys with user verification at the exact origin, `admin reset-second-step` | `admin` unit tests (`totp`, `second_step`, `auth`, `api`); `admin/tests/cli.rs`; `security::exclusive::the_second_step_signs_in_with_a_code_and_turns_off_with_the_password` |
-| Agent tokens: their own sessions and the runs of the saved sessions that allow them only, nothing behind the login, takeover with no image item after it, revocation | `admin` unit tests (`tokens`, `app`, `mcp`); `agents::a_token_reaches_neither_another_s_sessions_nor_anything_behind_the_login`; `agents::a_person_s_takeover_pauses_a_token_s_tools_until_they_give_back`; `agents::exclusive::revoking_a_token_stops_its_sessions_and_one_still_starting` |
+| Agent tokens: their own sessions, the runs of the saved sessions that allow them and the runs the administrator let them into only, nothing behind the login, takeover with no image item after it, revocation, DevTools only when allowed | `admin` unit tests (`tokens`, `app`, `mcp`, `api`); `agents::the_administrator_lets_a_token_into_a_run_and_lets_it_start_sessions_with_developer_tools`; `agents::a_token_reaches_neither_another_s_sessions_nor_anything_behind_the_login`; `agents::a_person_s_takeover_pauses_a_token_s_tools_until_they_give_back`; `agents::exclusive::revoking_a_token_stops_its_sessions_and_one_still_starting` |
 | Persistent sessions: the key hierarchy, locked until a password since the start, tokens only on the saved sessions that allow them, one running session per saved one, the archive's bound, safe unpacking of a crafted archive, a login carried over | `admin` unit tests (`keys`, `auth`, `profiles`, `api`, `agent_api`); `browser-launch` unit tests (`profile`); `controller` unit tests (`template`); `profiles::a_login_carries_over_through_a_saved_session_and_a_token_resumes_only_one_it_is_allowed` |
-| Local MCP: the admin's uid only, its own sessions and the runs of the saved sessions that allow it only, off in the demo | by construction for the uid (`admin/src/local.rs`); `admin` unit tests (`local`, `app`, and `main`'s `the_local_mcp_socket_is_on_by_default_outside_the_demo_only`); `admin/tests/cli.rs`; `agents::a_local_mcp_client_starts_a_session_and_calls_its_tools_over_admin_mcp` |
+| Local MCP: the admin's uid only, its own sessions, the runs of the saved sessions that allow it and the runs the administrator let it into only, never DevTools of its own asking, off in the demo | by construction for the uid (`admin/src/local.rs`); `admin` unit tests (`local`, `app`, and `main`'s `the_local_mcp_socket_is_on_by_default_outside_the_demo_only`); `admin/tests/cli.rs`; `agents::a_local_mcp_client_starts_a_session_and_calls_its_tools_over_admin_mcp` |
 | Redaction of what the person typed or pasted | `admin` unit tests (`redact`); `control::takeover_waits_for_the_in_flight_call_and_blocks_the_agent`; `control::the_holders_clipboard_pastes_once_and_the_agent_reads_it_redacted`; `control::give_back_follows_a_64_kib_paste_and_a_full_redaction_set_hides_what_the_agent_reads`; `control::a_fresh_session_opens_holding_control_and_takes_input_at_once` |
 
 ### Fuzzing

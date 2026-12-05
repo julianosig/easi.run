@@ -12,6 +12,8 @@
   "token.unused": "Never used",
   "token.finish": "Revoke it again to finish.",
   "token.created": "Created {when}",
+  "token.devtools": "May start sessions with Developer tools",
+  "token.devtools.help": "It can then run scripts on its pages and read anything on them. Sites may notice.",
   "revoke": "Revoke {name}",
   "revoke.confirm": "Revoke “{name}”? Every session it started stops now.",
   "create.title": "New agent token",

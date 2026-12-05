@@ -58,8 +58,8 @@ on.
   left it, and the exact text you typed or pasted, four characters or more, is `[redacted]` in what it reads
   ([how](docs/security.md#boundaries)).
 - 🧱 **Every browser in its own sandbox.** Its own containers, no network of its own, no way into your private
-  network, and the public web over HTTPS alone, so a site without it does not open
-  ([security model](docs/security.md)).
+  network, and the public web over HTTPS alone, so a site without it does not open,
+  unless you allow parts of your network ([security model](docs/security.md)).
 - 🕵️ **A real Chrome that sites treat as a real Chrome.** Google Chrome itself, clean on BrowserScan, sannysoft and
   rebrowser's bot detector ([what sites see](docs/stealth.md)).
 - 📁 **Files, sound and clipboard just work.** Drag a file onto the page, pick one with the page's own upload

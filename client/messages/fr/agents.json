@@ -27,6 +27,8 @@
   "subtitle": "Un jeton permet à un agent de démarrer et d’utiliser ses propres sessions de navigateur.",
   "title": "Agents",
   "token.created": "Créé {when}",
+  "token.devtools": "Peut démarrer des sessions avec les outils de développement",
+  "token.devtools.help": "Il peut alors exécuter des scripts sur ses pages et tout y lire. Les sites peuvent s’en apercevoir.",
   "token.finish": "Révoquez-le à nouveau pour terminer.",
   "token.unfinished": "La révocation n’a pas abouti",
   "token.unused": "Jamais utilisé",

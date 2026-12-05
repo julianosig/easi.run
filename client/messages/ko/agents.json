@@ -27,6 +27,8 @@
   "subtitle": "토큰으로 에이전트가 자체 브라우저 세션을 시작하고 사용할 수 있어요.",
   "title": "에이전트",
   "token.created": "{when} 생성됨",
+  "token.devtools": "개발자 도구가 켜진 세션을 시작할 수 있음",
+  "token.devtools.help": "그러면 자기 페이지에서 스크립트를 실행하고 모든 내용을 읽을 수 있어요. 사이트가 알아챌 수 있어요.",
   "token.finish": "다시 폐기해서 마무리해 주세요.",
   "token.unfinished": "폐기가 완료되지 않았어요",
   "token.unused": "사용한 적 없음",

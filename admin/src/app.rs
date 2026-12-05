@@ -396,6 +396,9 @@ pub struct Session {
     pub features: Features,
     /// The saved profile it started from, if any, which it holds until it is stopped.
     pub profile: Option<crate::profiles::ProfileUse>,
+    /// The agents (tokens, the local MCP clients) the administrator let reach it as it started, besides its owner and
+    /// those its saved profile allows: for this run alone (see [`App::reachable`]).
+    pub allowed: Vec<Owner>,
     /// What it was started with that nothing else of it keeps (see [`Origin`]).
     pub origin: Origin,
     /// Held while it ends, from before its browser's profile is saved until its browser is removed: a second stop waits
@@ -487,6 +490,7 @@ impl Session {
             owner,
             features: features.effective(),
             profile: None,
+            allowed: Vec::new(),
             origin: Origin::default(),
             ending: Mutex::new(()),
             state: std::sync::Mutex::new(State {
@@ -772,6 +776,8 @@ impl App {
         }
         who == Owner::Admin
             || who == session.owner
+            // A token let into this run reaches it only while it is live: one revoked mid-request reaches it no more.
+            || (session.allowed.contains(&who) && self.may_act(who))
             || session.profile.as_ref().is_some_and(|p| self.profiles.lock().unwrap().allows(who, &p.id))
     }
 

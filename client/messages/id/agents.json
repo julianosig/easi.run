@@ -27,6 +27,8 @@
   "subtitle": "Token memungkinkan agen memulai dan menggunakan sesi browser miliknya sendiri.",
   "title": "Agen",
   "token.created": "Dibuat {when}",
+  "token.devtools": "Boleh memulai sesi dengan developer tools",
+  "token.devtools.help": "Ia lalu dapat menjalankan skrip di halamannya dan membaca semua isinya. Situs mungkin menyadarinya.",
   "token.finish": "Cabut lagi untuk menyelesaikan.",
   "token.unfinished": "Pencabutan belum selesai",
   "token.unused": "Belum pernah digunakan",

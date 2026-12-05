@@ -58,10 +58,14 @@ impl HeadError {
     }
 }
 
-/// A parsed `CONNECT host:port`, and any bytes the client sent after its head.
+/// A parsed `CONNECT host:port`, or a plain HTTP request (`METHOD http://host[:port]/path`), which only the private
+/// network allowlist admits; and any bytes the client sent after its head.
 pub struct Head {
     pub host: Host,
     pub port: u16,
+    /// A plain HTTP request's method and its head as it came, which `server` reads again as HTTP (see `plain`); none
+    /// for `CONNECT`.
+    pub plain: Option<(String, Vec<u8>)>,
     pub rest: Vec<u8>,
 }
 
@@ -87,7 +91,11 @@ pub async fn read_head<R: AsyncRead + Unpin>(
             let refused = match req.parse(&buf) {
                 Ok(httparse::Status::Complete(len)) if len <= MAX_HEAD => {
                     return match parse_request(&req) {
-                        Ok((host, port)) => Ok(Head { host, port, rest: buf[len..].to_vec() }),
+                        Ok((host, port, false)) => Ok(Head { host, port, plain: None, rest: buf[len..].to_vec() }),
+                        Ok((host, port, true)) => {
+                            let plain = Some((req.method.unwrap_or_default().to_owned(), buf[..len].to_vec()));
+                            Ok(Head { host, port, plain, rest: buf[len..].to_vec() })
+                        }
                         Err(error) => Err((error, req.method.map(str::to_owned))),
                     };
                 }
@@ -103,15 +111,23 @@ pub async fn read_head<R: AsyncRead + Unpin>(
     tokio::time::timeout(timeout, read).await.unwrap_or(Err((HeadError::Timeout, None)))
 }
 
-fn parse_request(req: &httparse::Request<'_, '_>) -> Result<(Host, u16), HeadError> {
+/// The destination, and whether it is a plain HTTP request's.
+fn parse_request(req: &httparse::Request<'_, '_>) -> Result<(Host, u16, bool), HeadError> {
     if req.version != Some(1) && req.version != Some(0) {
         return Err(HeadError::Malformed("bad_version"));
     }
     if req.method != Some("CONNECT") {
-        return Err(HeadError::Method);
+        // Only an absolute `http://` target names where a plain request goes; anything else is no proxy request.
+        let target = req.path.unwrap_or_default();
+        let Some(after) = target.get(..7).filter(|s| s.eq_ignore_ascii_case("http://")).map(|_| &target[7..]) else {
+            return Err(HeadError::Method);
+        };
+        let end = after.find(['/', '?', '#']).unwrap_or(after.len());
+        let (host, port) = parse_authority(&after[..end])?;
+        return Ok((host, port.unwrap_or(80), true));
     }
     let (host, port) = parse_authority(req.path.unwrap_or_default())?;
-    Ok((host, port.ok_or(HeadError::Malformed("missing_port"))?))
+    Ok((host, port.ok_or(HeadError::Malformed("missing_port"))?, false))
 }
 
 /// Parses `host[:port]` where host is a DNS name, a dotted IPv4 literal, or a bracketed IPv6 literal.

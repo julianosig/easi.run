@@ -1,12 +1,12 @@
 <script lang="ts">
-  // The administrator's agent tokens: create one (shown once, to copy), list them, and revoke one, which stops every
-  // session it started.
+  // The administrator's agent tokens: create one (shown once, to copy), list them, let one start sessions with
+  // Developer tools, and revoke one, which stops every session it started.
   import Button from './Button.svelte';
   import { ICONS } from './icons.ts';
   import { i18n, type Said, t } from '../i18n/index.svelte.ts';
   import { CHIP_TONES, chip, row, rowBadge, rows } from './admin.ts';
   import PageHeader from './PageHeader.svelte';
-  import { api, copyText, formatTime, type TokenInfo } from './api.ts';
+  import { api, copyText, formatTime, statusOf, type TokenInfo } from './api.ts';
   import { requests } from './requests.svelte.ts';
   import Dialog from './Dialog.svelte';
   import EmptyState from './EmptyState.svelte';
@@ -15,6 +15,7 @@
   import { tick } from 'svelte';
   import { field } from './ui.ts';
   import Skeleton from './Skeleton.svelte';
+  import Switch from './Switch.svelte';
 
   let { onLogin }: { onLogin: () => void } = $props();
   let tokens: TokenInfo[] | null = $state(null);
@@ -29,12 +30,36 @@
   let copyButton: HTMLButtonElement | undefined = $state();
   const page = requests(() => onLogin());
 
+  /** How many token lists have been shown: one shown since a change began says what the server holds now. */
+  let shownLists = 0;
+  /** A DevTools change said as failed, by token and what was asked: a list shown later that holds it clears that. */
+  let doubted: { id: string; devtools: boolean; said: Said } | null = null;
+  /** What a reading of the list that failed said: a list shown later clears it. */
+  let unread: Said | null = null;
+  /** The latest reading asked for: only its answer shows, checked in the same step that shows it. */
+  let listTurn = 0;
+  /** Reads the tokens again, and shows them when they are a list and still the latest asked for. */
   async function load() {
+    const mine = ++listTurn;
     try {
-      const listed = await page.latest(() => api<{ tokens: TokenInfo[] }>('GET', '/api/tokens'));
-      if (listed) tokens = listed.tokens;
+      const listed = await api<{ tokens: TokenInfo[] }>('GET', '/api/tokens');
+      if (mine !== listTurn || !page.alive()) return;
+      const rows = listed?.tokens;
+      if (Array.isArray(rows) && rows.every((t) => typeof t?.id === 'string' && typeof t.devtools === 'boolean')) {
+        tokens = rows;
+        shownLists++;
+        if (unread && error === unread) error = null;
+        unread = null;
+        if (doubted && error === doubted.said && rows.some((t) => t.id === doubted?.id && t.devtools === doubted.devtools)) {
+          error = null;
+          doubted = null;
+        }
+      } else {
+        // An answer that is no list: the server's failure, said as one.
+        page.fail({ status: 502, body: {} }, (said) => (error = unread = said));
+      }
     } catch (e) {
-      page.fail(e, (said) => (error = said));
+      if (mine === listTurn) page.fail(e, (said) => (error = unread = said));
     }
   }
   $effect(() => {
@@ -81,6 +106,52 @@
     load();
   }
 
+  /** The tokens whose Developer tools switch waits for the server's answer: one change at a time each, so what shows is
+   * what the server last confirmed. */
+  let changing: string[] = $state([]);
+  /** Lets `token` start sessions with Developer tools, or no longer: shown as the server answers, which a refusal leaves
+   * as it was. */
+  async function allowDevtools(token: TokenInfo, on: boolean) {
+    error = null;
+    changing = [...changing, token.id];
+    // On the list as it is now: a reload meanwhile replaced the one this change began on.
+    const show = (devtools: boolean) => {
+      const shown = tokens?.find((t) => t.id === token.id);
+      if (shown) shown.devtools = devtools;
+    };
+    let confirmed = false;
+    const listsBefore = shownLists;
+    // Why it may not have gone as asked, said only once what the server holds is known (or cannot be).
+    let failure: unknown = { status: 502, body: {} };
+    try {
+      const changed = await api<TokenInfo>('PUT', `/api/tokens/${token.id}`, { devtools: on });
+      // Only an answer for this token, with a yes or no, says what it now is.
+      confirmed = changed?.id === token.id && typeof changed.devtools === 'boolean';
+      if (confirmed) show(changed.devtools);
+    } catch (e) {
+      if (statusOf(e) === 401) {
+        changing = changing.filter((id) => id !== token.id);
+        return page.fail(e, () => {});
+      }
+      failure = e;
+    }
+    // Read again: a list asked for before the change was saved never shows once it answers. Unconfirmed, and with no
+    // list shown since to say otherwise, it shows as it was before.
+    await load();
+    // Unconfirmed: a list shown since says what the server holds, and only one that is not as asked is a failure;
+    // with none, it shows as it was before, and is said.
+    const now = tokens?.find((t) => t.id === token.id)?.devtools;
+    if (!confirmed && shownLists === listsBefore) show(!on);
+    if (!confirmed && (shownLists === listsBefore || now !== on)) {
+      page.fail(failure, (said) => {
+        error = said;
+        // Only a list that holds what was asked answers this doubt.
+        doubted = { id: token.id, devtools: on, said };
+      });
+    }
+    changing = changing.filter((id) => id !== token.id);
+  }
+
   const when = (seconds: number) => formatTime(seconds, i18n.locale);
   function newToken() {
     created = null;
@@ -116,6 +187,11 @@
             {#if token.revoked}<span class="{chip} {CHIP_TONES.bad}">{t('agents.token.unfinished')}</span>{:else if token.last_used}<span class="{chip} {CHIP_TONES.good}">{t('agents.token.used', { when: when(token.last_used) })}</span>{:else}<span class="{chip} {CHIP_TONES.neutral}">{t('agents.token.unused')}</span>{/if}
           </span>
           <span class="mt-1 block text-sm text-muted">{token.revoked ? t('agents.token.finish') : t('agents.token.created', { when: when(token.created) })}</span>
+          {#if !token.revoked}
+            <span class="-ml-3 mt-1 block max-w-md">
+              <Switch dense icon={ICONS.devtools} title={t('agents.token.devtools')} help={t('agents.token.devtools.help')} bind:checked={token.devtools} disabled={changing.includes(token.id)} onchange={(on) => allowDevtools(token, on)} />
+            </span>
+          {/if}
         </span>
         <Button variant="ghost" tone="danger" size="sm" icon={ICONS.delete} label={t('agents.revoke', { name: token.name })} onclick={() => revoke(token)} />
       </li>

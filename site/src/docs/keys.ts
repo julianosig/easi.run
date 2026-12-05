@@ -182,6 +182,7 @@ export interface MessageParams {
   "api.route.put-api-replay-quality": Record<string, never>;
   "api.route.put-api-sessions-id-network": Record<string, never>;
   "api.route.put-api-sessions-id-settings": Record<string, never>;
+  "api.route.put-api-tokens-id": Record<string, never>;
   "api.routes.1": Record<string, never>;
   "api.routes.2": Record<string, never>;
   "api.routes.3": Record<string, never>;
@@ -327,6 +328,7 @@ export interface MessageParams {
   "config.compose.DISPLAY_LOGO_FILE.what": Record<string, never>;
   "config.compose.DOCKER_GID.values": Record<string, never>;
   "config.compose.DOCKER_GID.what": Record<string, never>;
+  "config.compose.PRIVATE_NETWORK_ALLOW.what": Record<string, never>;
   "config.controller.CONTROLLER_ADMIN_UID.what": Record<string, never>;
   "config.controller.CONTROLLER_BROWSER_CPUS.values": Record<string, never>;
   "config.controller.CONTROLLER_BROWSER_CPUS.what": Record<string, never>;
@@ -345,6 +347,8 @@ export interface MessageParams {
   "config.controller.CONTROLLER_INSTANCE.what": Record<string, never>;
   "config.controller.CONTROLLER_MAX_SESSIONS.values": Record<string, never>;
   "config.controller.CONTROLLER_MAX_SESSIONS.what": Record<string, never>;
+  "config.controller.CONTROLLER_PRIVATE_ALLOW.values": Record<string, never>;
+  "config.controller.CONTROLLER_PRIVATE_ALLOW.what": Record<string, never>;
   "config.controller.CONTROLLER_SOCKET.what": Record<string, never>;
   "config.controller.IMAGE_DISPLAY, IMAGE_BROWSER, IMAGE_AGENT, IMAGE_PROXY, IMAGE_RUNNER.values": Record<string, never>;
   "config.controller.IMAGE_DISPLAY, IMAGE_BROWSER, IMAGE_AGENT, IMAGE_PROXY, IMAGE_RUNNER.what": Record<string, never>;

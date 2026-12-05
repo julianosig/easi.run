@@ -60,7 +60,7 @@ Two rows need a definition:
 - **Build your own takeover screen:** Yes: a viewer SDK (`/sdk/viewer.js`) draws the screen and takes input; the bars,
   menus and prompts are yours — [Custom clients docs](../site/src/docs/pages/Clients.svelte), [client/src/sdk.ts](../client/src/sdk.ts)
 - **An API your agents can call:** Yes: a REST API under `/api/agent/` with a token per agent, which reaches only the
-  sessions it started and the runs of the saved sessions you allow it — [Agents docs](../site/src/docs/pages/Agents.svelte), [security](security.md#boundaries) (Agent
+  sessions it started, the runs of the saved sessions you allow it and the runs you let it into — [Agents docs](../site/src/docs/pages/Agents.svelte), [security](security.md#boundaries) (Agent
   tokens), [admin/src/agent_api.rs](../admin/src/agent_api.rs), [admin/src/tokens.rs](../admin/src/tokens.rs)
 - **An MCP server for your agents:** Yes: a built-in MCP endpoint, `POST /mcp` on the admin's port with the same token,
   or on the server itself (`docker exec … admin mcp`, over SSH from elsewhere) with no token; works with Claude Code and
@@ -74,8 +74,8 @@ Two rows need a definition:
   preferences kept between sessions, encrypted with a key your password unlocks; locked after a restart until you enter it; agents
   resume only the ones you allow; stopping or updating the admin saves the running ones first — [security](security.md#boundaries) (Persistent sessions),
   [admin/src/profiles.rs](../admin/src/profiles.rs), [admin/src/keys.rs](../admin/src/keys.rs)
-- **Private network off-limits:** Yes: Chrome has no network of its own, and its proxy refuses private and special
-  addresses — [security](security.md#boundaries) (Browser to everything else), [egress/src/destination.rs](../egress/src/destination.rs)
+- **Private network off-limits:** Yes, by default: Chrome has no network of its own, and its proxy refuses private and
+  special addresses, but the destinations the administrator allows (`PRIVATE_NETWORK_ALLOW`, plain HTTP included) — [security](security.md#boundaries) (Browser to everything else), [egress/src/destination.rs](../egress/src/destination.rs)
 - **Built-in stealth:** Yes: real Google Chrome, `navigator.webdriver` false, nothing spoofed from JavaScript; clean on
   BrowserScan, bot.sannysoft.com and rebrowser's bot detector (2026-10-21, from a datacenter address) —
   [stealth](stealth.md)

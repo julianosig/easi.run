@@ -5,7 +5,7 @@
   "concurrency": "Sebanyak yang Anda atur, dalam batas memori server Anda",
   "downloads": "Mengalir ke Unduhan browser Anda selagi ditulis, byte demi byte; halaman yang disimpan lewat Simpan sebagai tiba utuh dalam satu file",
   "duration": "Sampai Anda menghentikannya",
-  "egress": "Tak punya jaringan sendiri; jaringan privat Anda tak bisa diakses",
+  "egress": "Tak punya jaringan sendiri; jaringan privat Anda secara bawaan tak bisa diakses",
   "files": "Seret file langsung ke halaman, progres nyata muncul di tempat Anda melepasnya",
   "host": "Ya. Satu perintah di server Linux x86-64 dengan Docker",
   "mcp": "Endpoint MCP bawaan, atau langsung di server tanpa token; bisa dipakai dengan Claude Code dan Codex",

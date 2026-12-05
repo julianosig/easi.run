@@ -456,6 +456,7 @@ fn all_tools() -> Vec<Value> {
                 "resume": {"type": "string", "description": "The id of a saved session to resume (list_saved_sessions): this persistent session starts with everything its last stop saved (its cookies and logins, site storage, history and preferences; not Chrome's caches) and reopens the pages it had open then, instead of `url`; stopping it saves them again. A fresh browser that keeps nothing when left out."},
                 "idle_fps": {"type": "integer", "description": "The frames a second the screen refreshes at while nobody watches, from 5 to `max_fps` (or to the installation's idle maximum, when it sets one lower); 5 when left out. Chrome draws no faster than its screen refreshes, so a lower rate costs the server less, and calls that wait for a frame (a key press, a screenshot after an action) take a little longer."},
                 "max_fps": {"type": "integer", "description": "The most frames a second a person watching is sent, from 5 to the installation's maximum (60 unless it sets less); 30 when left out, or the installation's maximum if that is lower. While someone watches, the screen refreshes at what they are sent."},
+                "devtools": {"type": "boolean", "description": "Start it in DevTools mode, which gives it `run_javascript` (a script on the page shown), as a session the administrator starts with Developer tools does. Refused unless the administrator allowed this token to (never over the local socket). Off when left out."},
             }), &["url"]),
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
         }),
@@ -467,7 +468,7 @@ fn all_tools() -> Vec<Value> {
         }),
         json!({
             "name": "list_sessions",
-            "description": "List the sessions started with this token (or, over the local socket, by any local client), and those running from a saved session it may resume, whoever started them: their ids, URLs, whether a person holds control (`controlled`), and why one failed.",
+            "description": "List the sessions started with this token (or, over the local socket, by any local client), those running from a saved session it may resume, whoever started them, and those the administrator let it reach as they started them: their ids, URLs, whether a person holds control (`controlled`), and why one failed.",
             "inputSchema": object(json!({}), &[]),
             "annotations": read_only,
         }),
@@ -574,7 +575,7 @@ async fn call_tool(
                 Ok(create) => create,
                 Err(why) => {
                     return Ok(failed(format!(
-                        "start_session takes {{url, egress?, resume?, idle_fps?, max_fps?}}: {why}"
+                        "start_session takes {{url, egress?, resume?, idle_fps?, max_fps?, devtools?}}: {why}"
                     )));
                 }
             };

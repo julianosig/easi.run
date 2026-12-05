@@ -56,6 +56,7 @@
     ['GET', '/ws/updates', 'api.route.get-ws-updates', 'Origin + login'],
     ['GET', '/api/tokens', 'api.route.get-api-tokens', 'login'],
     ['POST', '/api/tokens', 'api.route.post-api-tokens', 'login + CSRF'],
+    ['PUT', '/api/tokens/{id}', 'api.route.put-api-tokens-id', 'login + CSRF'],
     ['DELETE', '/api/tokens/{id}', 'api.route.delete-api-tokens-id', 'login + CSRF'],
     ['GET', '/api/profiles', 'api.route.get-api-profiles', 'login'],
     ['POST', '/api/profiles', 'api.route.post-api-profiles', 'login + CSRF'],

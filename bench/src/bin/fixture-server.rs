@@ -9,7 +9,8 @@
 //! of an id is logged (`big <id>: request <n>`), so a test can tell that Chromium did start it again.
 //!
 //! `/webauthn/*` is the relying party of `/passkey.html` (see `passkeys`). Started as `fixture-server vault`, it is the
-//! bench's passkey vault instead, on the admin's network.
+//! bench's passkey vault instead, on the admin's network. Started as `fixture-server lan`, it is a site on the bench's
+//! private network that only the private network allowlist admits: the fixture pages in plain HTTP, on port 80.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -65,6 +66,12 @@ async fn vault() -> Result<(), String> {
 async fn main() -> Result<(), String> {
     if std::env::args().nth(1).as_deref() == Some("vault") {
         return vault().await;
+    }
+    if std::env::args().nth(1).as_deref() == Some("lan") {
+        let listen = std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 80);
+        println!("private network site on {listen}, plain HTTP");
+        let app = axum::Router::new().fallback_service(tower_http::services::ServeDir::new(DIR));
+        return axum_server::bind(listen).serve(app.into_make_service()).await.map_err(|e| e.to_string());
     }
     let certified = rcgen::generate_simple_self_signed(vec![NAME.to_owned()]).map_err(|e| e.to_string())?;
     let spki = Sha256::digest(certified.signing_key.subject_public_key_info());

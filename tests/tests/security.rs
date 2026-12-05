@@ -363,6 +363,59 @@ async fn an_http_address_opens_over_https() {
     }
 }
 
+/// A private network site the administrator allowlisted opens, in plain HTTP (the bench admits 10.250.250.30:80 and
+/// nothing else on that network): Chrome first tries it over HTTPS, which the proxy refuses (the rule names port 80
+/// alone), and warns that the connection is not secure; past that warning, the proxy forwards the plain request it
+/// refuses everywhere else.
+#[tokio::test]
+#[ignore = "needs the bench stack: scripts/e2e.sh"]
+async fn an_allowlisted_private_site_opens_in_plain_http_past_chrome_s_warning() {
+    let admin = Admin::login().await;
+    let session = admin.create("http://10.250.250.30/typing.html").await;
+    let (pid, window) = admin.wait_windows(&session, "the page's window", common::first_window).await;
+    let read = || async {
+        let read = admin.agent(&session, "inspect_page", json!({"selector": "title"})).await;
+        read.map(|r| r["structuredContent"].clone()).unwrap_or_default()
+    };
+    // The warning's button that goes on to the site ("Continue to site", or as the bench's Portuguese says it); a click
+    // that comes before the warning's page is ready to take it is clicked again.
+    let button = || async {
+        let state = json!({"pid": pid, "window_id": window, "tree_format": "markdown"});
+        let read = admin.agent(&session, "get_window_state", state).await.ok()?;
+        let text = read["structuredContent"]["tree_markdown"].as_str()?.to_owned();
+        let row = text
+            .lines()
+            .find(|line| {
+                line.contains("] button \"") && (line.contains("Continue to site") || line.contains("Ir para o site"))
+            })?
+            .to_owned();
+        let index = row.split_once('[')?.1.split_once(']')?.0.to_owned();
+        Some(format!("{}:{index}", read["structuredContent"]["snapshot_id"].as_str()?))
+    };
+    let opened = |read: &Value| read["url"] == "http://10.250.250.30/typing.html" && read["title"] == "Typing";
+    let mut warned = false;
+    for _ in 0..30 {
+        let now = read().await;
+        if opened(&now) {
+            break;
+        }
+        warned |= now["url"] == "chrome-error://chromewebdata/";
+        if !warned {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            continue;
+        }
+        if let Some(token) = button().await {
+            let click = json!({"pid": pid, "window_id": window, "element_token": token});
+            let clicked = admin.agent(&session, "click", click).await.expect("an answer");
+            assert_ne!(clicked["isError"], true, "{clicked}");
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    assert!(warned, "no warning before the plain HTTP site");
+    assert!(opened(&read().await), "the allowlisted site never opened: {:?}", read().await);
+    admin.stop(&session).await;
+}
+
 #[tokio::test]
 #[ignore = "needs the bench stack: scripts/e2e.sh"]
 async fn the_browser_reaches_nothing_but_the_proxy() {

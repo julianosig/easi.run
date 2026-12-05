@@ -5,7 +5,7 @@
   "concurrency": "Los que configures, dentro de la memoria de tu servidor",
   "downloads": "Van llegando a las Descargas de tu navegador a medida que se escriben, byte a byte; una página guardada con Guardar como llega completa, en un solo archivo",
   "duration": "Hasta que lo detengas",
-  "egress": "No tiene red propia; tu red privada está fuera de alcance",
+  "egress": "No tiene red propia; tu red privada está fuera de alcance por defecto",
   "files": "Suelta archivos directamente en la página, con progreso real donde los sueltes",
   "host": "Sí. Un solo comando en un servidor Linux x86-64 con Docker",
   "mcp": "Endpoint MCP integrado, o en el propio servidor sin token; funciona con Claude Code y Codex",

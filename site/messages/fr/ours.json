@@ -5,7 +5,7 @@
   "concurrency": "Autant que vous en réglez, tant que la mémoire de votre serveur suit",
   "downloads": "Arrivent en flux dans les Téléchargements de votre navigateur à mesure qu’ils s’écrivent, octet pour octet ; une page sauvée via « Enregistrer sous » arrive entière, en un seul fichier",
   "duration": "Jusqu’à ce que vous l’arrêtiez",
-  "egress": "Aucun réseau propre ; votre réseau privé est inaccessible",
+  "egress": "Aucun réseau propre ; votre réseau privé est inaccessible par défaut",
   "files": "Déposez des fichiers directement sur la page, avec une vraie progression là où vous les déposez",
   "host": "Oui. Une commande sur un serveur Linux x86-64 avec Docker",
   "mcp": "Endpoint MCP intégré, ou sur le serveur même sans jeton ; fonctionne avec Claude Code et Codex",

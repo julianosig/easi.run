@@ -134,6 +134,9 @@ pub struct Fixed {
     pub display_background: Option<String>,
     /// The displays' logo (`CONTROLLER_DISPLAY_LOGO_FILE`), as `DISPLAY_LOGO` carries it, when not their own.
     pub display_logo: Option<String>,
+    /// The private network allowlist (`CONTROLLER_PRIVATE_ALLOW`), if any: the proxy of every session that leaves
+    /// directly gets it as `PROXY_PRIVATE_ALLOW`.
+    pub private_allow: Option<String>,
 }
 
 /// The browser container's limits. The defaults are the measured balance: 2 CPUs lift a full-screen repaint from 27 to
@@ -786,6 +789,10 @@ pub fn container_body(
                 body.stdin_once = Some(true);
                 body.attach_stdin = Some(true);
             }
+            // Only a session that leaves directly: an egress dials from outside the host's own rule.
+            if let (Some(allow), None) = (&fixed.private_allow, &spec.egress) {
+                vars.push(("PROXY_PRIVATE_ALLOW", allow.clone()));
+            }
             if let Some(bench) = &fixed.bench {
                 vars.push(("PROXY_BENCH_FIXTURE", bench.fixture.clone()));
                 if bench.fixture_only {
@@ -1136,6 +1143,7 @@ pub(crate) mod tests {
             bench: None,
             display_background: None,
             display_logo: None,
+            private_allow: None,
         }
     }
 
@@ -1496,6 +1504,28 @@ pub(crate) mod tests {
         assert!(check_container(&fixed, &spec, Role::Display, None, &body).is_err(), "the logo left out");
         let body = container_body(&fixed, &spec, Role::Display, None).unwrap();
         assert!(check_container(&Fixed { display_logo: None, ..fixed }, &spec, Role::Display, None, &body).is_err());
+    }
+
+    #[test]
+    fn every_proxy_gets_the_private_network_allowlist_and_the_check_holds_it_to_it() {
+        let mut fixed = fixed();
+        let body = container_body(&fixed, &spec(false), Role::Proxy, None).unwrap();
+        assert_eq!(env_of(&body, "PROXY_PRIVATE_ALLOW"), None, "none by default");
+        fixed.private_allow = Some("192.168.1.0/24:80,443".into());
+        let body = container_body(&fixed, &spec(false), Role::Proxy, None).unwrap();
+        assert_eq!(env_of(&body, "PROXY_PRIVATE_ALLOW").as_deref(), Some("192.168.1.0/24:80,443"));
+        assert!(check_container(&fixed, &spec(false), Role::Proxy, None, &body).is_ok());
+        let without = Fixed { private_allow: None, ..fixed.clone() };
+        assert!(
+            check_container(&without, &spec(false), Role::Proxy, None, &body).is_err(),
+            "a proxy given rules not set"
+        );
+        // A session that leaves through an egress gets none: the upstream dials from outside the host's own rule.
+        let upstream = egress::Upstream::parse_url("http://alice:secret@proxy.example.net:8080").unwrap();
+        let through = Spec { egress: Some(upstream), ..spec(false) };
+        let body = container_body(&fixed, &through, Role::Proxy, None).unwrap();
+        assert_eq!(env_of(&body, "PROXY_PRIVATE_ALLOW"), None);
+        assert!(check_container(&fixed, &through, Role::Proxy, None, &body).is_ok());
     }
 
     #[test]

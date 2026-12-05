@@ -45,7 +45,7 @@
   "sound.title": "소리",
   "starting-a-session.1": "옵션",
   "starting-a-session.10": "기본값은 꺼짐이에요. 이때는 아무것도 보관하지 않는 새 브라우저가 떠요. 켜면, 이 브라우저가 저장하는 내용(로그인, 사이트 데이터, 방문 기록, 환경설정; 캐시는 제외)을 암호화해 보관하고, 세션을 재개할 때 그 내용을 되돌려요(아래 지속 세션 참고).",
-  "starting-a-session.11": "새 세션은 Google에서 열려요. API로는 지정한 <code>url</code>을 열어요(<code>https://</code>, 또는 Chrome이 먼저 HTTPS로 시도하는 <code>http://</code>. HTTPS가 없는 사이트는 열리지 않아요). 에이전트의 세션은 설치 환경의 화면 크기(<code>ADMIN_OUTPUT</code>)를 사용해요. 시간대와 언어는 설치 환경(<code>ADMIN_TIMEZONE</code>, <code>ADMIN_LANGUAGES</code>)의 값이며, 이그레스를 거쳐 나가는 세션은 그 이그레스의 값을 사용해요. 세션에서 허용하는 항목(입력과 클릭, 복사와 붙여넣기, 파일, 소리, 녹화)은 시작할 때 정해지며 이후에는 바꿀 수 없어요.",
+  "starting-a-session.11": "새 세션은 Google에서 열려요. API로는 지정한 <code>url</code>을 열어요(<code>https://</code>, 또는 Chrome이 먼저 HTTPS로 시도하는 <code>http://</code>. HTTPS가 없는 사이트는 사설 네트워크 허용 목록에 없으면 열리지 않아요). 에이전트의 세션은 설치 환경의 화면 크기(<code>ADMIN_OUTPUT</code>)를 사용해요. 시간대와 언어는 설치 환경(<code>ADMIN_TIMEZONE</code>, <code>ADMIN_LANGUAGES</code>)의 값이며, 이그레스를 거쳐 나가는 세션은 그 이그레스의 값을 사용해요. 세션에서 허용하는 항목(입력과 클릭, 복사와 붙여넣기, 파일, 소리, 녹화)은 시작할 때 정해지며 이후에는 바꿀 수 없어요.",
   "starting-a-session.2": "기능",
   "starting-a-session.3": "<strong>화면 크기</strong>",
   "starting-a-session.4": "기본값은 <strong>이 기기에 맞추기</strong>예요. 실제 데스크톱에서 쓰는 화면 크기(1440x900, 1920x1080 등) 중 내 화면 비율에 맞고 창 너비에 가까운 크기를 사용하며, 창 크기에 맞게 축소되어 그려져요. 크기를 직접 고를 수도 있어요.",

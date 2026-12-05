@@ -104,6 +104,9 @@ fn environment(fixed: &Fixed, spec: &Spec, role: Role) -> Vec<String> {
             if spec.egress.is_some() {
                 vars.push(("PROXY_UPSTREAM_STDIN", "1".to_owned()));
             }
+            if let (Some(allow), None) = (&fixed.private_allow, &spec.egress) {
+                vars.push(("PROXY_PRIVATE_ALLOW", allow.clone()));
+            }
             if let Some(bench) = &fixed.bench {
                 vars.push(("PROXY_BENCH_FIXTURE", bench.fixture.clone()));
                 if bench.fixture_only {

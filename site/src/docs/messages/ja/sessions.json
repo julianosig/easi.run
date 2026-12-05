@@ -45,7 +45,7 @@
   "sound.title": "音声",
   "starting-a-session.1": "項目",
   "starting-a-session.10": "既定ではオフで、何も保持しない新しいブラウザになります。オンにすると、このブラウザが保存するもの（ログイン状態、サイトデータ、履歴、設定。キャッシュは除く）を暗号化して保持し、再開時に復元します（後述の永続セッションを参照）。",
-  "starting-a-session.11": "新しいセッションは Google で開きます。API 経由では、指定した <code>url</code> を開きます（<code>https://</code>、または Chrome がまず HTTPS で試す <code>http://</code>。HTTPS のないサイトは開きません）。エージェントのセッションは、インストール設定の画面サイズ（<code>ADMIN_OUTPUT</code>）を使います。タイムゾーンと言語はインストール設定（<code>ADMIN_TIMEZONE</code>、<code>ADMIN_LANGUAGES</code>）に従います。ただし、egress 経由で接続するセッションでは、その egress の設定に従います。セッションで許可する内容（入力とクリック、コピーと貼り付け、ファイル、音声、録画）は開始時に決まり、後から変更できません。",
+  "starting-a-session.11": "新しいセッションは Google で開きます。API 経由では、指定した <code>url</code> を開きます（<code>https://</code>、または Chrome がまず HTTPS で試す <code>http://</code>。HTTPS のないサイトは、プライベートネットワークの許可リストが指定しない限り開きません）。エージェントのセッションは、インストール設定の画面サイズ（<code>ADMIN_OUTPUT</code>）を使います。タイムゾーンと言語はインストール設定（<code>ADMIN_TIMEZONE</code>、<code>ADMIN_LANGUAGES</code>）に従います。ただし、egress 経由で接続するセッションでは、その egress の設定に従います。セッションで許可する内容（入力とクリック、コピーと貼り付け、ファイル、音声、録画）は開始時に決まり、後から変更できません。",
   "starting-a-session.2": "内容",
   "starting-a-session.3": "<strong>画面サイズ</strong>",
   "starting-a-session.4": "既定は<strong>このデバイスに合わせる</strong>：実際のデスクトップで使われる画面サイズ（1440x900、1920x1080 など）のうち、お使いの画面の形状に近く、ウィンドウの幅に近いサイズを取り、ウィンドウに合わせて縮小して描画されます。サイズを自分で選ぶこともできます。",

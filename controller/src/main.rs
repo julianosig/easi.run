@@ -27,6 +27,11 @@
 //!   `ADMIN_MAX_SESSIONS` may be at most 16 too): it refuses any creation past it, whatever the admin asks. A session
 //!   whose rollback was incomplete, or whose containers an earlier run left, keeps counting until it is stopped or
 //!   cleaned up, since its resources still exist.
+//! - `CONTROLLER_PRIVATE_ALLOW` — the administrator's private network allowlist (`PRIVATE_NETWORK_ALLOW` in the
+//!   installation's `.env`, `egress::destination::Allow`): rules of private addresses, networks and names, each with its
+//!   ports, that the proxy of every session that leaves directly (not through an egress) admits beyond production
+//!   policy, plain HTTP to them included. Empty by default; one it cannot parse stops it at start, and the walled garden
+//!   refuses any.
 //! - The `bench` profile only, all three or none: `CONTROLLER_BENCH_NETWORK` (the fixture host's network, which session
 //!   proxies join), `CONTROLLER_BENCH_FIXTURE` (`name=ipv4`, the one destination they admit beyond production policy),
 //!   and `CONTROLLER_BENCH_SPKI_FILE` (the fixture certificate's SPKI hash: a key Chromium accepts despite its
@@ -78,6 +83,7 @@ struct Config {
     bench: Option<template::Bench>,
     display_background: Option<String>,
     display_logo: Option<String>,
+    private_allow: Option<String>,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -242,6 +248,7 @@ fn config() -> Result<Config, String> {
     if bench.as_ref().is_some_and(|b| b.fixture_only) != max_session.is_some() {
         return Err("CONTROLLER_MAX_SESSION_SECONDS goes with CONTROLLER_BENCH_FIXTURE_ONLY=1, and only there".into());
     }
+    let private_allow = private_allow(env("CONTROLLER_PRIVATE_ALLOW"), bench.as_ref().is_some_and(|b| b.fixture_only))?;
     Ok(Config {
         instance,
         socket,
@@ -255,9 +262,23 @@ fn config() -> Result<Config, String> {
         bench,
         display_background,
         display_logo,
+        private_allow,
         max_session,
         max_sessions,
     })
+}
+
+/// The private network allowlist as every session's proxy gets it, its rules checked here as the proxy checks them
+/// again; none when empty. The walled garden admits none.
+fn private_allow(spec: Option<String>, fixture_only: bool) -> Result<Option<String>, String> {
+    let Some(spec) = spec.filter(|s| !s.trim().is_empty()) else { return Ok(None) };
+    egress::destination::Allow::parse(&spec).map_err(|why| format!("CONTROLLER_PRIVATE_ALLOW: {why}"))?;
+    if fixture_only {
+        return Err("CONTROLLER_PRIVATE_ALLOW is refused with CONTROLLER_BENCH_FIXTURE_ONLY=1".into());
+    }
+    let spec = spec.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+    tracing::warn!(rules = %spec, "session proxies admit the private network allowlist");
+    Ok(Some(spec))
 }
 
 /// The bench profile's fixture exception: all of `CONTROLLER_BENCH_NETWORK`, `CONTROLLER_BENCH_FIXTURE`
@@ -372,6 +393,7 @@ async fn run() -> Result<(), (ExitCode, String)> {
         bench: config.bench,
         display_background: config.display_background,
         display_logo: config.display_logo,
+        private_allow: config.private_allow,
     };
     let listener = server::bind(&config.socket).map_err(failure)?;
     tracing::info!(socket = %config.socket.display(), admin_uid = config.admin_uid, "listening");
@@ -454,6 +476,17 @@ mod tests {
         assert!(display_background(Ok("12abef".into())).is_err());
         let not_utf8 = std::ffi::OsString::from_vec(vec![b'#', 0xff, b'0', b'0', b'0', b'0', b'0']);
         assert!(display_background(Err(VarError::NotUnicode(not_utf8))).is_err(), "not taken as unset");
+    }
+
+    #[test]
+    fn the_private_network_allowlist_is_checked_at_start() {
+        assert_eq!(private_allow(None, false), Ok(None));
+        assert_eq!(private_allow(Some("  ".into()), false), Ok(None));
+        let rules = Some(" 192.168.1.0/24:80,443\t nas.lan:5001 ".to_owned());
+        assert_eq!(private_allow(rules.clone(), false), Ok(Some("192.168.1.0/24:80,443 nas.lan:5001".into())));
+        assert!(private_allow(rules, true).is_err(), "the walled garden admits none");
+        assert!(private_allow(Some("127.0.0.1:80".into()), false).is_err());
+        assert!(private_allow(Some("192.168.1.10".into()), false).is_err());
     }
 
     #[test]

@@ -190,9 +190,9 @@ export function baseWorld(): World {
       ],
     },
     tokens: [
-      { id: 't-laptop', name: 'Claude Code on my laptop', created: now - 30 * day, last_used: now - 25 * 60, revoked: false },
-      { id: 't-nightly', name: 'Nightly price checker', created: now - 6 * day, last_used: now - 7 * hour, revoked: false },
-      { id: 't-old', name: 'Old CI runner', created: now - 90 * day, last_used: null, revoked: true },
+      { id: 't-laptop', name: 'Claude Code on my laptop', created: now - 30 * day, last_used: now - 25 * 60, revoked: false, devtools: false },
+      { id: 't-nightly', name: 'Nightly price checker', created: now - 6 * day, last_used: now - 7 * hour, revoked: false, devtools: true },
+      { id: 't-old', name: 'Old CI runner', created: now - 90 * day, last_used: null, revoked: true, devtools: false },
     ],
     agentFiles: { downloads: 'ask', transfers: 'ask' },
     replayQuality: { scale: 75, quality: 'low', disk_percent: 10, used: 48_000_000, disk: 240_000_000_000 },

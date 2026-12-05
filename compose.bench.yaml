@@ -59,11 +59,13 @@ services:
       CONTROLLER_BENCH_NETWORK: easi-run-bench
       CONTROLLER_BENCH_FIXTURE: fixture.bench=10.250.250.10
       CONTROLLER_BENCH_SPKI_FILE: /run/bench/spki
+      # The private network site above, its address in plain HTTP, and nothing else on that network.
+      CONTROLLER_PRIVATE_ALLOW: 10.250.250.30:80
       # The CPU lanes sessions may be placed in: BENCH_LANES=$(python3 bench/runner/lanes.py N).
       CONTROLLER_BENCH_LANES: ${BENCH_LANES:-}
     volumes:
       - bench:/run/bench:ro
-    depends_on: [fixtures]
+    depends_on: [fixtures, lan]
 
   display-image: { image: easi-run-bench/display:dev }
   browser-image: { image: easi-run-bench/browser:dev }
@@ -86,6 +88,17 @@ services:
 
   # The passkey vault the end-to-end tests' agents use (bench/src/passkeys.rs): the fixture image as `vault`, on the
   # admin's network alone (no browser reaches it), and on the host's loopback for the tests to look at what it keeps.
+  # A site on the bench's private network, in plain HTTP: only the private network allowlist below admits it.
+  lan:
+    image: easi-run-bench/fixtures:dev
+    <<: *locked
+    user: "10007:10007"
+    logging: *logging
+    command: ["lan"]
+    sysctls: { net.ipv4.ip_unprivileged_port_start: 0 }
+    networks:
+      bench: { ipv4_address: 10.250.250.30 }
+
   passkey-vault:
     image: easi-run-bench/fixtures:dev
     <<: *locked

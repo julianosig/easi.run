@@ -80,6 +80,8 @@ impl axum::extract::FromRequestParts<Shared> for Bearer {
 pub fn shown(app: &Shared, session: &Session) -> Value {
     let mut shown = service::describe(session);
     if let Some(described) = shown.as_object_mut() {
+        // Which other agents the administrator let in is the administrator's to read.
+        described.remove("agents");
         let mut resumed = described.remove("profile").unwrap_or(Value::Null);
         // When the saved session it resumed was last saved, and what is wrong with it, if anything: an agent learns it
         // as it starts the session.
@@ -108,6 +110,9 @@ pub struct Create {
     /// The id of a saved session this token may resume (see `saved_sessions`).
     #[serde(default)]
     pub resume: Option<String>,
+    /// DevTools mode, which only a token the administrator allowed may ask for (see `Tokens::may_devtools`).
+    #[serde(default)]
+    pub devtools: bool,
     /// The frames a second its screen refreshes at while nobody watches, and the most its viewers are sent (see
     /// `service::Fps`).
     #[serde(default)]
@@ -122,8 +127,8 @@ fn last_egress(app: &Shared, who: Owner, resume: &str) -> Option<String> {
     app.profiles.lock().unwrap().last_egress(who, resume)
 }
 
-/// Starts a session for a token: a default one (no DevTools, every viewer feature), as it asked, through the egress it
-/// names, if any.
+/// Starts a session for a token: a default one (every viewer feature; DevTools only when asked and its token may), as it
+/// asked, through the egress it names, if any.
 pub async fn start(app: &Shared, who: Owner, body: &Create) -> Result<Value, service::Refused> {
     let url = service::target(&body.url).map_err(|why| (StatusCode::BAD_REQUEST, why))?;
     // A saved session resumed without an egress leaves where its last session left from: the sites it is logged in to
@@ -142,7 +147,7 @@ pub async fn start(app: &Shared, who: Owner, body: &Create) -> Result<Value, ser
     let start = Start {
         id: service::session_id(),
         url,
-        devtools: false,
+        devtools: body.devtools,
         cdp: false,
         egress,
         kiosk: false,
@@ -156,6 +161,7 @@ pub async fn start(app: &Shared, who: Owner, body: &Create) -> Result<Value, ser
         languages: None,
         fps: service::Fps { idle: body.idle_fps, max: body.max_fps },
         resumed: None,
+        allowed: Vec::new(),
     };
     let session = service::start(app, start).await?;
     Ok(shown(app, &session))

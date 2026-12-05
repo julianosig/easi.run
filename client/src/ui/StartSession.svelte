@@ -169,7 +169,8 @@
     if (egress !== '') void checkProxy(egress);
   }
 
-  /** The saved session's name and agents as its dialog has them: each change is saved as it is made, started or not. */
+  /** The saved session's name and agents as its dialog has them: each change is saved as it is made, started or not. A
+   * new session's agents are sent as it starts: a persistent one saves them, a temporary one keeps them while it runs. */
   let resumeName = $state('');
   let allowedDraft: string[] = $state([]);
   let saving: Promise<boolean> = Promise.resolve(true);
@@ -179,8 +180,7 @@
     const known = tokens;
     if (!target || known === null) return saving;
     const newName = resumeName.trim() || target.name;
-    // Only who may still be allowed: a token revoked meanwhile is no longer one.
-    const allowed = allowedDraft.filter((id) => id === LOCAL || known.some((token) => token.id === id && !token.revoked));
+    const allowed = stillAllowed(known);
     saving = saving.then(async () => {
       if (newName === target.name && allowed.length === target.allowed.length && allowed.every((id) => target.allowed.includes(id))) return true;
       try {
@@ -197,6 +197,11 @@
       }
     });
     return saving;
+  }
+
+  /** The agents picked, but only who may still be allowed: a token revoked meanwhile is no longer one. */
+  function stillAllowed(known: TokenInfo[] | null): string[] {
+    return allowedDraft.filter((id) => id === LOCAL || (known ?? []).some((token) => token.id === id && !token.revoked));
   }
 
   /** Use a proxy, switched: on, the only one is picked at once, or the search opens to pick one; off, none is used. */
@@ -263,6 +268,9 @@
     const allowed = { ...features, recording: features.recording && features.downloads };
     const body: Record<string, unknown> = { url: START_PAGE, devtools: devtools || cdp, cdp, agent: forAgent, ...size, features: allowed };
     if (useProxy && egress !== '') body.egress = egress;
+    // A temporary session's agents reach its run; a new saved one's are saved on it once it started.
+    const agents = resume ? [] : stillAllowed(tokens);
+    if (!persistent && agents.length > 0) body.agents = agents;
     if (fps) (body.max_fps = watchFps), (body.idle_fps = idleFps);
     // The pick and its check as sent: a refusal for them shows there only while they are still the ones shown.
     const sent = checkTurn;
@@ -302,13 +310,50 @@
       if (from) body.profile = from.id;
       const created = await api<SessionInfo>('POST', '/api/sessions', body);
       if (!from) remember(LAST_PROXY, (body.egress as string | undefined) ?? null);
+      // A new saved session's agents, once its first run holds it, so none of them starts it first (as it would, through
+      // no proxy).
+      if (made && agents.length > 0) {
+        const kept = made;
+        // A list of ids that holds every agent picked: anything else confirms nothing.
+        const every = (list: unknown): list is string[] =>
+          Array.isArray(list) && list.every((id) => typeof id === 'string') && agents.every((id) => list.includes(id));
+        // An answer that came, but confirms nothing, reads as the server's failure, not as one that never came.
+        let failure: unknown = { status: 502, body: {} };
+        let held: string[] | undefined;
+        try {
+          const saved = await api<ProfileInfo>('PUT', `/api/profiles/${kept.id}`, { allowed: agents });
+          if (saved?.id === kept.id && every(saved.allowed)) held = saved.allowed;
+        } catch (e) {
+          if (statusOf(e) === 401) return ((starting = false), failed(e));
+          failure = e;
+        }
+        // An answer lost or unreadable may hide a change made: what the server holds now decides.
+        held ??= await api<ProfileList>('GET', '/api/profiles').then(
+          (list) => {
+            const allowed = (Array.isArray(list?.profiles) ? list.profiles : []).find((p) => p?.id === kept.id)?.allowed;
+            return every(allowed) ? allowed : undefined;
+          },
+          () => undefined,
+        );
+        if (!held) {
+          starting = false;
+          // It runs, its agents' save unconfirmed: said in the list, where it is.
+          const unsaved = why(failure);
+          opening = null;
+          onUnstarted(() => t('sessions.error.agentsUnsaved', { name: kept.name, why: unsaved() }));
+          onChange();
+          return;
+        }
+        kept.allowed = held;
+      }
       if (alive()) onStarted(created.id);
     } catch (e) {
       starting = false;
       if (!alive()) return;
       if (statusOf(e) === 401) return failed(e);
       if (made) {
-        // Saved, but not started: it stays under Saved, to resume or delete.
+        // Saved, but not started: it stays under Saved, to resume or delete, allowing no agent yet: one allowed now could
+        // resume it first, through no proxy, since it keeps the one it leaves through only once it has run.
         opening = null;
         const unstarted = why(e);
         onUnstarted(() => t('sessions.error.unstarted', { name: made.name, why: unstarted() }));
@@ -329,6 +374,8 @@
     }
   }
   const canPersist = $derived.by(() => profiles !== null && profiles.profiles.length < profiles.max);
+  /** Whether it is (or becomes) a saved session, whose agents may also start it. */
+  const savedSession = $derived.by(() => Boolean(opening?.resume) || persistent);
 </script>
 
 {#snippet rate(id: string, icon: string, label: string, help: string, value: number, offered: number[], pick: (rate: number) => void)}
@@ -481,21 +528,22 @@
         <Switch dense icon={ICONS.link} title={t('sessions.start.cdp')} help={t('sessions.start.cdp.help')} bind:checked={cdp} />
         <Switch dense icon={ICONS.watch} title={t('sessions.start.forAgent')} help={t('sessions.start.forAgent.help')} bind:checked={forAgent} />
         <Switch dense icon={ICONS.replay} title={t('sessions.start.feature.replay')} help={t('sessions.start.feature.replay.help')} checked={features.replay} onchange={(on) => (features.replay = on)} />
-        {#if opening?.resume}
-          <Switch
-            dense
-            icon={ICONS.terminal}
-            title={t('sessions.agents.local')}
-            help={t('sessions.agents.local.help')}
-            checked={allowedDraft.includes(LOCAL)}
-            onchange={(on) => ((allowedDraft = toggled(allowedDraft, LOCAL, on)), void saveResume())}
-          />
-          {#each (tokens ?? []).filter((token) => !token.revoked) as token (token.id)}
-            <Switch dense icon={ICONS.token} title={token.name} help={t('sessions.agents.token.help')} checked={allowedDraft.includes(token.id)} onchange={(on) => ((allowedDraft = toggled(allowedDraft, token.id, on)), void saveResume())} />
-          {/each}
-        {/if}
+        <!-- Who besides the administrator reaches it: a saved session's agents may also start it; a temporary one's reach
+             this run alone. -->
+        <Switch
+          dense
+          icon={ICONS.terminal}
+          title={t('sessions.agents.local')}
+          help={savedSession ? t('sessions.agents.local.help') : t('sessions.agents.local.run.help')}
+          checked={allowedDraft.includes(LOCAL)}
+          disabled={starting}
+          onchange={(on) => ((allowedDraft = toggled(allowedDraft, LOCAL, on)), void saveResume())}
+        />
+        {#each (tokens ?? []).filter((token) => !token.revoked) as token (token.id)}
+          <Switch dense icon={ICONS.token} title={token.name} help={savedSession ? t('sessions.agents.token.help') : t('sessions.agents.token.run.help')} checked={allowedDraft.includes(token.id)} disabled={starting} onchange={(on) => ((allowedDraft = toggled(allowedDraft, token.id, on)), void saveResume())} />
+        {/each}
       </div>
-      {#if opening?.resume && tokens !== null && tokens.length === 0}
+      {#if tokens !== null && tokens.length === 0}
         <p class="mt-3 text-sm text-muted">{t('sessions.agents.none.before')}<button class={textLink} type="button" onclick={onAgents}>{t('sessions.agents.none.link')}</button>{t('sessions.agents.none.after')}</p>
       {/if}
     </section>

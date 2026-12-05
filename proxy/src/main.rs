@@ -1,6 +1,8 @@
 //! easi.run egress proxy: the browser container's only route to the internet.
 //!
 //! It accepts `CONNECT host:443` and nothing else, resolves each name itself exactly once, refuses the request when any answer is a non-public address, and dials a vetted address.
+//! Only the administrator's private network allowlist widens that, to the ports, private addresses and names its rules
+//! name, plain HTTP requests to them included.
 //!
 //! Configuration comes from the environment:
 //! - `PROXY_LISTEN` — the listen address, default `0.0.0.0:3128`.
@@ -8,6 +10,9 @@
 //!   no network, and the browser launcher's loopback forwarder brings Chromium's proxy connections here.
 //! - `PROXY_BENCH_FIXTURE` — `name=ipv4`, set only by the `bench` profile: that exact name maps to that exact
 //!   address without DNS. Absent (or empty) in production, which has no exception.
+//! - `PROXY_PRIVATE_ALLOW` — the private network allowlist (`egress::destination::Allow`), which the controller passes
+//!   from `CONTROLLER_PRIVATE_ALLOW` to the proxy of a session that leaves directly (never with an upstream). Absent (or
+//!   empty) by default: no exception.
 //! - `PROXY_FIXTURE_ONLY` — `1`, the demo's walled garden: every destination goes to that fixture and nowhere else;
 //!   it needs `PROXY_BENCH_FIXTURE` and no upstream.
 //! - `PROXY_UPSTREAM_STDIN` — `1` when the session's traffic leaves through the deployment's upstream proxy: it arrives
@@ -24,6 +29,7 @@
 mod check;
 mod doh;
 mod log;
+mod plain;
 mod relay;
 mod request;
 mod resolve;
@@ -41,7 +47,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
-use egress::destination::BenchFixture;
+use egress::destination::{Allow, BenchFixture};
 use tokio::io::AsyncRead;
 
 use crate::resolve::{Resolver, SystemResolver};
@@ -85,8 +91,18 @@ fn config_from_env() -> Result<(Listen, Config), String> {
         Some("1") => return Err("PROXY_FIXTURE_ONLY needs PROXY_BENCH_FIXTURE and no upstream".into()),
         Some(_) => return Err("PROXY_FIXTURE_ONLY: expected 1".into()),
     };
+    let allow = Allow::parse(&env("PROXY_PRIVATE_ALLOW").unwrap_or_default())
+        .map_err(|error| format!("PROXY_PRIVATE_ALLOW: {error}"))?;
+    if fixture_only && !allow.is_empty() {
+        return Err("PROXY_FIXTURE_ONLY admits no PROXY_PRIVATE_ALLOW".into());
+    }
+    // An upstream dials from outside the host's own rule, which keeps sessions off the host's addresses.
+    if upstream_on_stdin()? && !allow.is_empty() {
+        return Err("PROXY_UPSTREAM_STDIN admits no PROXY_PRIVATE_ALLOW".into());
+    }
     let mut config = Config::new(MAX_TUNNELS, fixture);
     config.fixture_only = fixture_only;
+    config.allow = allow;
     Ok((listen, config))
 }
 
@@ -216,7 +232,8 @@ fn run() -> Result<ExitCode, (ExitCode, String)> {
         };
         let sink = log::stdout_sink();
         let fixture = config.bench_fixture.as_ref().map(|f| format!(", bench fixture {}={}", f.name, f.addr));
-        let detail = format!("{} tunnels{}", config.max_tunnels, fixture.unwrap_or_default());
+        let allow = if config.allow.is_empty() { "" } else { ", a private network allowlist" };
+        let detail = format!("{} tunnels{}{allow}", config.max_tunnels, fixture.unwrap_or_default());
         // Not yet polled: the ready line goes out before any request's.
         let serve: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = match listen {
             Listen::Tcp(address) => {

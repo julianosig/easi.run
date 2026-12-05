@@ -437,7 +437,11 @@ function routes(host: () => string): [string, RegExp, Route][] {
       needsLogin(async (i, body) => {
         const w = i.world;
         const profile = w.profiles.profiles.find((p) => p.id === body.profile) ?? null;
+        if (body.profile != null && 'agents' in body) return [400, { code: 'bad-request', error: "a saved session's agents are the ones it allows: set them on it, not on its run" }];
         if (profile && !w.profiles.unlocked) return [423, { code: 'saved-locked', error: 'saved sessions are locked until the administrator logs in with the password, or enters it once to unlock them' }];
+        if (body.agents != null && !(Array.isArray(body.agents) && body.agents.every((a) => typeof a === 'string'))) return [400, { code: 'bad-request', error: 'agents: token ids, or local' }];
+        const agents = Array.isArray(body.agents) ? [...new Set(body.agents.map(String))] : [];
+        if (!agents.every((id) => id === 'local' || w.tokens.some((t) => t.id === id && !t.revoked))) return [400, { code: 'no-token', error: 'no such token' }];
         const egress = typeof body.egress === 'string' ? body.egress : null;
         if (egress !== null) {
           // Checked again before use, by its id: a failing proxy refuses the start with its reason, before anything starts.
@@ -451,6 +455,7 @@ function routes(host: () => string): [string, RegExp, Route][] {
         if (profile) profile.egress = egress;
         const s = makeSession({
           id: randomBytes(6).toString('hex'),
+          agents,
           url: typeof body.url === 'string' ? body.url : 'https://example.com/',
           devtools: body.devtools === true || body.cdp === true,
           // As the controller publishes it: the first free port of its range.
@@ -546,9 +551,20 @@ function routes(host: () => string): [string, RegExp, Route][] {
       'POST',
       /^\/api\/tokens$/,
       needsLogin((i, body) => {
-        const t = { id: `t-${randomBytes(3).toString('hex')}`, name: String(body.name), created: unix(), last_used: null, revoked: false };
+        const t = { id: `t-${randomBytes(3).toString('hex')}`, name: String(body.name), created: unix(), last_used: null, revoked: false, devtools: false };
         i.world.tokens.unshift(t);
         return [200, { ...t, token: `easi_${randomBytes(24).toString('base64url')}` }];
+      }),
+    ],
+    [
+      'PUT',
+      /^\/api\/tokens\/([\w-]+)$/,
+      needsAdministrator((i, body, m) => {
+        if (typeof body.devtools !== 'boolean' || Object.keys(body).some((k) => k !== 'devtools')) return [400, { code: 'bad-request', error: 'devtools: true or false, alone' }];
+        const t = i.world.tokens.find((t) => t.id === m[1] && !t.revoked);
+        if (!t) return [404, { code: 'no-token', error: 'no such token' }];
+        t.devtools = body.devtools;
+        return [200, t];
       }),
     ],
     ['DELETE', /^\/api\/tokens\/([\w-]+)$/, needsLogin((i, _, m) => ((i.world.tokens = i.world.tokens.filter((t) => t.id !== m[1])), [200, {}]))],

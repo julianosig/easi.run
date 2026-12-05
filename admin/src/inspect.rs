@@ -9,7 +9,8 @@
 //! run on the page shown, in the page's own world, as a person's gesture. It goes the way a question about the page
 //! goes, to the browser's launcher, which evaluates it over its private DevTools pipe and in a session with Developer
 //! tools alone (the launcher's own knowledge, not the admin's word). It may read a password field, and the page may
-//! notice: the person chose that for this session, and no other has it. Its answer reads as the driver's script tool
+//! notice: the person chose that for this session (or let this agent's token choose it, see `Tokens::may_devtools`), and
+//! no other has it. Its answer reads as the driver's script tool
 //! gave it while that tool existed (`cdp.runtime.evaluate.user_gesture: ...`), which agents already read.
 
 use std::path::Path;
@@ -172,8 +173,8 @@ struct Script {
 /// they always were, and the script runs on the page shown.
 pub fn script(devtools: bool, arguments: Value) -> Result<String, String> {
     if !devtools {
-        return Err("this session runs without Developer tools, which the person chooses as they start or resume it: \
-            inspect_page reads a page's structure in any session"
+        return Err("this session runs without Developer tools, which the person chooses as they start or resume it \
+            (or lets this agent's token ask for in start_session): inspect_page reads a page's structure in any session"
             .into());
     }
     let script: Script = serde_json::from_value(arguments).map_err(|_| {

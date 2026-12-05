@@ -140,6 +140,8 @@ struct Record {
     route: String,
     /// The account of the chat it had open, by its id: opened again with it.
     chat: Option<String>,
+    /// The agents the administrator let reach it besides its owner (see `Start::allowed`).
+    allowed: Vec<Who>,
 }
 
 impl Record {
@@ -170,6 +172,7 @@ impl Record {
             was: origin.was.clone(),
             route: origin.route.clone(),
             chat: session.chat.lock().unwrap().as_ref().map(|chat| chat.account.id.clone()),
+            allowed: session.allowed.iter().copied().filter_map(Who::of).collect(),
         })
     }
 }
@@ -431,6 +434,7 @@ async fn start(app: &Arc<App>, id: &str) -> Result<Started, Failed> {
         languages: record.languages,
         fps: crate::service::Fps::kept(record.idle_fps, record.max_fps, app.config.max_fps, app.config.max_idle_fps),
         resumed: Some(Resumed { kept, redactions: record.redactions, was, route }),
+        allowed: record.allowed.into_iter().map(Who::owner).collect(),
     };
     let session = crate::service::start(app, start).await.map_err(|refused| Failed {
         label,

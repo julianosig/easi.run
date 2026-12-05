@@ -152,6 +152,8 @@ export function logout(): Promise<void> {
   return sent;
 }
 export interface SessionInfo {
+  /** The agents (token ids, `local`) the administrator let reach this run as it started, besides its owner. */
+  agents?: string[];
   id: string;
   /** The ids it had before easi.run was restarted under it (admin/src/resume.rs): a link made then finds it by them. */
   was?: string[];
@@ -254,6 +256,8 @@ export interface TokenInfo {
   last_used: number | null;
   /** Revoked, but its revocation could not be written yet: refused all the same. */
   revoked: boolean;
+  /** May start sessions with Developer tools. */
+  devtools: boolean;
 }
 
 /**

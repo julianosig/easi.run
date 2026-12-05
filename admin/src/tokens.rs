@@ -41,6 +41,9 @@ struct Stored {
     sha256: String,
     created: u64,
     last_used: Option<u64>,
+    /// That the administrator lets it start sessions with DevTools; left out while not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    devtools: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,6 +58,8 @@ struct Token {
     hash: [u8; 32],
     created: u64,
     last_used: Option<u64>,
+    /// May start sessions with DevTools (see [`Tokens::may_devtools`]).
+    devtools: bool,
     /// The last use as the latest snapshot of the file holds it.
     written_use: Option<u64>,
     /// Revoked, but the file may still list it (writing failed): refused all the same, and written out again (see
@@ -65,6 +70,9 @@ struct Token {
 pub struct Tokens {
     file: PathBuf,
     tokens: Vec<Token>,
+    /// The version of a change in place in the file whose directory could not be synced, so a power loss may undo it:
+    /// written again (see [`Tokens::due`]) until a snapshot at least that recent is.
+    unsynced: Option<u64>,
     /// The version of the latest snapshot of the file, taken under the tokens lock.
     version: u64,
     disk: Arc<Mutex<Disk>>,
@@ -92,6 +100,8 @@ pub struct Snapshot {
 
 /// What a snapshot holds, once on the file (see [`Tokens::written`]).
 pub struct Written {
+    /// The snapshot's version.
+    version: u64,
     /// The revoked tokens it leaves out.
     revoked: Vec<u64>,
     /// Each token's last use.
@@ -157,7 +167,7 @@ pub fn fresh_id(taken: impl Fn(u64) -> bool) -> u64 {
 impl Tokens {
     /// No tokens (the demo's), never written.
     pub fn empty(state_dir: &Path) -> Tokens {
-        Tokens { file: state_dir.join(FILE), tokens: Vec::new(), version: 0, disk: Arc::default() }
+        Tokens { file: state_dir.join(FILE), tokens: Vec::new(), unsynced: None, version: 0, disk: Arc::default() }
     }
 
     /// The stored tokens, none when there is no file yet. The file is read as a private file (see
@@ -176,8 +186,9 @@ impl Tokens {
             if !valid_name(&s.name) || tokens.iter().any(|t: &Token| t.id == id) {
                 return Err(format!("{}: a malformed token entry", file.display()));
             }
-            let (created, last_used) = (s.created, s.last_used);
-            tokens.push(Token { id, name: s.name, hash, created, last_used, written_use: last_used, revoked: false });
+            let (created, last_used, devtools) = (s.created, s.last_used, s.devtools);
+            let written_use = last_used;
+            tokens.push(Token { id, name: s.name, hash, created, last_used, devtools, written_use, revoked: false });
         }
         if tokens.len() > MAX_TOKENS {
             return Err(format!("{}: more than {MAX_TOKENS} tokens", file.display()));
@@ -195,6 +206,9 @@ impl Tokens {
     /// What a snapshot holds is on the file: the revoked tokens it left out go, and the last uses it holds are written
     /// (a use not written yet stays due).
     pub fn written(&mut self, written: &Written) {
+        if self.unsynced.is_some_and(|version| written.version >= version) {
+            self.unsynced = None;
+        }
         self.tokens.retain(|t| !(t.revoked && written.revoked.contains(&t.id)));
         for t in &mut self.tokens {
             if let Some((_, used)) = written.uses.iter().find(|(id, _)| *id == t.id) {
@@ -215,11 +229,13 @@ impl Tokens {
                 sha256: hex(&t.hash),
                 created: t.created,
                 last_used: t.last_used,
+                devtools: t.devtools,
             })
             .collect();
         let bytes = serde_json::to_vec_pretty(&File { tokens }).expect("the tokens serialize");
         self.version += 1;
         let written = Written {
+            version: self.version,
             revoked: self.tokens.iter().filter(|t| t.revoked).map(|t| t.id).collect(),
             uses: self.tokens.iter().map(|t| (t.id, t.last_used)).collect(),
         };
@@ -229,10 +245,12 @@ impl Tokens {
     /// A snapshot to write when a revocation could not be written yet, or a token's last use is new to the file, or a
     /// minute newer than it.
     pub fn due(&mut self) -> Option<Snapshot> {
-        let due = self.tokens.iter().any(|t| {
-            t.revoked
-                || t.last_used.is_some_and(|at| t.written_use.is_none_or(|w| at.saturating_sub(w) >= USE_WRITE_EVERY))
-        });
+        let due = self.unsynced.is_some()
+            || self.tokens.iter().any(|t| {
+                t.revoked
+                    || t.last_used
+                        .is_some_and(|at| t.written_use.is_none_or(|w| at.saturating_sub(w) >= USE_WRITE_EVERY))
+            });
         due.then(|| self.snapshot())
     }
 
@@ -254,6 +272,7 @@ impl Tokens {
             hash,
             created: unix_now(),
             last_used: None,
+            devtools: false,
             written_use: None,
             revoked: false,
         };
@@ -269,7 +288,10 @@ impl Tokens {
     }
 
     fn describe(&self, t: &Token) -> Value {
-        json!({"id": id_text(t.id), "name": t.name, "created": t.created, "last_used": t.last_used, "revoked": t.revoked})
+        json!({
+            "id": id_text(t.id), "name": t.name, "created": t.created, "last_used": t.last_used, "revoked": t.revoked,
+            "devtools": t.devtools,
+        })
     }
 
     /// Every token, never the token itself nor its hash.
@@ -300,6 +322,35 @@ impl Tokens {
     /// Whether the token is still live: neither revoked nor gone.
     pub fn is_live(&self, id: u64) -> bool {
         self.tokens.iter().any(|t| t.id == id && !t.revoked)
+    }
+
+    /// Whether the live token `id` may start sessions with DevTools: only when the administrator let it.
+    pub fn may_devtools(&self, id: u64) -> bool {
+        self.tokens.iter().any(|t| t.id == id && !t.revoked && t.devtools)
+    }
+
+    /// Lets the live token `id` start sessions with DevTools, or no longer: its new listing, written before it holds
+    /// (one not written leaves it as it was). `None` when there is no such live token. One in place whose directory
+    /// could not be synced holds, as a token created so does, and is written again (see [`Tokens::due`]) until that
+    /// succeeds. Its sessions that run keep the mode they started in.
+    pub fn set_devtools(&mut self, id: u64, on: bool) -> Option<Result<Value, String>> {
+        let at = self.tokens.iter().position(|t| t.id == id && !t.revoked)?;
+        let before = std::mem::replace(&mut self.tokens[at].devtools, on);
+        // By its id again: a save takes the revoked tokens it wrote out off the list.
+        let listed = |tokens: &Tokens| tokens.tokens.iter().find(|t| t.id == id).map(|t| tokens.describe(t));
+        match crate::private::installed(self.save()) {
+            Ok(true) => listed(self).map(Ok),
+            Ok(false) => {
+                self.unsynced = Some(self.version);
+                listed(self).map(Ok)
+            }
+            Err(why) => {
+                if let Some(token) = self.tokens.iter_mut().find(|t| t.id == id) {
+                    token.devtools = before;
+                }
+                Some(Err(why.into()))
+            }
+        }
     }
 
     /// Revokes a token: refused from now on, and written so before anything else happens. `None` when there is no
@@ -409,6 +460,33 @@ mod tests {
         assert_eq!(tokens.revoke(id), Some(Ok(())));
         uses.write().unwrap();
         assert!(Tokens::load(&dir).unwrap().list().is_empty(), "the revocation stays written");
+    }
+
+    #[test]
+    fn a_token_starts_sessions_with_devtools_only_once_allowed_and_its_file_says_so_only_then() {
+        let dir = crate::private::test_dir("tokens");
+        let mut tokens = Tokens::load(&dir).unwrap();
+        let (_, token) = tokens.create("one").unwrap();
+        let id = tokens.authenticate(&token).unwrap();
+        assert!(!tokens.may_devtools(id), "not by default");
+        assert!(!std::fs::read_to_string(dir.join(FILE)).unwrap().contains("devtools"), "the file is as before");
+        let listed = tokens.set_devtools(id, true).unwrap().unwrap();
+        assert_eq!(listed["devtools"], true);
+        assert!(tokens.may_devtools(id));
+        let mut again = Tokens::load(&dir).unwrap();
+        assert!(again.may_devtools(id) && again.list()[0]["devtools"] == true, "written");
+        assert_eq!(again.set_devtools(id, false).unwrap().unwrap()["devtools"], false);
+        assert!(!Tokens::load(&dir).unwrap().may_devtools(id));
+        // One that cannot be written leaves it as it was.
+        let good = again.file.clone();
+        again.file = dir.join("missing").join(FILE);
+        assert!(matches!(again.set_devtools(id, true), Some(Err(_))));
+        assert!(!again.may_devtools(id));
+        again.file = good;
+        assert!(again.set_devtools(id, true).is_some());
+        assert_eq!(again.revoke(id), Some(Ok(())));
+        assert!(!again.may_devtools(id) && again.set_devtools(id, true).is_none(), "a revoked token never may");
+        assert!(again.set_devtools(7, true).is_none());
     }
 
     /// Creates a token, uses it, and revokes it while its file cannot be written: its id, the token, and the file.

@@ -12,7 +12,7 @@ egress = { path = "../egress" }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 httparse = "1"
-hyper = { version = "1", features = ["client", "http2"] }
+hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 line = { path = "../line" }
 rustix = { version = "1", features = ["process"] }

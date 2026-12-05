@@ -57,7 +57,7 @@ kendali, dan agen melanjutkan.
   setelah Anda mengembalikannya, agen melihat halaman sebagaimana Anda tinggalkan, dan teks persis yang Anda ketik atau
   tempel, empat karakter atau lebih, menjadi `[redacted]` dalam apa yang dibacanya ([caranya](../security.md#boundaries)).
 - 🧱 **Setiap browser di sandbox-nya sendiri.** Kontainernya sendiri, tanpa jaringan sendiri, tanpa jalan masuk ke
-  jaringan pribadi Anda, dan web publik hanya lewat HTTPS, jadi situs tanpa HTTPS tidak terbuka ([model keamanan](../security.md)).
+  jaringan pribadi Anda, dan web publik hanya lewat HTTPS, jadi situs tanpa HTTPS tidak terbuka, kecuali Anda mengizinkan bagian dari jaringan Anda ([model keamanan](../security.md)).
 - 🕵️ **Chrome sungguhan yang diperlakukan situs sebagai Chrome sungguhan.** Google Chrome itu sendiri, bersih di
   BrowserScan, sannysoft, dan pendeteksi bot rebrowser ([apa yang dilihat situs](../stealth.md)).
 - 📁 **File, suara, dan clipboard langsung berfungsi.** Seret file ke halaman, pilih satu dengan tombol unggah milik

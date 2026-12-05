@@ -83,7 +83,7 @@ pub fn router(app: Shared) -> Router {
         // A WebSocket is asked for with GET over HTTP/1.1 and with CONNECT over HTTP/2 (see `server`).
         .route("/ws/sessions/{id}", any(watch))
         .route("/api/tokens", get(list_tokens).post(create_token))
-        .route("/api/tokens/{id}", axum::routing::delete(revoke_token))
+        .route("/api/tokens/{id}", put(update_token).delete(revoke_token))
         .route("/api/profiles", get(list_profiles).post(create_profile))
         .route("/api/profiles/unlock", post(unlock_profiles))
         .route("/api/profiles/{id}", put(update_profile).delete(delete_profile))
@@ -569,6 +569,7 @@ async fn demo_login(app: Shared, headers: HeaderMap, body: LoginBody) -> Respons
         languages,
         fps: service::Fps::default(),
         resumed: None,
+        allowed: Vec::new(),
     };
     // The visit starts on its own, whatever becomes of this request: the login goes back at once, so a page that is
     // reloaded or closed meanwhile never leaves a browser nobody can reach; the same page, reloaded, waits for it.
@@ -1025,6 +1026,30 @@ struct Create {
     idle_fps: Option<u32>,
     #[serde(default)]
     max_fps: Option<u32>,
+    /// The agent tokens, by id, and the local MCP clients (`local`) that may reach it besides the administrator, for
+    /// this run alone: a saved session's own list is its profile's (`PUT /api/profiles/{id}`).
+    /// Present (even `null` or empty) only for a temporary session: a saved one's agents are its own list.
+    #[serde(default, deserialize_with = "present")]
+    agents: Option<Option<Vec<String>>>,
+}
+
+/// The agents a session's start names, as owners: only tokens that are live, and `local`, each once.
+fn agents_of(app: &App, named: &[String]) -> Result<Vec<app::Owner>, Response> {
+    let tokens = app.tokens.lock().unwrap();
+    let mut owners = Vec::new();
+    for entry in named {
+        let owner = match entry.as_str() {
+            "local" => app::Owner::Local,
+            id => match crate::tokens::parse_id(id).filter(|id| tokens.is_live(*id)) {
+                Some(id) => app::Owner::Token(id),
+                None => return Err(error(StatusCode::BAD_REQUEST, Code::NoToken, "no such token")),
+            },
+        };
+        if !owners.contains(&owner) {
+            owners.push(owner);
+        }
+    }
+    Ok(owners)
 }
 
 /// The network simulator's ranges.
@@ -1049,6 +1074,16 @@ async fn create(app: Shared, body: Create) -> Response {
             return error(StatusCode::BAD_REQUEST, Code::BadSize, format!("width and height go together, {rule}"));
         }
     };
+    // A saved session's agents are its profile's alone (`PUT /api/profiles/{id}`), so taking one off it withdraws its
+    // reach to every run; a run's own list is a temporary session's.
+    if body.profile.is_some() && body.agents.is_some() {
+        let why = "a saved session's agents are the ones it allows: set them on it, not on its run";
+        return error(StatusCode::BAD_REQUEST, Code::BadRequest, why);
+    }
+    let allowed = match agents_of(&app, body.agents.flatten().as_deref().unwrap_or_default()) {
+        Ok(allowed) => allowed,
+        Err(refused) => return refused,
+    };
     let egress = body.egress.map(service::EgressChoice::Id);
     let start = Start {
         id: session_id(),
@@ -1066,6 +1101,7 @@ async fn create(app: Shared, body: Create) -> Response {
         languages: None,
         fps: service::Fps { idle: body.idle_fps, max: body.max_fps },
         resumed: None,
+        allowed,
     };
     match service::start(&app, start).await {
         Ok(session) => Json(describe(&session)).into_response(),
@@ -1605,6 +1641,34 @@ async fn create_token(State(app): State<Shared>, _: Administrator, Json(body): J
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TokenChange {
+    /// That it may start sessions with DevTools (the agent API's and MCP's `devtools`).
+    devtools: bool,
+}
+
+/// Lets a token start sessions with DevTools, or no longer: the sessions it runs keep the mode they started in.
+async fn update_token(
+    State(app): State<Shared>,
+    _: Administrator,
+    Path(id): Path<String>,
+    Json(body): Json<TokenChange>,
+) -> Response {
+    let Some(id) = crate::tokens::parse_id(&id) else {
+        return error(StatusCode::NOT_FOUND, Code::NoToken, "no such token");
+    };
+    let changed = app.tokens.lock().unwrap().set_devtools(id, body.devtools);
+    match changed {
+        None => error(StatusCode::NOT_FOUND, Code::NoToken, "no such token"),
+        Some(Ok(listed)) => {
+            tracing::info!(token = %crate::tokens::id_text(id), devtools = body.devtools, "agent token changed");
+            Json(listed).into_response()
+        }
+        Some(Err(why)) => error(StatusCode::INTERNAL_SERVER_ERROR, Code::ServerUnsaved, why),
+    }
+}
+
 /// Revokes a token, then stops every session started with it. The token is refused from now on whatever happens to the
 /// stops; the revocation is written first, and if that fails the answer says so (it is retried, but a restart before
 /// then accepts the token).
@@ -2138,7 +2202,7 @@ mod tests {
     use super::*;
 
     /// Every route that administers the installation, with a body it would accept.
-    const ADMINISTRATOR_ROUTES: [(&str, &str, &str); 23] = [
+    const ADMINISTRATOR_ROUTES: [(&str, &str, &str); 24] = [
         ("POST", "/api/sessions", r#"{"url": "https://a/"}"#),
         ("DELETE", "/api/sessions/abc", ""),
         ("PUT", "/api/sessions/abc/settings", r#"{"bitrate_kbps": 2500, "max_fps": 60}"#),
@@ -2146,6 +2210,7 @@ mod tests {
         ("POST", "/api/sessions/abc/agent", r#"{"tool": "list_windows"}"#),
         ("GET", "/api/tokens", ""),
         ("POST", "/api/tokens", r#"{"name": "a"}"#),
+        ("PUT", "/api/tokens/abc", r#"{"devtools": true}"#),
         ("DELETE", "/api/tokens/abc", ""),
         ("GET", "/api/security", ""),
         ("POST", "/api/security/app", ""),
@@ -2305,6 +2370,80 @@ mod tests {
         assert_eq!(app.tokens.lock().unwrap().authenticate(&token), None, "the token is refused");
         assert!(app.session_for(who, &resumed.id).is_none(), "and reaches it no longer");
         assert!(app.session(&resumed.id).is_some() && !*resumed.ended.borrow(), "while the person's run goes on");
+    }
+
+    #[tokio::test]
+    async fn a_run_the_administrator_let_agents_reach_is_theirs_for_that_run_alone() {
+        let app = app::test_app(false);
+        let (listed, _) = app.tokens.lock().unwrap().create("t").unwrap();
+        let token_id = listed["id"].as_str().unwrap().to_owned();
+        let who = app::Owner::Token(crate::tokens::parse_id(&token_id).unwrap());
+        let (other, _) = app.tokens.lock().unwrap().create("u").unwrap();
+        let other = app::Owner::Token(crate::tokens::parse_id(other["id"].as_str().unwrap()).unwrap());
+        let named = [token_id.clone(), "local".to_owned(), token_id.clone()];
+        assert_eq!(agents_of(&app, &named).unwrap(), vec![who, app::Owner::Local], "each once");
+        for bad in ["0123456789abcdef", "everyone", ""] {
+            assert!(agents_of(&app, &[bad.to_owned()]).is_err(), "{bad:?}");
+        }
+        let mut run = app::Session::test("aaaaaaaaaaaa", app::Owner::Admin, app::Features::default());
+        run.allowed = agents_of(&app, std::slice::from_ref(&token_id)).unwrap();
+        let run = Arc::new(run);
+        app.sessions.lock().unwrap().insert(run.id.clone(), run.clone());
+        assert!(app.session_for(who, &run.id).is_some(), "the token it names reaches it");
+        assert!(app.session_for(other, &run.id).is_none() && app.session_for(app::Owner::Local, &run.id).is_none());
+        assert_eq!(crate::service::sessions_of(&app, who).len(), 1, "and lists it");
+        // Revoked, the token reaches it no longer; the run goes on.
+        let (cookie, csrf) = app.auth.lock().unwrap().open_login();
+        let path = format!("/api/tokens/{token_id}");
+        assert_eq!(request(&app, "DELETE", &path, ORIGIN, "", Some((&cookie, &csrf))).await.0, StatusCode::OK);
+        assert!(app.session_for(who, &run.id).is_none(), "revoked, it reaches the run no more");
+        assert!(agents_of(&app, std::slice::from_ref(&token_id)).is_err(), "a revoked token is no one to let in");
+        // A saved session's agents are its profile's alone.
+        for agents in [json!(["local"]), json!([]), json!(null)] {
+            let body = json!({"url": "https://a.test/", "profile": "0123456789abcdef", "agents": agents});
+            let (status, _, refused) =
+                request(&app, "POST", "/api/sessions", ORIGIN, body, Some((&cookie, &csrf))).await;
+            assert_eq!((status, &refused["code"]), (StatusCode::BAD_REQUEST, &json!("bad-request")), "{refused}");
+        }
+        assert!(app.session(&run.id).is_some() && !*run.ended.borrow());
+    }
+
+    #[tokio::test]
+    async fn an_agent_starts_a_session_with_devtools_only_when_its_token_may() {
+        let app = app::test_app(false);
+        let (listed, _) = app.tokens.lock().unwrap().create("t").unwrap();
+        let token_id = listed["id"].as_str().unwrap().to_owned();
+        let who = app::Owner::Token(crate::tokens::parse_id(&token_id).unwrap());
+        let create: crate::agent_api::Create =
+            serde_json::from_value(json!({"url": "https://a.test/", "devtools": true})).unwrap();
+        for owner in [who, app::Owner::Local] {
+            let refused = crate::agent_api::start(&app, owner, &create).await.unwrap_err();
+            assert_eq!((refused.status, refused.why.code), (StatusCode::FORBIDDEN, Code::Forbidden), "{owner:?}");
+        }
+        let (cookie, csrf) = app.auth.lock().unwrap().open_login();
+        let path = format!("/api/tokens/{token_id}");
+        let (status, _, changed) =
+            request(&app, "PUT", &path, ORIGIN, json!({"devtools": true}), Some((&cookie, &csrf))).await;
+        assert_eq!((status, &changed["devtools"]), (StatusCode::OK, &json!(true)));
+        assert_eq!(
+            request(&app, "GET", "/api/tokens", ORIGIN, "", Some((&cookie, &csrf))).await.2["tokens"][0]["devtools"],
+            true
+        );
+        // Allowed now, it gets past that check (this test app has no controller to start it on).
+        let further = crate::agent_api::start(&app, who, &create).await.unwrap_err();
+        assert_ne!(further.why.code, Code::Forbidden, "{}", further.why);
+        let refused = crate::agent_api::start(&app, app::Owner::Local, &create).await.unwrap_err();
+        assert_eq!(refused.why.code, Code::Forbidden, "the local clients never may");
+        let (status, _, _) = request(
+            &app,
+            "PUT",
+            "/api/tokens/0123456789abcdef",
+            ORIGIN,
+            json!({"devtools": true}),
+            Some((&cookie, &csrf)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     /// An installation whose password is set, and the login that setting it opened, with the login's own cookie.

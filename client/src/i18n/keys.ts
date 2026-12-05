@@ -152,6 +152,8 @@ export interface MessageParams {
   "agents.subtitle": Record<string, never>;
   "agents.title": Record<string, never>;
   "agents.token.created": { when: string | number };
+  "agents.token.devtools": Record<string, never>;
+  "agents.token.devtools.help": Record<string, never>;
   "agents.token.finish": Record<string, never>;
   "agents.token.unfinished": Record<string, never>;
   "agents.token.unused": Record<string, never>;
@@ -597,10 +599,12 @@ export interface MessageParams {
   "sessions.agents": Record<string, never>;
   "sessions.agents.local": Record<string, never>;
   "sessions.agents.local.help": Record<string, never>;
+  "sessions.agents.local.run.help": Record<string, never>;
   "sessions.agents.none.after": Record<string, never>;
   "sessions.agents.none.before": Record<string, never>;
   "sessions.agents.none.link": Record<string, never>;
   "sessions.agents.token.help": Record<string, never>;
+  "sessions.agents.token.run.help": Record<string, never>;
   "sessions.cancel": Record<string, never>;
   "sessions.check.checking": Record<string, never>;
   "sessions.check.connected": { latency: string | number };
@@ -617,6 +621,7 @@ export interface MessageParams {
   "sessions.discard.confirm": { name: string | number };
   "sessions.empty.agents": Record<string, never>;
   "sessions.empty.persistent": Record<string, never>;
+  "sessions.error.agentsUnsaved": { name: string | number; why: string | number };
   "sessions.error.check": { reason: string | number };
   "sessions.error.locked": Record<string, never>;
   "sessions.error.unstarted": { name: string | number; why: string | number };

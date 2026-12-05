@@ -27,6 +27,8 @@
   "subtitle": "令牌允许智能体启动并使用它自己的浏览器会话。",
   "title": "智能体",
   "token.created": "创建于 {when}",
+  "token.devtools": "可启动带开发者工具的会话",
+  "token.devtools.help": "这样它就能在自己的页面上运行脚本并读取其中的所有内容。网站可能会察觉。",
   "token.finish": "请再次撤销以完成。",
   "token.unfinished": "撤销未完成",
   "token.unused": "从未使用",

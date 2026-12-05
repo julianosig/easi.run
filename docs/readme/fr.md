@@ -57,7 +57,7 @@ main, et l'agent continue.
   rendez, il voit la page telle que vous l'avez laissée, et le texte exact que vous avez tapé ou collé, de quatre
   caractères ou plus, devient `[redacted]` dans ce qu'il lit ([comment](../security.md#boundaries)).
 - 🧱 **Chaque navigateur dans son propre bac à sable.** Ses propres conteneurs, aucun réseau à lui, aucun accès à votre
-  réseau privé, et le Web public en HTTPS uniquement : un site sans HTTPS ne s'ouvre donc pas ([modèle de sécurité](../security.md)).
+  réseau privé, et le Web public en HTTPS uniquement : un site sans HTTPS ne s'ouvre donc pas, sauf si vous autorisez des parties de votre réseau ([modèle de sécurité](../security.md)).
 - 🕵️ **Un vrai Chrome que les sites traitent comme un vrai Chrome.** Google Chrome lui-même, propre sur BrowserScan,
   sannysoft et le détecteur de bots de rebrowser ([ce que voient les sites](../stealth.md)).
 - 📁 **Fichiers, son et presse-papiers, tout simplement.** Glissez un fichier sur la page, choisissez-en un avec le
