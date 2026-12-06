@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "commit": "958cf2a9b6dbca418fe0fcdb61862779a48f94af",
+      "date": "2026-12-06",
+      "changes": [
+        {
+          "en": "The dark theme of the app, the site and the docs now uses near-black and deep navy with an electric blue, and in dark mode the top of the site's home page has a stronger blue glow. The light theme is unchanged.",
+          "pt-BR": "O tema escuro do app, do site e da documentação agora usa quase preto e azul-marinho profundo, com um azul elétrico, e no modo escuro o topo da página inicial do site tem um brilho azul mais forte. O tema claro não muda.",
+          "es": "El tema oscuro de la aplicación, del sitio y de la documentación ahora usa casi negro y azul marino profundo, con un azul eléctrico, y en modo oscuro la parte superior de la página de inicio del sitio tiene un brillo azul más intenso. El tema claro no cambia.",
+          "fr": "Le thème sombre de l’application, du site et de la documentation utilise désormais un presque noir et un bleu marine profond, avec un bleu électrique, et en mode sombre le haut de la page d’accueil du site a une lueur bleue plus intense. Le thème clair ne change pas.",
+          "de": "Das dunkle Design der App, der Website und der Dokumentation nutzt jetzt fast Schwarz und tiefes Marineblau mit einem elektrischen Blau, und im dunklen Modus hat der obere Bereich der Startseite einen stärkeren blauen Schimmer. Das helle Design bleibt unverändert.",
+          "id": "Tema gelap aplikasi, situs, dan dokumentasi kini memakai warna hampir hitam dan biru tua pekat dengan biru elektrik, dan dalam mode gelap bagian atas beranda situs memiliki pendar biru yang lebih kuat. Tema terang tidak berubah.",
+          "hi": "ऐप, साइट और दस्तावेज़ों की डार्क थीम में अब लगभग काले और गहरे नेवी ब्लू रंगों के साथ इलेक्ट्रिक ब्लू का इस्तेमाल है, और डार्क मोड में साइट के होम पेज के ऊपरी हिस्से में नीली चमक और तेज़ है। लाइट थीम में कोई बदलाव नहीं है।",
+          "ja": "アプリ、サイト、ドキュメントのダークテーマが、黒に近い色と深いネイビーにエレクトリックブルーを合わせた配色になり、ダークモードではサイトのホームページ上部の青い光がより強くなりました。ライトテーマは変わりません。",
+          "ko": "앱, 사이트, 문서의 다크 테마가 이제 검정에 가까운 색과 짙은 네이비에 일렉트릭 블루를 더한 배색을 쓰며, 다크 모드에서는 사이트 홈페이지 상단의 파란 빛이 더 강해졌습니다. 라이트 테마는 바뀌지 않습니다.",
+          "ru": "Тёмная тема приложения, сайта и документации теперь выполнена в почти чёрных и глубоких тёмно-синих тонах с акцентами цвета электрик, а в тёмном режиме верх главной страницы сайта светится синим ярче. Светлая тема не меняется.",
+          "zh-CN": "应用、网站和文档的深色主题现在采用近乎黑色和深海军蓝，搭配电光蓝；在深色模式下，网站首页顶部的蓝色光晕更强。浅色主题保持不变。"
+        }
+      ]
+    },
+    {
       "commit": "a39b29932944fa3ea07448c9eaa07eebf2c87a3f",
       "date": "2026-12-06",
       "changes": [
