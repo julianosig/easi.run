@@ -40,7 +40,7 @@
             class="flex items-center gap-2 rounded-xl px-2 py-2 text-[15px] font-semibold sm:px-2.5 md:px-3.5 transition {on ? 'bg-accent-soft text-accent' : 'text-ink/75 hover:bg-wash hover:text-ink'} {focus}"
             aria-current={on ? 'page' : undefined}
           >
-            <svg viewBox="0 0 24 24" class="size-[18px] {on ? 'text-accent' : 'text-accent/70'}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+            <svg viewBox="0 0 24 24" class="size-[18px] {on ? 'text-accent' : 'text-accent-icon'}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
               ><path d={link.icon} /></svg
             ><span class="max-md:sr-only">{link.label}</span>
           </a>

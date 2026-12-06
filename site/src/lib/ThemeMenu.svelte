@@ -12,7 +12,7 @@
 </script>
 
 <label class="relative flex items-center rounded-xl px-2 py-2 text-muted transition hover:text-ink" title={label}>
-  <svg viewBox="0 0 24 24" class="size-[18px] text-accent/70" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"
+  <svg viewBox="0 0 24 24" class="size-[18px] text-accent-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"
     ><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 3v18M12 7h6M12 11h8.5M12 15h7" /></svg
   >
   <span class="sr-only">{label}</span>

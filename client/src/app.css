@@ -11,19 +11,19 @@
 @theme {
   --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --color-paper: light-dark(#ffffff, #151e2e);
-  --color-wash: light-dark(#f3f6fb, #0e1522);
-  --color-ink: light-dark(#14284b, #e8edf5);
-  --color-muted: light-dark(#44546e, #a7b4c8);
-  --color-line: light-dark(#d9e1ee, #2c3a52);
-  --color-accent: light-dark(#2457f5, #4f81ff);
-  --color-accent-strong: light-dark(#1a45d6, #7aa0ff);
-  --color-accent-soft: light-dark(#eaf0ff, #1c2a48);
+  --color-paper: light-dark(#ffffff, #070d1c);
+  --color-wash: light-dark(#f3f6fb, #03060e);
+  --color-ink: light-dark(#14284b, #eaf0ff);
+  --color-muted: light-dark(#44546e, #9fb0d0);
+  --color-line: light-dark(#d9e1ee, #22345a);
+  --color-accent: light-dark(#2457f5, #4072ff);
+  --color-accent-strong: light-dark(#1a45d6, #2b5cde);
+  --color-accent-soft: light-dark(#eaf0ff, #0b1a3e);
   --color-you: light-dark(#f06445, #f06445);
   --color-bad: light-dark(#b91c1c, #ef5f5f);
   --color-good: light-dark(#15803d, #3fb950);
   --color-fair: light-dark(#b45309, #d29922);
-  --color-void: light-dark(#12203a, #0a101c);
+  --color-void: light-dark(#12203a, #000208);
 }
 
 /* Each colour above is its pair, light and dark: the system's unless a person picked one (i18n/theme.ts). */

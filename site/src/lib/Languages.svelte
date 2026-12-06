@@ -27,7 +27,7 @@
 
 <details class="relative" bind:this={menu}>
   <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-xl px-2.5 py-2 text-[15px] font-semibold text-ink/75 transition hover:bg-wash hover:text-ink {focus} [&::-webkit-details-marker]:hidden">
-    <svg viewBox="0 0 24 24" class="size-[18px] text-accent/70" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+    <svg viewBox="0 0 24 24" class="size-[18px] text-accent-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
       ><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" /></svg
     >
     <span aria-hidden="true">{current.slice(0, 2).toUpperCase()}</span>
