@@ -404,9 +404,8 @@
         >
           <Icon d={ICONS.folder} class="size-4" />
           <span aria-hidden="true">
-            <!-- What each number is: always for one alone, which could pass for the other; for both, only where the header
-                 has room, their order and full words (in the label and the help) telling them apart. -->
-            {#if folderBytes !== null}<span class={accountBytes !== null ? 'hidden @3xl:inline' : ''}>{t('chat.folder.short')}{' '}</span>{formatSize(folderBytes, i18n.locale)}{/if}{#if folderBytes !== null && accountBytes !== null}{' · '}{/if}{#if accountBytes !== null}<span class={folderBytes !== null ? 'hidden @3xl:inline' : ''}>{t('chat.account.short')}{' '}</span>{formatSize(accountBytes, i18n.locale)}{/if}
+            <!-- What each number is, by its initial: the full words are in the label and the help. -->
+            {#if folderBytes !== null}<span class="text-[11px] font-semibold uppercase">{t('chat.folder.short')}</span>{' '}{formatSize(folderBytes, i18n.locale)}{/if}{#if folderBytes !== null && accountBytes !== null}{' · '}{/if}{#if accountBytes !== null}<span class="text-[11px] font-semibold uppercase">{t('chat.account.short')}</span>{' '}{formatSize(accountBytes, i18n.locale)}{/if}
           </span>
         </button>
         <span
@@ -419,8 +418,8 @@
               : 'invisible opacity-0 group-hover:visible group-hover:opacity-100'}"
         >
           <!-- Each count by its name, so one shown alone says which it is. -->
-          {#if folderBytes !== null}<span class="block font-semibold">{t('chat.folder', { size: formatSize(folderBytes, i18n.locale) })}</span>{/if}
-          {#if accountBytes !== null}<span class="block font-semibold">{t('chat.account', { size: formatSize(accountBytes, i18n.locale) })}</span>{/if}
+          {#if folderBytes !== null}<span class="block font-semibold"><span class="uppercase">{t('chat.folder.short')}</span> · {t('chat.folder', { size: formatSize(folderBytes, i18n.locale) })}</span>{/if}
+          {#if accountBytes !== null}<span class="block font-semibold"><span class="uppercase">{t('chat.account.short')}</span> · {t('chat.account', { size: formatSize(accountBytes, i18n.locale) })}</span>{/if}
           <span class="mt-1 block">{t('chat.folder.help')}</span>
         </span>
       </span>
