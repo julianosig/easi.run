@@ -18,7 +18,7 @@ CAPTCHA에서 막히면 클릭 한 번으로 넘겨받으세요. 그런 다음 �
 
 <a href="https://www.producthunt.com/products/easi-run?utm_source=badge-follow&utm_medium=badge&utm_source=badge-easi&#0045;run" target="_blank"><img src="https://api.producthunt.com/widgets/embed-image/v1/follow.svg?product_id=1362215&theme=light" alt="easi&#0046;run - Truly&#0032;secure&#0032;browser&#0032;sessions&#0032;for&#0032;you&#0032;and&#0032;your&#0032;agents&#0046; | Product Hunt" style="width: 250px; height: 54px;" width="250" height="54" /></a>
 
-[**▶ 라이브 데모 체험하기**](https://easi.run/demo/?locale=ko) · [기능](https://easi.run/ko/features/) ·
+[**▶ 라이브 데모 체험하기**](https://easi.run/demo/?locale=ko) · [기능](https://easi.run/ko/#features) ·
 [문서](https://docs.easi.run/ko/) · [빠른 시작](#빠른-시작) · [비교](https://easi.run/ko/compare/)
 
 [English](../../README.md) · [Português (Brasil)](pt-BR.md) · [Español](es.md) · [简体中文](zh-CN.md) · [हिन्दी](hi.md) ·
@@ -146,7 +146,7 @@ Chrome과 VNC 서버를 엮어서 씁니다. easi.run은 세 번째 방법입니
 서버에서 코딩 에이전트(Claude Code, Codex 등)에게 이렇게 요청하세요:
 
 ```text
-Read https://easi.run/install.md and install easi.run on this server.
+Read https://easi.run/install.md and install easi.run on this machine.
 ```
 
 또는 직접 실행하세요:

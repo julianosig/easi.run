@@ -28,11 +28,10 @@ const words = async (locale, file) => JSON.parse(await readFile(join(site, 'mess
 
 /** Each page's card: a small label over its headline, the headline's second part in blue. */
 async function card(locale, page) {
-  const [home, features, compare] = await Promise.all(['page', 'features', 'compare'].map((f) => words(locale, f)));
-  if (page === 'home') return { label: '', lines: [home['hero.title'], home['hero.accent']] };
+  const [home, compare] = await Promise.all(['page', 'compare'].map((f) => words(locale, f)));
+  if (page === 'home') return { label: '', lines: [home['hero.title'], home['hero.accent'].replace('{agent}', new Intl.ListFormat(locale, { type: 'conjunction' }).format(['Claude Code', 'Codex', 'Antigravity']))] };
   // The label is the page's heading, without the full stop it ends with there.
   const label = (heading) => heading.replace(/[.。।]$/u, '');
-  if (page === 'features') return { label: label(features['title']), lines: [features['card']] };
   return { label: label(compare['title']), lines: [compare['meta.title']] };
 }
 
@@ -94,7 +93,7 @@ try {
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
     names[locale] = {};
-    for (const which of ['home', 'features', 'compare']) {
+    for (const which of ['home', 'compare']) {
       await page.setContent(html(locale, await card(locale, which)), { waitUntil: 'networkidle' });
       await fit(page);
       const png = await page.screenshot();

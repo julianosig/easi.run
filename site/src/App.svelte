@@ -2,12 +2,12 @@
   // The landing's frame, the same on each of its pages: the page's address in every language, the menu, the page, and
   // the name written large at the end.
   import Nav from './lib/Nav.svelte';
+  import Footer from './lib/Footer.svelte';
   import { NAME, ORIGIN, PAGES, REPO, type Page } from './lib/site.ts';
   import { CATALOGS, LOCALES, type Locale, locale, pathOf, t } from './i18n/index.ts';
   import Wander from './lib/Wander.svelte';
   import Suggest from './lib/Suggest.svelte';
   import Home from './pages/Home.svelte';
-  import Features from './pages/Features.svelte';
   import Compare from './pages/Compare.svelte';
   import CARDS from './lib/cards.json';
 
@@ -18,8 +18,7 @@
   /** Each page's title and description, for the tab, search engines and link previews, and the headline its preview's
    * card shows (its image's text alternative). */
   const HEAD: Record<Page, { title: string; description: string; card: string }> = {
-    home: { title: t('page.meta.title'), description: t('page.meta.description'), card: `${t('page.hero.title')} ${t('page.hero.accent')}` },
-    features: { title: t('features.meta.title'), description: t('features.meta.description'), card: t('features.card') },
+    home: { title: t('page.meta.title'), description: t('page.meta.description'), card: `${t('page.hero.title')} ${t('page.hero.accent', { agent: new Intl.ListFormat(locale(), { type: 'conjunction' }).format(['Claude Code', 'Codex', 'Antigravity']) })}` },
     compare: { title: t('compare.meta.title'), description: t('compare.meta.description'), card: t('compare.meta.title') },
   };
   const head = $derived(HEAD[page]);
@@ -67,17 +66,16 @@
 <Suggest current={locale()} catalogs={CATALOGS} area="page" page={PAGES[page]} />
 
 <main id="main">
-  {#if page === 'features'}
-    <Features />
-  {:else if page === 'compare'}
+  {#if page === 'compare'}
     <Compare />
   {:else}
     <Home />
   {/if}
 </main>
 
-<!-- The last word: the name written large, in its own colors. Decoration only, so no footer landmark: it would be
-     empty to assistive technology. -->
+<Footer {page} />
+
+<!-- The last word: the name written large, in its own colors. Decoration only, under the footer. -->
 <div class="relative overflow-hidden bg-linear-to-b from-paper via-wash to-accent-soft">
   <p
     class="pointer-events-none select-none whitespace-nowrap pb-[2vw] pt-20 text-center font-display text-[clamp(5rem,23vw,24rem)] font-bold leading-[0.8] tracking-[-0.06em] text-ink"

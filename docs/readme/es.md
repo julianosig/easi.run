@@ -18,7 +18,7 @@ cuando se tope con un inicio de sesión, un código de 2FA o un CAPTCHA. Despué
 
 <a href="https://www.producthunt.com/products/easi-run?utm_source=badge-follow&utm_medium=badge&utm_source=badge-easi&#0045;run" target="_blank"><img src="https://api.producthunt.com/widgets/embed-image/v1/follow.svg?product_id=1362215&theme=light" alt="easi&#0046;run - Truly&#0032;secure&#0032;browser&#0032;sessions&#0032;for&#0032;you&#0032;and&#0032;your&#0032;agents&#0046; | Product Hunt" style="width: 250px; height: 54px;" width="250" height="54" /></a>
 
-[**▶ Prueba la demo en vivo**](https://easi.run/demo/?locale=es) · [Funciones](https://easi.run/es/features/) ·
+[**▶ Prueba la demo en vivo**](https://easi.run/demo/?locale=es) · [Funciones](https://easi.run/es/#features) ·
 [Documentación](https://docs.easi.run/es/) · [Inicio rápido](#inicio-rápido) · [Comparar](https://easi.run/es/compare/)
 
 [English](../../README.md) · [Português (Brasil)](pt-BR.md) · Español · [简体中文](zh-CN.md) · [हिन्दी](hi.md) ·
@@ -154,7 +154,7 @@ y vuelve a ejecutar `bash install.sh` ([Configuración](https://docs.easi.run/es
 Pídeselo a tu agente de programación (Claude Code, Codex u otro) en tu servidor:
 
 ```text
-Read https://easi.run/install.md and install easi.run on this server.
+Read https://easi.run/install.md and install easi.run on this machine.
 ```
 
 O ejecútalo tú mismo:

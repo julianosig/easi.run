@@ -18,7 +18,7 @@ a login, a 2FA code or a CAPTCHA. Then hand it back.
 
 <a href="https://www.producthunt.com/products/easi-run?utm_source=badge-follow&utm_medium=badge&utm_source=badge-easi&#0045;run" target="_blank"><img src="https://api.producthunt.com/widgets/embed-image/v1/follow.svg?product_id=1362215&theme=light" alt="easi&#0046;run - Truly&#0032;secure&#0032;browser&#0032;sessions&#0032;for&#0032;you&#0032;and&#0032;your&#0032;agents&#0046; | Product Hunt" style="width: 250px; height: 54px;" width="250" height="54" /></a>
 
-[**▶ Try the live demo**](https://easi.run/demo/) · [Features](https://easi.run/features/) ·
+[**▶ Try the live demo**](https://easi.run/demo/) · [Features](https://easi.run/#features) ·
 [Documentation](https://docs.easi.run) · [Quick start](#quick-start) · [Compare](https://easi.run/compare/)
 
 English · [Português (Brasil)](docs/readme/pt-BR.md) · [Español](docs/readme/es.md) · [简体中文](docs/readme/zh-CN.md) ·
@@ -154,7 +154,7 @@ one. To change these, put `BROWSER_CPUS`, `BROWSER_MEMORY_MIB`, `CHAT_MEMORY_MIB
 Ask your coding agent (Claude Code, Codex, or another) on your server:
 
 ```text
-Read https://easi.run/install.md and install easi.run on this server.
+Read https://easi.run/install.md and install easi.run on this machine.
 ```
 
 Or run it yourself:

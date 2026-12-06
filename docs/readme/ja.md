@@ -18,7 +18,7 @@
 
 <a href="https://www.producthunt.com/products/easi-run?utm_source=badge-follow&utm_medium=badge&utm_source=badge-easi&#0045;run" target="_blank"><img src="https://api.producthunt.com/widgets/embed-image/v1/follow.svg?product_id=1362215&theme=light" alt="easi&#0046;run - Truly&#0032;secure&#0032;browser&#0032;sessions&#0032;for&#0032;you&#0032;and&#0032;your&#0032;agents&#0046; | Product Hunt" style="width: 250px; height: 54px;" width="250" height="54" /></a>
 
-[**▶ ライブデモを試す**](https://easi.run/demo/?locale=ja) · [機能](https://easi.run/ja/features/) ·
+[**▶ ライブデモを試す**](https://easi.run/demo/?locale=ja) · [機能](https://easi.run/ja/#features) ·
 [ドキュメント](https://docs.easi.run/ja/) · [クイックスタート](#クイックスタート) · [比較](https://easi.run/ja/compare/)
 
 [English](../../README.md) · [Português (Brasil)](pt-BR.md) · [Español](es.md) · [简体中文](zh-CN.md) · [हिन्दी](hi.md) ·
@@ -150,7 +150,7 @@ Chrome と VNC サーバーを組み合わせています。easi.run は第三�
 サーバー上のコーディングエージェント（Claude Code、Codex など）に、次のように頼みます：
 
 ```text
-Read https://easi.run/install.md and install easi.run on this server.
+Read https://easi.run/install.md and install easi.run on this machine.
 ```
 
 または自分で実行します：

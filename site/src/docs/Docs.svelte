@@ -101,23 +101,26 @@
 
 <Suggest current={locale()} catalogs={CATALOGS} area="shell" />
 
-<header class="sticky top-0 z-30 border-b border-line bg-paper/90 backdrop-blur-md">
-  <div class="mx-auto flex h-16 max-w-[80rem] items-center gap-3 px-5">
+<!-- The first page's menu bar: floating, rounded, above the page. -->
+<header class="sticky top-3 z-30 px-4">
+  <div
+    class="mx-auto flex h-16 max-w-[80rem] items-center gap-3 rounded-2xl border border-line bg-surface/90 pl-4 pr-2 shadow-[0_10px_34px_-14px_rgb(20_40_75/0.28)] backdrop-blur-md sm:pl-5 sm:pr-3"
+  >
     <a href={pathOf(locale())} class="flex items-center gap-2 rounded-lg {focus}" aria-label={t('shell.home')}>
-      <Wordmark class="text-[21px]" mark />
-      <span class="ml-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-accent">{t('shell.badge')}</span>
+      <Wordmark class="text-[20px] sm:text-[22px]" mark />
+      <span class="ml-1 rounded-md border border-line px-1.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted">{t('shell.badge')}</span>
     </a>
-    <nav class="ml-auto flex items-center gap-1 text-sm font-semibold" aria-label={t('shell.site')}>
-      <a href={localized(`${ORIGIN}/`)} class="hidden rounded-lg px-3 py-2 sm:block text-muted hover:bg-wash hover:text-ink {focus}">{t('shell.nav.home')}</a>
-      <a href={localized(`${ORIGIN}${DEMO.url}`)} class="hidden rounded-lg px-3 py-2 sm:block text-muted hover:bg-wash hover:text-ink {focus}">{t('shell.nav.demo')}</a>
+    <nav class="ml-auto flex items-center gap-0.5 text-[15px] font-semibold sm:gap-1" aria-label={t('shell.site')}>
+      <a href={localized(`${ORIGIN}/`)} class="hidden rounded-xl px-3 py-2 text-ink/75 transition hover:bg-wash hover:text-ink sm:block {focus}">{t('shell.nav.home')}</a>
+      <a href={localized(`${ORIGIN}${DEMO.url}`)} class="hidden rounded-xl px-3 py-2 text-ink/75 transition hover:bg-wash hover:text-ink sm:block {focus}">{t('shell.nav.demo')}</a>
       <Languages current={locale()} label={t('shell.language')} />
       <ThemeMenu
         label={t('shell.theme')}
         names={{ system: t('shell.theme.system'), light: t('shell.theme.light'), dark: t('shell.theme.dark') }}
       />
-      <a href={REPO} class="flex items-center gap-2 rounded-lg px-3 py-2 text-muted hover:bg-wash hover:text-ink {focus}">
-        <svg viewBox="0 0 24 24" class="size-4" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 2.9.8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c2-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z" /></svg>
-        GitHub
+      <a href={REPO} class="flex items-center gap-2 rounded-xl border border-line px-2.5 py-2 text-ink transition hover:bg-wash sm:px-3 {focus}" aria-label="GitHub">
+        <svg viewBox="0 0 24 24" class="size-[18px]" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 2.9.8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c2-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z" /></svg>
+        <span class="max-sm:hidden">GitHub</span>
       </a>
     </nav>
   </div>
@@ -138,15 +141,15 @@
       {/each}
     </select>
   </label>
-  <nav class="hidden md:sticky md:top-16 md:block md:h-[calc(100vh-4rem)] md:overflow-y-auto md:py-8" aria-label={t('shell.documentation')}>
+  <nav class="hidden md:sticky md:top-20 md:block md:h-[calc(100vh-5rem)] md:overflow-y-auto md:py-8" aria-label={t('shell.documentation')}>
     {#each groups as group (group.name)}
-      <p class="mt-6 px-3 text-xs font-bold uppercase tracking-wider text-muted first:mt-4 md:first:mt-0">{say(`shell.group.${group.name}`)}</p>
+      <p class="mt-6 px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-muted first:mt-4 md:first:mt-0">{say(`shell.group.${group.name}`)}</p>
       <ul class="mt-1.5 space-y-0.5">
         {#each group.sections as s (s.id)}
           <li>
             <a
               href="#/{s.id}"
-              class="block rounded-lg px-3 py-1.5 text-[15px] font-medium transition {s.id === currentId ? 'bg-accent-soft text-accent' : 'text-ink hover:bg-wash'} {focus}"
+              class="block rounded-xl px-3 py-1.5 text-[15px] font-medium transition {s.id === currentId ? 'bg-accent-soft text-accent' : 'text-ink hover:bg-wash'} {focus}"
               aria-current={s.id === currentId ? 'page' : undefined}>{title(s)}</a
             >
           </li>

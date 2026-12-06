@@ -3,7 +3,7 @@
   import Code from '../Code.svelte';
   import Note from '../Note.svelte';
   import { NAME, ORIGIN, REPO } from '../../lib/site.ts';
-  const prompt = `Read ${ORIGIN}/install.md and install ${NAME} on this server.`;
+  const prompt = `Read ${ORIGIN}/install.md and install ${NAME} on this machine.`;
   const install = `curl -fsSLO ${ORIGIN}/install.sh && less install.sh && bash install.sh`;
   const tunnel = 'ssh -N -L 9443:127.0.0.1:9443 you@your-server';
   const run = `git clone ${REPO} && cd easi.run

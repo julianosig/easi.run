@@ -1,8 +1,6 @@
-// The features page's cards: the two the landing first showed, then the rest in groups. Each card's drawing, and its
-// words, features.<card>.title and .text; each group's name, features.group.<group>.
+// The first page's feature cards, in groups: each card's drawing, and its words, features.<card>.title and .text;
+// each group's name, features.group.<group>.
 import type { Component } from 'svelte';
-import Takeover from './Takeover.svelte';
-import Vault from './Vault.svelte';
 import Mcp from './Mcp.svelte';
 import Api from './Api.svelte';
 import Sees from './Sees.svelte';
@@ -51,12 +49,6 @@ import Sdk from './Sdk.svelte';
 import Demo from './Demo.svelte';
 
 export type Card = { id: string; art: Component };
-
-/** The first two, side by side above the groups. */
-export const FIRST: Card[] = [
-  { id: 'takeover', art: Takeover },
-  { id: 'vault', art: Vault },
-];
 
 export const GROUPS: { id: string; cards: Card[] }[] = [
   {

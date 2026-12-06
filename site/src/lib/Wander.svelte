@@ -1,16 +1,17 @@
 <script lang="ts">
   // The page's backdrop: the easi.run cursor wanders the screen behind everything and clicks now and then, each click
-  // sending out two rings. Decorative. It stays away for people who ask for less motion, and rests with the tab hidden
+  // sending out two rings. Decorative. It stays away for people who ask for less motion or pause the page's motion, and rests with the tab hidden
   // (the browser stops animation frames there).
   import Logo from './Logo.svelte';
   import { reducedMotion } from './motion.ts';
+  import { pause } from './pause.svelte.ts';
 
   let layer: HTMLDivElement | undefined = $state();
   let cursor: HTMLDivElement | undefined = $state();
 
   // Runs while the person allows motion, and stops (the cursor fading out) as soon as they ask for less.
   $effect(() => {
-    if (!layer || !cursor || reducedMotion.current) return;
+    if (!layer || !cursor || reducedMotion.current || pause.on) return;
     return wander(layer, cursor);
   });
 

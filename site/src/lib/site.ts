@@ -13,9 +13,9 @@ export const DEMO = { url: '/demo/' };
 /** The public repository; the docs the page cites live in it. */
 export const REPO = 'https://github.com/julianosig/easi.run';
 
-/** The landing's pages, each with its own path below its language's address (pathOf): the film first, the features,
- * the comparison. */
-export const PAGES = { home: '', features: 'features/', compare: 'compare/' } as const;
+/** The landing's pages, each with its own path below its language's address (pathOf): the first page, with every
+ * feature, and the comparison. */
+export const PAGES = { home: '', compare: 'compare/' } as const;
 export type Page = keyof typeof PAGES;
 
 /** The page an address shows, its language's prefix aside: the first page for any other. */
