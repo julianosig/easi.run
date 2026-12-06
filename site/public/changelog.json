@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "commit": "a39b29932944fa3ea07448c9eaa07eebf2c87a3f",
+      "date": "2026-12-06",
+      "changes": [
+        {
+          "en": "In a chat's header, the disk sizes shown for the session (its folder and conversations) and for the account's home are now marked by uppercase initials: S for the session, A for the account. Hovering over them or tapping them explains each one.",
+          "pt-BR": "No cabeçalho do chat, os tamanhos em disco mostrados para a sessão (sua pasta e suas conversas) e para a home da conta agora são marcados por iniciais em maiúscula: S para a sessão, C para a conta. Ao passar o mouse sobre elas ou tocar nelas, aparece a explicação de cada uma.",
+          "es": "En la cabecera del chat, los tamaños en disco que se muestran para la sesión (su carpeta y sus conversaciones) y para la carpeta personal de la cuenta ahora se marcan con iniciales en mayúscula: S para la sesión, C para la cuenta. Al pasar el cursor sobre ellas o tocarlas, se explica cada una.",
+          "fr": "Dans l’en-tête du chat, les tailles sur disque affichées pour la session (son dossier et ses conversations) et pour le dossier personnel du compte sont désormais signalées par des initiales en majuscule : S pour la session, C pour le compte. Les survoler ou les toucher affiche l’explication de chacune.",
+          "de": "In der Kopfzeile des Chats tragen die Speichergrößen der Sitzung (Ordner und Unterhaltungen) und des Konto-Homes jetzt große Anfangsbuchstaben: S für die Sitzung, K für das Konto. Wer mit der Maus darüberfährt oder darauf tippt, bekommt beide erklärt.",
+          "id": "Di header chat, ukuran disk yang ditampilkan untuk sesi (folder dan percakapannya) dan untuk home akun kini ditandai dengan huruf awal kapital: S untuk sesi, A untuk akun. Arahkan kursor ke huruf-huruf itu atau ketuk untuk melihat penjelasan masing-masing.",
+          "hi": "चैट के हेडर में, सेशन (उसके फ़ोल्डर और बातचीतों) और अकाउंट की होम के डिस्क आकार के साथ अब उनके पहले अक्षर दिखते हैं: सेशन के लिए से, अकाउंट के लिए अ। इन पर माउस ले जाने या टैप करने पर हर एक का मतलब दिखता है।",
+          "ja": "チャットのヘッダーで、セッション（フォルダーと会話）とアカウントのホームのディスク使用量に、頭文字が付くようになりました。セッションは「セ」、アカウントは「ア」です。カーソルを合わせるかタップすると、それぞれの説明が表示されます。",
+          "ko": "채팅 헤더에서 세션(폴더와 대화)과 계정 홈의 디스크 사용량 옆에 이제 첫 글자가 표시됩니다. 세션은 ‘세’, 계정은 ‘계’입니다. 마우스를 올리거나 탭하면 각각의 설명이 표시됩니다.",
+          "ru": "В заголовке чата размеры на диске для сессии (её папки и разговоров) и для домашней папки учётной записи теперь отмечены заглавными буквами: С — сессия, У — учётная запись. При наведении курсора или нажатии появляется пояснение к каждой.",
+          "zh-CN": "在聊天标题栏中，会话（文件夹和对话）与账户主目录的磁盘用量现在用首字标注：“会”表示会话，“账”表示账户。将鼠标悬停在上面或点按，即可查看各自的说明。"
+        }
+      ]
+    },
+    {
       "commit": "72ff0baf8d792c8d65f9ea29e9f282fcdabb0380",
       "date": "2026-12-05",
       "changes": [
