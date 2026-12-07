@@ -1,6 +1,38 @@
 {
   "releases": [
     {
+      "commit": "1f18e8fb7c32e009b0f13f0ecdec2b021a7ff375",
+      "date": "2026-12-07",
+      "changes": [
+        {
+          "en": "Replays left the sidebar's menu: each saved session's own replay button in the sidebar opens them, and the player opened there can now forget one too. The address #replays still opens every session's replays.",
+          "pt-BR": "Os replays saíram do menu da barra lateral: o botão de replay de cada sessão salva, na própria barra lateral, abre os replays dela, e o player aberto ali agora também pode esquecer um replay. O endereço #replays continua abrindo os replays de todas as sessões.",
+          "es": "Las repeticiones salieron del menú de la barra lateral: el botón de repetición de cada sesión guardada, en la propia barra lateral, las abre, y el reproductor que se abre ahí ahora también puede olvidar una. La dirección #replays sigue abriendo las repeticiones de todas las sesiones.",
+          "fr": "Les replays ont quitté le menu de la barre latérale : le bouton de replay de chaque session enregistrée, dans la barre latérale, les ouvre, et le lecteur ouvert là peut maintenant aussi en oublier un. L'adresse #replays ouvre toujours les replays de toutes les sessions.",
+          "de": "Replays sind aus dem Menü der Seitenleiste verschwunden: Die Replay-Schaltfläche jeder gespeicherten Sitzung in der Seitenleiste öffnet sie, und der dort geöffnete Player kann jetzt auch ein Replay vergessen. Die Adresse #replays öffnet weiterhin die Replays aller Sitzungen.",
+          "id": "Replay keluar dari menu bilah samping: tombol replay tiap sesi tersimpan di bilah samping membukanya, dan pemutar yang terbuka di sana kini juga bisa melupakan replay. Alamat #replays tetap membuka replay semua sesi.",
+          "hi": "रीप्ले अब साइडबार के मेन्यू में नहीं हैं: साइडबार में हर सहेजे गए सेशन का अपना रीप्ले बटन उन्हें खोलता है, और वहाँ खुलने वाला प्लेयर अब किसी रीप्ले को भुला भी सकता है। #replays पता अब भी सभी सेशन के रीप्ले खोलता है।",
+          "ja": "リプレイはサイドバーのメニューからなくなりました。サイドバーにある各保存済みセッションのリプレイボタンから開け、そこで開いたプレーヤーからリプレイを消去することもできます。アドレス #replays からは引き続きすべてのセッションのリプレイを開けます。",
+          "ko": "리플레이가 사이드바 메뉴에서 빠졌어요. 사이드바에 있는 저장된 세션마다의 리플레이 버튼으로 열 수 있고, 거기서 열린 플레이어에서 리플레이를 지울 수도 있어요. #replays 주소로는 여전히 모든 세션의 리플레이를 열 수 있어요.",
+          "ru": "Записи убраны из меню боковой панели: их открывает собственная кнопка записи каждого сохранённого сеанса на боковой панели, а открытый там плеер теперь может и удалить запись. Адрес #replays по-прежнему открывает записи всех сеансов.",
+          "zh-CN": "回放已从侧边栏菜单中移除：侧边栏里每个已保存会话自己的回放按钮可以打开它们，从那里打开的播放器现在也能删除回放。地址 #replays 仍然可以打开所有会话的回放。"
+        },
+        {
+          "en": "Panels opened over a session no longer repeat the session's name above their title.",
+          "pt-BR": "Os painéis abertos sobre uma sessão não repetem mais o nome dela acima do título.",
+          "es": "Los paneles que se abren sobre una sesión ya no repiten su nombre encima del título.",
+          "fr": "Les panneaux ouverts au-dessus d'une session ne répètent plus son nom au-dessus de leur titre.",
+          "de": "Bereiche, die über einer Sitzung geöffnet werden, wiederholen ihren Namen nicht mehr über dem Titel.",
+          "id": "Panel yang terbuka di atas sesi tidak lagi mengulang nama sesi di atas judulnya.",
+          "hi": "किसी सेशन के ऊपर खुलने वाले पैनल अब अपने शीर्षक के ऊपर सेशन का नाम नहीं दोहराते।",
+          "ja": "セッションの上に開くパネルは、タイトルの上にセッション名を繰り返さなくなりました。",
+          "ko": "세션 위에 열리는 패널이 더 이상 제목 위에 세션 이름을 반복하지 않아요.",
+          "ru": "Панели, открытые поверх сеанса, больше не повторяют его название над заголовком.",
+          "zh-CN": "在会话上方打开的面板不再在标题上方重复显示会话名称。"
+        }
+      ]
+    },
+    {
       "commit": "7310ee36076a927fed23782fe52c8f82d180dc4a",
       "date": "2026-12-07",
       "changes": [
