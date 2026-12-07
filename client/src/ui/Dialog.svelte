@@ -26,7 +26,7 @@
   let dialog: HTMLDialogElement | undefined = $state();
   const heading = $props.id();
   const inPlace = getContext<boolean | undefined>('dialogs-in-place') === true;
-  // Over a session's screen, the session it covers (Session.svelte), which its title names.
+  // Over a session's screen (Session.svelte), its title takes the larger, bare form.
   const session = getContext<(() => { name: string; host: string } | null) | undefined>('dialog-session');
   const about = $derived(inPlace ? (session?.() ?? null) : null);
 
@@ -62,17 +62,7 @@
   });
 </script>
 
-<!-- Its title: its icon and words. Over a session's screen, an editorial head instead: a kicker in small capitals naming
-     the session (its name, and its site when that is not its name), then the words alone, larger. -->
-{#snippet kicker()}
-  {#if about}
-    <p class="mb-2 flex min-w-0 items-center gap-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted">
-      <span class="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span>
-      <span class="truncate text-ink">{about.name}</span>
-      {#if about.host !== about.name}<span class="truncate">{`· ${about.host}`}</span>{/if}
-    </p>
-  {/if}
-{/snippet}
+<!-- Its title: its icon and words; over a session's screen, its words alone, larger. -->
 {#snippet heading_()}
   {#if titled}{@render titled()}{:else}{#if !about && icon}<Icon d={icon} class="size-6 shrink-0 text-accent" />{/if}{title}{/if}
 {/snippet}
@@ -97,7 +87,6 @@
       <!-- Its words beside what it is for, all in reach however far it scrolls. -->
       <div class="sticky -top-6 z-10 -mx-6 -mt-6 flex items-center gap-3 bg-paper px-6 pb-2 pt-6 sm:-top-8 sm:-mx-8 sm:-mt-8 sm:px-8 sm:pt-8">
         <div class="min-w-0 flex-1">
-          {@render kicker()}
           <h2 id={heading} class="flex items-center gap-2.5 font-semibold {about ? 'text-[1.625rem] leading-tight tracking-[-0.025em]' : 'text-xl tracking-[-0.02em]'}">
             {@render heading_()}
           </h2>
@@ -108,7 +97,6 @@
       </div>
     {:else}
       <!-- Its icon, bare, beside its title; the line under them starts at the panel's edge, as the content does. -->
-      {@render kicker()}
       <div class="flex items-start gap-3">
         <h2 id={heading} class="flex min-w-0 flex-1 items-center gap-2.5 font-semibold {about ? 'text-[1.625rem] leading-tight tracking-[-0.025em]' : 'text-xl tracking-[-0.02em]'}">
           {@render heading_()}
