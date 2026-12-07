@@ -176,6 +176,18 @@
     await api('DELETE', `/api/sessions/${s.id}`).catch(failed);
     void load();
   }
+  /** Forgets a replay for good, once asked: the player goes to the session's one before it, or closes with none. */
+  async function forget(run: Run): Promise<void> {
+    if (!confirm(t('timeline.runs.forget.confirm', { name: run.label }))) return;
+    try {
+      await api('DELETE', `/api/runs/${run.id}`);
+    } catch (e) {
+      return failed(e);
+    }
+    runs = runs.filter((r) => r.id !== run.id);
+    replaying = latestRun(run.profile) ?? null;
+    void load();
+  }
   /** Deletes a saved session for good, once asked. */
   async function removeSaved(p: ProfileInfo): Promise<void> {
     if (!confirm(t('sessions.delete.confirm', { name: p.name }))) return;
@@ -342,7 +354,8 @@
   <div class="shrink-0 border-t border-line {expanded ? '' : 'flex flex-col items-center'}">
     <nav class="w-full px-2 py-2" aria-label={t('shell.nav')}>
       <ul class="space-y-0.5 {expanded ? '' : 'flex flex-col items-center'}">
-        {#each PAGES as p (p)}
+        <!-- Replays are reached from each saved session's own button instead (its address, #replays, still opens them all). -->
+        {#each PAGES.filter((each) => each !== 'replays') as p (p)}
           {@const current = p === at}
           <li class="w-full">
             <a
@@ -376,6 +389,7 @@
       runs={runs.filter((r) => r.profile === of)}
       profile={of}
       onpick={(run) => (replaying = run)}
+      onforget={() => void forget(replaying!)}
       onClose={() => (replaying = null)}
       {onLogin}
     />{/key}
