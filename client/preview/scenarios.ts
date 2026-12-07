@@ -69,7 +69,7 @@ export interface World {
   /** The administrator's webhook (admin/src/notify.rs), if set. */
   webhook: string | null;
   /** The accounts chats run with (admin/src/chat.rs). */
-  chatAccounts: { id: string; name: string; product: 'claude' | 'codex' }[];
+  chatAccounts: { id: string; name: string; product: 'claude' | 'codex' | 'agy' }[];
   /** What the session's agent asks the administrator now, oldest first (one list for every session here). */
   asks: { id: number; kind: 'download' | 'transfer'; name: string; size: number | null }[];
   stream: StreamPlan;
@@ -260,14 +260,16 @@ export const SCENARIOS: Scenario[] = [
   { id: 'passkey-cancelled', group: 'Second step', title: 'Passkey: prompt closed', world: (w) => (loggedOut(w, false, true), (w.passkey = 'cancel')), steps: [...password] },
   { id: 'passkey-untrusted', group: 'Second step', title: 'Passkey: certificate not trusted', world: (w) => (loggedOut(w, true, true), (w.passkey = 'untrusted')), steps: [...password, { press: 'account.second.passkey.switch' }] },
   // The admin.
-  { id: 'sessions', group: 'Admin', title: 'Sessions: running and saved', note: 'Watch opens a session; Resume a saved one; New session opens the form. The sidebar opens the other pages.', hash: '#sessions', world: () => {} },
-  { id: 'sessions-new', group: 'Admin', title: 'Starting a session', hash: '#sessions', world: () => {}, steps: [{ press: 'sessions.new' }] },
-  { id: 'sessions-empty', group: 'Admin', title: 'Nothing yet', hash: '#sessions', world: (w) => ((w.sessions = []), (w.profiles.profiles = []), (w.tokens = []), (w.egresses = [])) },
-  { id: 'sessions-saved-only', group: 'Admin', title: 'One saved session, none running: no filter', hash: '#sessions', world: (w) => ((w.sessions = []), (w.profiles.profiles = w.profiles.profiles.filter((p) => p.id === 'p-work'))) },
+  { id: 'home', group: 'Home', title: 'The home: the last session watched', note: 'No page named: the session last watched in this browser while it runs, else one asking for you, else the first running. The sidebar’s Settings tab holds the pages.', world: () => {} },
+  { id: 'home-empty', group: 'Home', title: 'The home with nothing running: the form, in the screen’s place', world: (w) => (w.sessions = []) },
+  { id: 'sessions', group: 'Admin', title: 'Sessions: running and saved, in the sidebar', note: 'Each running one opens beside it; a saved one opens the form that resumes it; New session opens the form. Hover an entry to close or delete it; the Settings tab opens the other pages.', world: () => {} },
+  { id: 'sessions-new', group: 'Admin', title: 'Starting a session', world: () => {}, steps: [{ press: 'sessions.new' }] },
+  { id: 'sessions-empty', group: 'Admin', title: 'Nothing yet', world: (w) => ((w.sessions = []), (w.profiles.profiles = []), (w.tokens = []), (w.egresses = [])) },
+  { id: 'sessions-saved-only', group: 'Admin', title: 'One saved session, none running', world: (w) => ((w.sessions = []), (w.profiles.profiles = w.profiles.profiles.filter((p) => p.id === 'p-work'))) },
   { id: 'agents-empty', group: 'Admin', title: 'No agents yet', hash: '#agents', world: (w) => (w.tokens = []) },
-  { id: 'sessions-removing', group: 'Admin', title: 'A saved session not fully deleted', note: 'The list also says a start left files behind.', hash: '#sessions', world: (w) => { w.profiles.profiles[1]!.removing = true; w.profiles.leftovers = 2; w.profiles.profiles[2]!.unsaved = { code: 'save-not-durable', error: 'x' }; } },
-  { id: 'sessions-locked', group: 'Admin', title: 'Saved sessions locked (after a passkey sign-in)', hash: '#sessions', world: (w) => (w.profiles.unlocked = false) },
-  { id: 'profile-agents', group: 'Admin', title: 'A saved session’s agents', hash: '#sessions', world: () => {}, steps: [{ press: 'sessions.resume' }] },
+  { id: 'sessions-removing', group: 'Admin', title: 'A saved session not fully deleted', note: 'The list also says a start left files behind.', world: (w) => { w.profiles.profiles[1]!.removing = true; w.profiles.leftovers = 2; w.profiles.profiles[2]!.unsaved = { code: 'save-not-durable', error: 'x' }; } },
+  { id: 'sessions-locked', group: 'Admin', title: 'Saved sessions locked (after a passkey sign-in)', world: (w) => (w.profiles.unlocked = false) },
+  { id: 'profile-agents', group: 'Admin', title: 'A saved session’s agents', world: () => {}, steps: [{ click: 'aside button[title="Work"]' }] },
   { id: 'agents', group: 'Admin', title: 'Agent tokens', hash: '#agents', world: () => {} },
   { id: 'token-created', group: 'Admin', title: 'A token just created', hash: '#agents', world: () => {}, steps: [{ press: 'agents.new' }, { fill: '#token-name', value: 'Research agent' }, { press: 'agents.create.submit' }] },
   { id: 'proxies', group: 'Proxies', title: 'Proxies', note: 'Each is checked as the page opens, one after another; tokyo times out.', hash: '#proxies', world: () => {} },
@@ -276,8 +278,8 @@ export const SCENARIOS: Scenario[] = [
   { id: 'proxy-connected', group: 'Proxies', title: 'A proxy connected', hash: '#proxies', world: () => {}, steps: [{ press: 'proxies.add' }, { fill: '#proxy-name', value: 'rio' }, { fill: '#proxy-address', value: 'http://ana:pw@gru2.proxy.example:8080' }, { press: 'proxies.connect' }] },
   { id: 'proxy-refused', group: 'Proxies', title: 'A proxy that fails to connect', hash: '#proxies', world: () => {}, steps: [{ press: 'proxies.add' }, { fill: '#proxy-name', value: 'office' }, { fill: '#proxy-address', value: 'http://ana:wrong@fra2.proxy.example:8080' }, { press: 'proxies.connect' }] },
   { id: 'proxy-edit', group: 'Proxies', title: 'Editing a proxy', hash: '#proxies', world: () => {}, steps: [{ press: 'proxies.proxy.edit', params: { name: 'frankfurt' } }] },
-  { id: 'proxy-session', group: 'Proxies', title: 'Starting a session through a proxy', note: 'Turn on Use proxy and pick tokyo: its check times out.', hash: '#sessions', world: () => {}, steps: [{ press: 'sessions.new' }, { wait: 300 }] },
-  { id: 'proxy-many', group: 'Proxies', title: 'Many proxies: finding one by its name', note: 'New session, then Use proxy: type part of a name, or move with the arrows.', hash: '#sessions', world: (w) => (w.egresses = [...w.egresses, ...['amsterdam', 'berlin', 'chicago', 'dallas', 'dubai', 'lisbon', 'london', 'madrid', 'miami', 'paris', 'seoul', 'sydney'].map((name) => ({ id: `e-${name}`, name, proxy: `http://ana:s3cret@${name}.proxy.example:8080`, timezone: 'UTC', languages: ['en-US', 'en'] }))]) },
+  { id: 'proxy-session', group: 'Proxies', title: 'Starting a session through a proxy', note: 'Turn on Use proxy and pick tokyo: its check times out.', world: () => {}, steps: [{ press: 'sessions.new' }, { wait: 300 }] },
+  { id: 'proxy-many', group: 'Proxies', title: 'Many proxies: finding one by its name', note: 'New session, then Use proxy: type part of a name, or move with the arrows.', world: (w) => (w.egresses = [...w.egresses, ...['amsterdam', 'berlin', 'chicago', 'dallas', 'dubai', 'lisbon', 'london', 'madrid', 'miami', 'paris', 'seoul', 'sydney'].map((name) => ({ id: `e-${name}`, name, proxy: `http://ana:s3cret@${name}.proxy.example:8080`, timezone: 'UTC', languages: ['en-US', 'en'] }))]) },
   { id: 'security', group: 'Security', title: 'Second step on', hash: '#security', world: () => {} },
   { id: 'security-off', group: 'Security', title: 'Password alone', hash: '#security', world: (w) => (w.security = { app: false, recovery_codes: 0, passkeys: [], passkeys_possible: true }) },
   { id: 'security-ip', group: 'Security', title: 'At an IP address (no passkeys)', hash: '#security', world: (w) => (w.security = { app: true, recovery_codes: 1, passkeys: [], passkeys_possible: false }) },
@@ -299,6 +301,7 @@ export const SCENARIOS: Scenario[] = [
         { id: 'c0de000000000001', name: 'xpto', product: 'codex' },
         { id: 'c0de000000000002', name: 'xyz', product: 'codex' },
         { id: 'c0de000000000003', name: 'work', product: 'claude' },
+        { id: 'c0de000000000004', name: 'labs', product: 'agy' },
       ];
     },
   },
@@ -331,7 +334,6 @@ export const SCENARIOS: Scenario[] = [
     id: 'sessions-help',
     group: 'Admin',
     title: 'A session whose agent asks for you',
-    hash: '#sessions',
     world: (w) => {
       const s = w.sessions.find((x) => x.id === TRAVEL)!;
       s.help = { reason: 'captcha', message: '', since: Date.now() - 2 * 60_000 };

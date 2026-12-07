@@ -21,5 +21,20 @@
   "stopped.unwritten": "The replay stopped recording: it could not be written to the server's disk.",
   "recording": "Recording",
   "stalled": "Part of the replay did not load.",
-  "retry": "Try again"
+  "retry": "Try again",
+  "dates": "Replays by day",
+  "dates.count": {
+    "one": "{count} day",
+    "other": "{count} days"
+  },
+  "month.previous": "Previous month",
+  "month.next": "Next month",
+  "locked": {
+    "one": "Unlock {count} more",
+    "other": "Unlock {count} more"
+  },
+  "count": {
+    "one": "{count} replay",
+    "other": "{count} replays"
+  }
 }

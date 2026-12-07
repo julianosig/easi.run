@@ -5,15 +5,15 @@
   // account ends that chat and opens the other one in its place: in the session's same folder, where the first one's
   // files and conversations are.
   import { t, type Said } from '../i18n/index.svelte.ts';
-  import { rowBadge } from './admin.ts';
   import { api, type ChatAccount, type ChatInfo } from './api.ts';
   import Button from './Button.svelte';
   import Dialog from './Dialog.svelte';
   import { errorOf } from './errors.ts';
-  import Field from './Field.svelte';
   import { ICONS } from './icons.ts';
+  import Icon from './Icon.svelte';
+  import PillField from './PillField.svelte';
   import ProductLogo from './ProductLogo.svelte';
-  import { field } from './ui.ts';
+  import { focusRing, pill, pillBlue, pillQuiet } from './ui.ts';
 
   let {
     id,
@@ -41,13 +41,26 @@
   /** The provider of the account being added: its email is asked once this is picked. */
   let product: ChatInfo['product'] | null = $state(null);
   let emailField: HTMLInputElement | undefined = $state();
+  /** A list of the dialogs': its entries one under another, no lines between, their marks in line with the title's. */
+  const RULED = '-mx-3 mt-5 grid gap-1';
+  /** Each program, its maker, and the account a person signs in to it with. */
   const PROVIDERS = [
-    { id: 'codex', maker: 'OpenAI' },
-    { id: 'claude', maker: 'Anthropic' },
+    { id: 'codex', maker: 'OpenAI', service: 'ChatGPT' },
+    { id: 'claude', maker: 'Anthropic', service: 'Claude' },
+    { id: 'agy', maker: 'Google', service: 'Google' },
   ] as const;
+  const picked = $derived(PROVIDERS.find((each) => each.id === product));
   /** Whether there is a choice to show: not under another dialog, where it would come back on top as accounts change. */
   const picking = $derived(open && loaded && accounts.length > 0 && !adding && !managing);
   const fieldId = $props.id();
+  // The sidebar's choices close it whole, whichever of its dialogs shows (Dialog.svelte, `closeDialogs`): the picker
+  // under the one shown would otherwise come back as that one closes.
+  $effect(() => {
+    if (!open) return;
+    const shut = () => ((adding = false), (managing = false), (open = false));
+    addEventListener('easi-close-dialogs', shut);
+    return () => removeEventListener('easi-close-dialogs', shut);
+  });
 
   $effect(() => {
     if (!adding) {
@@ -71,6 +84,8 @@
       error = null;
       loaded = false;
       void read().then(() => {
+        // Closed meanwhile (the sidebar chose something): a late answer opens nothing.
+        if (!open) return;
         loaded = true;
         if (accounts.length === 0) adding = true;
       });
@@ -97,7 +112,7 @@
     try {
       await api('DELETE', `/api/chat-accounts/${account.id}`);
       await read();
-      if (accounts.length === 0) {
+      if (open && accounts.length === 0) {
         managing = false;
         adding = true;
       }
@@ -128,6 +143,39 @@
   }
 </script>
 
+<!-- Each list as the form's rows read: a column of entries, no boxes and no lines, each its program's mark, its name,
+     and below it in small capitals what it is. -->
+{#snippet mark(product: ChatInfo['product'])}
+  <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-wash ring-1 ring-line/60"><ProductLogo {product} /></span>
+{/snippet}
+{#snippet words(name: string, label: string)}
+  <span class="min-w-0 flex-1">
+    <span class="block truncate text-[15px] font-semibold tracking-[-0.01em] transition-colors group-enabled:group-hover:text-accent">{name}</span>
+    <span class="mt-0.5 block truncate font-mono text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted">{label}</span>
+  </span>
+{/snippet}
+{#snippet choice(product: ChatInfo['product'], name: string, label: string, pick: () => void, disabled = false)}
+  <li>
+    <button type="button" class="group flex w-full cursor-pointer items-center gap-4 rounded-xl px-3 py-2.5 text-left transition-colors enabled:hover:bg-wash disabled:cursor-default disabled:opacity-60 {focusRing}" {disabled} onclick={pick}>
+      {@render mark(product)}
+      {@render words(name, label)}
+      <Icon d={ICONS.next} class="size-4 shrink-0 text-muted transition group-enabled:group-hover:translate-x-0.5 group-enabled:group-hover:text-accent" />
+    </button>
+  </li>
+{/snippet}
+
+<!-- Which account, the program picked named in the question with its mark before its name, where this language puts it. -->
+{#snippet whichAccount()}
+  {#if picked}
+    {@const [before, after] = t('chat.account.title', { product: '\u0000' }).split('\u0000')}
+    <span class="flex min-w-0 flex-wrap items-center gap-x-2">
+      {#if before?.trim()}<span>{before.trim()}</span>{/if}
+      <span class="inline-flex items-center gap-2 whitespace-nowrap"><ProductLogo product={picked.id} class="size-6" />{t(`chat.product.${picked.id}`)}</span>
+      {#if after?.trim()}<span>{after.trim()}</span>{/if}
+    </span>
+  {/if}
+{/snippet}
+
 <Dialog
   title={t(current === null ? 'chat.picker.title' : 'chat.switch.title')}
   icon={current === null ? ICONS.chat : ICONS.replace}
@@ -137,45 +185,31 @@
     <p class="mt-2 text-sm text-muted">{t('chat.switch.help')}</p>
   {/if}
   <p class="mt-4 font-semibold text-bad empty:hidden" role="alert">{error?.()}</p>
-  <ul class="mt-4 grid gap-2" aria-label={t('chat.accounts')}>
+  <ul class={RULED} aria-label={t('chat.accounts')}>
     {#each accounts as account (account.id)}
-      <li>
-        <button
-          type="button"
-          class="flex w-full cursor-pointer items-center gap-3 rounded-xl p-2 text-left ring-1 ring-line transition-colors hover:bg-wash disabled:cursor-default disabled:opacity-60"
-          disabled={starting !== null || account.id === current}
-          onclick={() => start(account)}
-        >
-          <span class="{rowBadge} bg-wash"><ProductLogo product={account.product} /></span>
-          <span class="min-w-0 flex-1">
-            <span class="block truncate font-semibold">{account.name}</span>
-            <span class="block text-[13px] text-muted"
-              >{t(starting === account.id ? 'chat.opening' : `chat.product.${account.product}`)}{account.id === current ? ` · ${t('chat.current')}` : ''}</span
-            >
-          </span>
-        </button>
-      </li>
+      {@render choice(
+        account.product,
+        account.name,
+        `${t(starting === account.id ? 'chat.opening' : `chat.product.${account.product}`)}${account.id === current ? ` · ${t('chat.current')}` : ''}`,
+        () => start(account),
+        starting !== null || account.id === current,
+      )}
     {/each}
   </ul>
-  <div class="mt-4 flex justify-end gap-2">
-    <Button variant="ghost" size="sm" icon={ICONS.edit} onclick={() => ((error = null), (managing = true))}>{t('chat.manage')}</Button>
-    <Button variant="ghost" size="sm" icon={ICONS.add} onclick={() => ((error = null), (adding = true))}>{t('chat.add')}</Button>
+  <div class="mt-5 flex justify-end gap-2">
+    <button type="button" class="{pill} {pillQuiet} px-4" onclick={() => ((error = null), (managing = true))}><Icon d={ICONS.edit} class="size-4" />{t('chat.manage')}</button>
+    <button type="button" class="{pill} {pillBlue} px-4" onclick={() => ((error = null), (adding = true))}><Icon d={ICONS.add} class="size-4" stroke={2.4} />{t('chat.add')}</button>
   </div>
 </Dialog>
 
 <Dialog title={t('chat.accounts')} icon={ICONS.chat} bind:open={managing}>
   <p class="mt-4 font-semibold text-bad empty:hidden" role="alert">{error?.()}</p>
   {#if accounts.length > 0}
-    <ul class="mt-4 grid gap-2" aria-label={t('chat.accounts')}>
+    <ul class={RULED} aria-label={t('chat.accounts')}>
       {#each accounts as account (account.id)}
-        <li class="flex items-center gap-3 rounded-xl p-2 ring-1 ring-line">
-          <span class="{rowBadge} bg-wash"><ProductLogo product={account.product} /></span>
-          <span class="min-w-0 flex-1">
-            <span class="block truncate font-semibold">{account.name}</span>
-            <span class="block text-[13px] text-muted">
-              {t(`chat.product.${account.product}`)}{account.sessions.length ? ` · ${t('chat.inUse')}` : ''}
-            </span>
-          </span>
+        <li class="flex items-center gap-4 px-3 py-2.5">
+          {@render mark(account.product)}
+          {@render words(account.name, `${t(`chat.product.${account.product}`)}${account.sessions.length ? ` · ${t('chat.inUse')}` : ''}`)}
           <Button variant="ghost" tone="danger" size="sm" icon={ICONS.delete} label={t('chat.remove', { name: account.name })} onclick={() => remove(account)} />
         </li>
       {/each}
@@ -184,9 +218,10 @@
 </Dialog>
 
 <Dialog
-  title={t(product ? 'chat.account.title' : 'chat.provider.title')}
+  title={picked ? t('chat.account.title', { product: t(`chat.product.${picked.id}`) }) : t('chat.provider.title')}
+  titled={picked ? whichAccount : undefined}
   icon={ICONS.chat}
-  subtitle={t(product ? 'chat.account.subtitle' : 'chat.provider.subtitle')}
+  subtitle={picked ? t('chat.account.subtitle', { service: picked.service }) : t('chat.provider.subtitle')}
   bind:open={
     () => adding,
     (shown) => {
@@ -198,31 +233,41 @@
 >
   <p class="mt-4 font-semibold text-bad empty:hidden" role="alert">{error?.()}</p>
   {#if product}
-    <form class="mt-4" onsubmit={connect}>
-      <Field icon={ICONS.email} label={t('chat.add.email')} for="{fieldId}-email">
-        <input id="{fieldId}-email" class={field} type="email" autocomplete="off" placeholder={t('chat.add.email')} maxlength="64" required bind:this={emailField} bind:value={email} />
-      </Field>
-      <div class="mt-3 flex justify-end gap-2">
-        <Button variant="ghost" onclick={() => (product = null)}>{t('chat.back')}</Button>
-        <Button type="submit" icon={ICONS.start} disabled={starting !== null}>{t(starting ? 'chat.opening' : 'chat.connect')}</Button>
+    <!-- The email in the forms' own field, then, together on the right, the way back and Connect, the one thing to do. -->
+    <form class="mt-5" onsubmit={connect}>
+      <PillField
+        icon={ICONS.email}
+        label={t('chat.add.email')}
+        examples={['you@gmail.com', 'name@company.com', 'me@outlook.com']}
+        id="{fieldId}-email"
+        type="email"
+        autocomplete="off"
+        maxlength={64}
+        required
+        bind:ref={emailField}
+        bind:value={email}
+      />
+      <div class="mt-5 flex items-center justify-end gap-2">
+        <!-- Two pills of one shape: Back quiet, its arrow before its word; Connect in the brand's blue, its arrow after,
+             each arrow nudged its way on hover. -->
+        <button
+          type="button"
+          class="{pill} {pillQuiet} pl-4 pr-5"
+          onclick={() => (product = null)}
+          ><Icon d={ICONS.back} class="size-4 transition group-hover:-translate-x-0.5" />{t('chat.back')}</button
+        >
+        <button
+          type="submit"
+          class="{pill} {pillBlue} pl-5 pr-4"
+          disabled={starting !== null}
+          >{t(starting ? 'chat.opening' : 'chat.connect')}<Icon d={ICONS.next} class="size-4 transition group-enabled:group-hover:translate-x-0.5" /></button
+        >
       </div>
     </form>
   {:else}
-    <ul class="mt-4 grid gap-2">
+    <ul class={RULED}>
       {#each PROVIDERS as provider (provider.id)}
-        <li>
-          <button
-            type="button"
-            class="flex w-full cursor-pointer items-center gap-3 rounded-xl p-2 text-left ring-1 ring-line transition-colors hover:bg-wash"
-            onclick={() => (product = provider.id)}
-          >
-            <span class="{rowBadge} bg-wash"><ProductLogo product={provider.id} class="size-6" /></span>
-            <span class="min-w-0 flex-1">
-              <span class="block truncate font-semibold">{t(`chat.product.${provider.id}`)}</span>
-              <span class="block text-[13px] text-muted">{provider.maker}</span>
-            </span>
-          </button>
-        </li>
+        {@render choice(provider.id, t(`chat.product.${provider.id}`), provider.maker, () => (product = provider.id))}
       {/each}
     </ul>
   {/if}

@@ -21,5 +21,23 @@
   "stopped.unwritten": "La relecture a cessé d’enregistrer : impossible d’écrire sur le disque du serveur.",
   "title": "Relecture",
   "unrecorded": "Non enregistré : une personne avait le contrôle, ou l’agent n’utilisait pas la session",
-  "unsupported": "Ce navigateur ne peut pas lire la relecture : il lui faut la vidéo AV1."
+  "unsupported": "Ce navigateur ne peut pas lire la relecture : il lui faut la vidéo AV1.",
+  "dates": "Replays par jour",
+  "dates.count": {
+    "one": "{count} jour",
+    "many": "{count} jours",
+    "other": "{count} jours"
+  },
+  "month.previous": "Mois précédent",
+  "month.next": "Mois suivant",
+  "locked": {
+    "one": "Déverrouiller {count} de plus",
+    "many": "Déverrouiller {count} de plus",
+    "other": "Déverrouiller {count} de plus"
+  },
+  "count": {
+    "one": "{count} replay",
+    "many": "{count} replays",
+    "other": "{count} replays"
+  }
 }

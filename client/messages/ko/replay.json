@@ -21,5 +21,17 @@
   "stopped.unwritten": "리플레이 기록이 중지됐어요. 서버 디스크에 쓸 수 없었어요.",
   "title": "리플레이",
   "unrecorded": "기록 안 됨: 사람이 제어권을 갖고 있었거나, 에이전트가 세션을 사용하지 않았어요",
-  "unsupported": "이 브라우저에서는 리플레이를 재생할 수 없어요. AV1 동영상을 지원해야 해요."
+  "unsupported": "이 브라우저에서는 리플레이를 재생할 수 없어요. AV1 동영상을 지원해야 해요.",
+  "dates": "날짜별 리플레이",
+  "dates.count": {
+    "other": "{count}일"
+  },
+  "month.previous": "이전 달",
+  "month.next": "다음 달",
+  "locked": {
+    "other": "{count}개 더 잠금 해제"
+  },
+  "count": {
+    "other": "리플레이 {count}개"
+  }
 }

@@ -79,6 +79,8 @@ free() {
     tag=codex
   elif real "$home/.claude"; then
     tag=claude
+  elif real "$home/.gemini"; then
+    tag=agy
   fi
   if [ ! -e "$folder/$1" ] && [ ! -L "$folder/$1" ]; then
     printf '%s' "$folder/$1"

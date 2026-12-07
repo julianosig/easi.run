@@ -77,7 +77,7 @@
   "token-name": "Donnez-lui un nom de 1 à {max} caractères.",
   "token-revoke-unsaved": "Le jeton ne fonctionne plus, mais le serveur n’a pas encore pu l’enregistrer. Il réessaie ; d’ici là, un redémarrage rétablirait le fonctionnement du jeton.",
   "token-revoked": "Son jeton d’agent a été révoqué.",
-  "token-sessions-not-stopped": "Le jeton est révoqué, mais certaines de ses sessions n’ont pas pu être arrêtées. Arrêtez-les dans Sessions.",
+  "token-sessions-not-stopped": "Le jeton est révoqué, mais certaines de ses sessions n’ont pas pu être arrêtées. Arrêtez-les depuis la barre latérale.",
   "too-many-attempts": "Trop de tentatives. Attendez une minute, puis réessayez.",
   "too-many-passkeys": "Vous pouvez avoir jusqu’à {max} clés d’accès. Supprimez-en une d’abord.",
   "too-many-proxies": "Vous pouvez avoir jusqu’à {max} proxies. Supprimez-en un d’abord.",

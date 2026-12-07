@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeDialogs } from './ui.ts';
   // The admin page's views: the administrator's (create the password, then the offer of a second step at sign-in;
   // log in; then its pages, each at its own address: see route.ts) or, in the public demo, the visitor's (the door, their visit, its end).
   import { type Said, t } from '../i18n/index.svelte.ts';
@@ -8,8 +9,9 @@
   import Loading from './Loading.svelte';
   import { hashOf, type Page, type Route, routeOf, tookSidebar } from './route.ts';
   import Session from './Session.svelte';
+  import StartHome from './StartHome.svelte';
   import { forgetListed } from './listed.ts';
-  import { api, type DemoInfo, logout, me, setCsrf, type Status, type Visit } from './api.ts';
+  import { api, type DemoInfo, logout, me, remember, remembered, type SessionInfo, setCsrf, type Status, type Visit } from './api.ts';
   import { errorOf } from './errors.ts';
 
   type View =
@@ -21,6 +23,10 @@
     | { kind: 'login'; passkey: boolean }
     | { kind: 'page'; page: Page }
     | { kind: 'session'; id: string }
+    /** The home being worked out: the session it opens, or the form when none runs. */
+    | { kind: 'home' }
+    /** The home with no session running: the sidebar, and the form that starts one. */
+    | { kind: 'start' }
     | { kind: 'door'; demo: DemoInfo }
     | { kind: 'visit'; visit: Visit; demo: DemoInfo }
     | { kind: 'end'; why: 'over' | 'lost' | 'left' | 'moved'; seconds: number };
@@ -32,11 +38,46 @@
   let views: ReturnType<typeof loadViews> | undefined;
   const loadViews = () => import('./views.ts');
   const adminViews = () => (views ??= loadViews());
-  /** The administrator's view once logged in: the page the address names (an agent's `watch_url` names a session). */
+  /** The session last watched in this browser, which the home opens again while it runs. */
+  const LAST = 'last-session';
+  /** The administrator's view once logged in: the page the address names (an agent's `watch_url` names a session),
+   * or for the home (no page named), the one it works out (see `openHome`). */
   const home = (): View => {
     const route = routeOf(location.hash);
-    return route.page === 'session' ? { kind: 'session', id: route.id } : { kind: 'page', page: route.page };
+    if (route.page === 'session') return { kind: 'session', id: route.id };
+    if (route.page === 'home') {
+      void openHome();
+      return { kind: 'home' };
+    }
+    return { kind: 'page', page: route.page };
   };
+  /**
+   * The home: the session last watched here while it still runs, else one whose agent asks for a person, else the
+   * first running one (the admin lists them in no order of age); with none running, the form that starts one. A list
+   * that cannot be read shows the form, whose sidebar says why (or asks for the login).
+   */
+  async function openHome(): Promise<void> {
+    const from = location.hash;
+    let sessions: SessionInfo[];
+    try {
+      sessions = (await api<{ sessions: SessionInfo[] }>('GET', '/api/sessions')).sessions;
+    } catch {
+      // The sidebar beside the form reads it again, and says why or asks for the login.
+      if (view.kind === 'home' && location.hash === from) view = { kind: 'start' };
+      return;
+    }
+    // Moved on meanwhile (a link, Back): that view stands.
+    if (view.kind !== 'home' || location.hash !== from) return;
+    const running = sessions.filter((s) => !s.failed);
+    const last = remembered(LAST);
+    const pick = running.find((s) => s.id === last || (last !== null && s.was?.includes(last))) ?? running.find((s) => s.help) ?? running[0];
+    if (pick) go({ page: 'session', id: pick.id }, true);
+    else view = { kind: 'start' };
+  }
+  // Each session opened is the one the home opens next.
+  $effect(() => {
+    if (view.kind === 'session') remember(LAST, view.id);
+  });
   /** The session shown, which a hash change leaving it lets end a recording whole first, as its Sessions button does. */
   let shown: { leave(): Promise<void> } | undefined = $state();
   /** Whether the session shown was opened from another session's page (its sidebar): its bar then starts away, the
@@ -49,10 +90,12 @@
     const opened = async () => {
       // Asked before anything is waited for: a second choice made meanwhile is its own handler's.
       const chosen = tookSidebar();
+      // What the sidebar opened over the view (a dialog, a replay) goes with it, as choosing in the sidebar does.
+      closeDialogs();
       const next = home();
       if (view.kind === 'session' && (next.kind !== 'session' || next.id !== view.id)) await shown?.leave();
       // The hash read again: it may have moved on while the recording ended.
-      if (view.kind === 'page' || view.kind === 'session') view = home();
+      if (view.kind === 'page' || view.kind === 'session' || view.kind === 'home' || view.kind === 'start') view = home();
       between = chosen && view.kind === 'session';
     };
     addEventListener('hashchange', opened);
@@ -73,12 +116,13 @@
     view = home();
   }
   /**
-   * Leaves a session for the list, or for the login, which keeps the link so that logging in again reopens the
-   * session it names.
+   * Leaves a session for the login (which keeps the link, so that logging in again reopens the session it names), or
+   * for the home (its Back to sessions, or once it closed or ended): the next running session, or the form when none
+   * runs. A closed one's address is replaced, so Back does not reopen it.
    */
-  function fromSession(to: 'login' | 'sessions' | 'closed'): void {
+  function fromSession(to: 'login' | 'sessions' | 'closed' | 'end'): void {
     if (to === 'login') toLogin();
-    else go({ page: 'sessions' }, to === 'closed');
+    else go({ page: 'home' }, to === 'closed');
   }
 
   /** The login, offering a passkey when one is added (the status says so). */
@@ -145,18 +189,18 @@
 {:else if view.kind === 'session'}
   {@const id = view.id}
   {#key id}
-    <Session bind:this={shown} {id} barAway={between} onExit={(to) => fromSession(to === 'login' || to === 'closed' ? to : 'sessions')} />
+    <Session bind:this={shown} {id} barAway={between} onExit={(to) => fromSession(to === 'login' || to === 'closed' || to === 'sessions' ? to : 'end')} />
   {/key}
+{:else if view.kind === 'start'}
+  <StartHome onLogin={toLogin} onLogout={signOut} />
 {:else if view.kind === 'end'}
   <End why={view.why} seconds={view.seconds} />
 {:else if view.kind === 'page'}
   {@const page = view.page}
   {#await adminViews() then A}
-    <A.Shell {page} onLogout={signOut} onReopen={() => reopened++}>
+    <A.Shell {page} onLogin={toLogin} onLogout={signOut} onReopen={() => reopened++}>
       {#key reopened}
-      {#if page === 'sessions'}
-        <A.Sessions onWatch={(id) => go({ page: 'session', id })} onLogin={toLogin} onAgents={() => go({ page: 'agents' })} onProxies={() => go({ page: 'proxies' })} />
-      {:else if page === 'replays'}
+      {#if page === 'replays'}
         <A.Replays onLogin={toLogin} />
       {:else if page === 'agents'}
         <A.Tokens onLogin={toLogin} />
@@ -179,7 +223,7 @@
     {#if view.kind === 'door'}
       <Bar />
     {/if}
-    {#if view.kind === 'loading'}
+    {#if view.kind === 'loading' || view.kind === 'home'}
       <Loading said={t('account.loading')} />
     {:else if view.kind === 'failed'}
       <p class="mt-16 text-center font-semibold text-bad">{view.why()}</p>

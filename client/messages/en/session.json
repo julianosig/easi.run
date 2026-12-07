@@ -2,7 +2,6 @@
   "bar.demo": "Demo controls",
   "bar.session": "Session controls",
   "bar.show": "Show the controls",
-  "back": "Sessions",
   "demos": "Demos",
   "persistent": "Persistent",
   "timeLeft": {
@@ -144,11 +143,6 @@
   "ask.more": "Also waiting ({count}): {names}",
   "ask.allowAll": "Allow all ({count})",
   "help.label": "The agent needs you",
-  "help.login": "The agent needs you to log in",
-  "help.captcha": "The agent needs you to solve a challenge",
-  "help.confirm": "The agent needs you to confirm something",
-  "help.other": "The agent needs your help",
-  "help.since": "Waiting since {time}",
   "help.take": "Take control",
   "help.giveBack": "Done",
   "help.move": "Drag to move, or use the arrow keys",
@@ -163,6 +157,7 @@
   "list.show": "Show the sessions",
   "list.hide": "Hide the sessions",
   "list.stopped": "Not running",
+  "list.replay": "Replay of {name}",
   "cdp.title": "CDP on this server at 127.0.0.1:{port}: copy its address",
   "cdp.copy": "Copy the CDP address, port {port}",
   "cdp.copied": "CDP address copied"

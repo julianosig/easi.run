@@ -65,8 +65,13 @@
       }
     });
   }
-  const choice = `choice cursor-pointer rounded-lg bg-wash py-2 pl-3 pr-8 text-sm font-semibold text-ink transition hover:bg-accent-soft ${focusRing}`;
+  const choice = `choice cursor-pointer rounded-full bg-paper py-2 pl-4 pr-8 text-sm font-semibold text-ink ring-1 ring-line transition hover:ring-ink/25 ${focusRing}`;
 </script>
+
+{#snippet stat(key: 'agents.replay.disk.limit' | 'agents.replay.disk.used' | 'agents.replay.forecast', size: string)}
+  {@const [before, after] = t(key, { size: '\u0000' }).split('\u0000')}
+  <span>{before}<b class="font-semibold text-ink">{size}</b>{after}</span>
+{/snippet}
 
 <section class="mt-12" aria-labelledby="settings-replay">
   <h2 id="settings-replay" class="text-lg font-extrabold tracking-[-0.02em]">{t('agents.replay.title')}</h2>
@@ -76,7 +81,7 @@
   {#if quality}
     <ul class="mt-3 {rows}">
       <li class="flex flex-wrap items-center gap-4 py-3 sm:flex-nowrap {row}">
-        <span class={rowBadge}><Icon d={ICONS.sessions} class="size-5" /></span>
+        <span class={rowBadge}><Icon d={ICONS.sessions} class="size-[18px]" /></span>
         <span class="min-w-0 flex-1">
           <label class="block font-semibold" for="replay-size">{t('agents.replay.size')}</label>
           <span class="mt-1 block text-sm text-muted">{t('agents.replay.size.help')}</span>
@@ -89,7 +94,7 @@
         </span>
       </li>
       <li class="flex flex-wrap items-center gap-4 py-3 sm:flex-nowrap {row}">
-        <span class={rowBadge}><Icon d={ICONS.watch} class="size-5" /></span>
+        <span class={rowBadge}><Icon d={ICONS.watch} class="size-[18px]" /></span>
         <span class="min-w-0 flex-1">
           <label class="block font-semibold" for="replay-quality">{t('agents.replay.quality')}</label>
           <span class="mt-1 block text-sm text-muted">{t('agents.replay.quality.help')}</span>
@@ -101,16 +106,25 @@
           <Icon d={ICONS.collapse} class="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
         </span>
       </li>
-      <li class="flex flex-wrap items-center gap-4 py-3 sm:flex-nowrap {row}">
-        <span class={rowBadge}><Icon d={ICONS.download} class="size-5" /></span>
+      <li class="flex flex-wrap items-center gap-4 py-3.5 sm:flex-nowrap {row}">
+        <span class={rowBadge}><Icon d={ICONS.download} class="size-[18px]" /></span>
         <span class="min-w-0 flex-1">
           <label class="block font-semibold" for="replay-disk">{t('agents.replay.disk')}</label>
           <span class="mt-1 block text-sm text-muted">{t('agents.replay.disk.help')}</span>
+          <!-- What that share comes to on this disk, what is in it now, and what replays take: each number set off in the
+               ink, its words around it as this language puts them. -->
+          <span class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted">
+            {#if quality.disk !== undefined && quality.used !== undefined}
+              {@render stat('agents.replay.disk.limit', formatSize((quality.disk / 100) * quality.disk_percent, i18n.locale))}
+              {@render stat('agents.replay.disk.used', formatSize(quality.used, i18n.locale))}
+            {/if}
+            {@render stat('agents.replay.forecast', formatSize(MEGABYTES_AN_HOUR[quality.scale][quality.quality] * 1_000_000, i18n.locale))}
+          </span>
         </span>
         <span class="relative flex shrink-0 items-center gap-1.5">
           <input
             id="replay-disk"
-            class="w-20 rounded-lg bg-wash px-3 py-2 text-right text-sm font-semibold text-ink {focusRing}"
+            class="w-20 rounded-full bg-paper px-4 py-2 text-right text-sm font-semibold text-ink ring-1 ring-line transition hover:ring-ink/25 {focusRing}"
             type="number"
             min="1"
             max="90"
@@ -126,12 +140,6 @@
         </span>
       </li>
     </ul>
-    {#if quality.disk !== undefined && quality.used !== undefined}
-      <p class="mt-3 text-sm text-muted">
-        {t('agents.replay.disk.use', { limit: formatSize((quality.disk / 100) * quality.disk_percent, i18n.locale), used: formatSize(quality.used, i18n.locale) })}
-      </p>
-    {/if}
-    <p class="mt-1 text-sm text-muted">{t('agents.replay.forecast', { size: formatSize(MEGABYTES_AN_HOUR[quality.scale][quality.quality] * 1_000_000, i18n.locale) })}</p>
   {:else if !error}
     <Skeleton said={t('agents.replay.loading')} />
   {/if}

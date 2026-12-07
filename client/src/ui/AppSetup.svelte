@@ -103,10 +103,10 @@
   </p>
   {#if drawn}
     <p class="mt-5 flex items-center gap-2.5 text-sm font-semibold">{@render number(1)}{t('account.app.scan')}</p>
-    <!-- The code straight on the page, left-aligned with the steps: only its own white quiet zone around it, for
-         scanners, on whatever ground. -->
+    <!-- The code on its own white quiet zone, for scanners, on whatever ground; the zone's edge lines up with the steps,
+         as it shows on a dark ground. -->
     <div class="mt-3">
-      <div class="-ml-2.5 w-56 rounded-lg bg-white p-2.5">
+      <div class="w-56 rounded-lg bg-white p-2.5">
         <Qr text={drawn.uri} label={t('account.app.qr')} />
       </div>
       <div>

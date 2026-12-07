@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   // The one bar over a session's screen (see Dash), the administrator's and the demo visitor's: on the left the way
   // back to the sessions (or the demos, in the demo), control as one bare cursor, and a persistent session's name; on
   // the right recording, the connection, sound, time left (the demo), full screen and the way out (Close session, or
@@ -49,12 +50,12 @@
     onGiveBack,
     note = '',
     name = null,
-    onSessions,
     onClose,
     onUsage,
     onChat,
     cdp = null,
     chatShown = false,
+    barShown = $bindable(untrack(() => !away)),
     onTimeline,
     unseen = 0,
     away = false,
@@ -78,11 +79,10 @@
     /** Whether the session has sound. */
     hearing?: boolean;
     /** The administrator's: giving control back, what holding it means (on the status), a persistent session's name,
-     * the way back to the sessions and Close session. */
+     * and Close session. */
     onGiveBack?: () => void;
     note?: string;
     name?: string | null;
-    onSessions?: (() => void) | undefined;
     onClose?: (() => void) | undefined;
     /** The administrator's: what the session uses now. */
     onUsage?: (() => void) | undefined;
@@ -93,6 +93,8 @@
     /** The session's chat: picks an account, or shows or hides the one running; pressed while it shows. */
     onChat?: (() => void) | undefined;
     chatShown?: boolean;
+    /** Whether the bar is out now (see `Dash`). */
+    barShown?: boolean;
     /** The server's loopback port the session's CDP is published on, when it has one. */
     cdp?: number | null;
     demo?: Demo | undefined;
@@ -177,19 +179,8 @@
 
 <svelte:document onfullscreenchange={() => (fullScreen = document.fullscreenElement !== null)} />
 
-<Dash {away} label={t(demo ? 'session.bar.demo' : 'session.bar.session')} pinned={pinned || connection || menu || (demo?.switching ?? null) !== null}>
+<Dash {away} bind:shown={barShown} label={t(demo ? 'session.bar.demo' : 'session.bar.session')} pinned={pinned || connection || menu || (demo?.switching ?? null) !== null}>
   {#snippet lead()}
-    {#if onSessions}
-      <button
-        class="grid size-10 place-items-center rounded-full text-ink/70 transition hover:text-accent {focusRing}"
-        type="button"
-        aria-label={t('session.back')}
-        title={t('session.back')}
-        onclick={onSessions}
-      >
-        <Icon d="m15 6-6 6 6 6" class="size-5" stroke={2.2} />
-      </button>
-    {/if}
     {#if demo?.picker && current}
       <div class="sm:relative" bind:this={menuRoot}>
         <button

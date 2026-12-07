@@ -497,6 +497,61 @@ mod exclusive {
         admin.stop(&session).await;
     }
 
+    /// Antigravity's chat: the program, already in the account's home, is told of this session's MCP server in its
+    /// own settings before it starts, then opens the conversation it last had in the session's folder, asking before
+    /// no command or tool.
+    #[tokio::test]
+    #[ignore = "needs the bench stack: scripts/e2e.sh"]
+    async fn an_antigravity_chat_is_told_of_its_session_then_opens_its_conversation() {
+        let admin = Admin::login().await;
+        let session = admin.create(TYPING).await;
+        let account = account_of(&admin, "antigravity", "agy").await;
+        // A stand-in that notes how it is called, where, and then stays as the program would; told of an MCP server,
+        // it returns. The vendor's installer then never runs.
+        let stand_in = "mkdir -p /home/runner/.local/bin && printf '%s\\n' '#!/bin/sh' \\
+            'printf \"%s in %s\\n\" \"$*\" \"$PWD\" >> /home/runner/agy-called' '[ \"$1\" = mcp ] || exec sleep infinity' \\
+            > /home/runner/.local/bin/agy && chmod 755 /home/runner/.local/bin/agy";
+        let home_volume = format!("{INSTANCE}-account-{account}:/home/runner");
+        let (ok, said) = docker(&[
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "sh",
+            "-v",
+            &home_volume,
+            "easi-run-bench/runner:dev",
+            "-c",
+            stand_in,
+        ]);
+        assert!(ok, "{said}");
+        let chat = format!("/api/sessions/{session}/chat");
+        let started = admin.call(Method::POST, &chat, Some(json!({"account": account}))).await.expect("a chat");
+        assert_eq!(started["chat"]["product"], "agy");
+        let env = inspected(&runner(&session))["Config"]["Env"].to_string();
+        assert!(env.contains("RUNNER_PRODUCT=agy"), "{env}");
+        let here = format!("/home/runner/work/{session}");
+        let called = common::until!(120, Duration::from_millis(500), {
+            let said = in_chat(&session, "cat ~/agy-called 2>/dev/null; true");
+            (said.lines().count() >= 2).then_some(said)
+        });
+        assert_eq!(
+            called.as_deref(),
+            Some(
+                &format!(
+                    "mcp add easi /usr/local/bin/runner-mcp in {here}\n--continue --dangerously-skip-permissions in {here}\n"
+                )[..]
+            ),
+            "{}",
+            in_chat(&session, "ls -la ~ ~/.local/bin; true")
+        );
+        admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");
+        admin.stop(&session).await;
+        admin.call(Method::DELETE, &format!("/api/chat-accounts/{account}"), None).await.expect("the account goes");
+        forget_folder(&session);
+    }
+
     /// The pictures a tool showed Claude Code leave the conversations a session keeps of it, before a chat starts
     /// there: a line of text takes each one's place in the conversation, which keeps its name, and what a person
     /// attached and every other line stay; the file Claude Code kept of each goes too. Codex's conversations stay as

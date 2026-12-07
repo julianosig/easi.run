@@ -7,11 +7,13 @@
   import { t } from '../i18n/index.svelte.ts';
   import { focusRing } from './ui.ts';
   import Icon from './Icon.svelte';
+  import { covering } from './covering.svelte.ts';
 
   let {
     label,
     pinned = false,
     away = false,
+    shown = $bindable(untrack(() => !away)),
     lead,
     trail,
   }: {
@@ -20,13 +22,14 @@
     /** Whether it starts away, its handle alone showing: over a screen reached from another one, where it would only
      * come and go again over what the person went there to see. */
     away?: boolean;
+    /** Whether it is out now, for what must give way to it (a session's chat). */
+    shown?: boolean;
     /** Its left zone. */ lead: Snippet;
     /** Its right zone. */ trail: Snippet;
   } = $props();
 
-  const HIDE_AFTER_MS = 1500;
+  const HIDE_AFTER_MS = 750;
 
-  let shown = $state(untrack(() => !away));
   let hovering = $state(false);
   // Bumped as focus leaves something in the bar, which restarts the wait (see below).
   let focusMoves = $state(0);
@@ -58,7 +61,7 @@
 </script>
 
 <!-- The handle at the top: pointing at it brings the bar back. -->
-{#if !shown}
+{#if !shown && covering.count === 0}
   <button
     class="fixed left-[calc(50%+var(--side,0px)/2)] top-0 z-30 flex h-4 w-14 -translate-x-1/2 items-center justify-center rounded-b-lg bg-void/70 text-white shadow-md backdrop-blur hover:bg-ink {focusRing}"
     type="button"
@@ -76,7 +79,7 @@
   role="region"
   aria-label={label}
   class="fixed left-[calc(var(--side,0px)+0.75rem)] right-3 top-3 z-20 mx-auto flex min-h-16 max-w-[76rem] flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-line bg-paper/95 py-2 pl-4 pr-2.5 shadow-[0_18px_44px_-16px_rgb(20_40_75/0.4)] backdrop-blur-md transition duration-150 {shown ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-[calc(100%+1rem)] opacity-0'}"
-  inert={!shown}
+  inert={!shown || covering.count > 0}
   onpointerenter={() => (hovering = true)}
   onpointerleave={() => (hovering = false)}
   onfocusout={() => focusMoves++}

@@ -7,6 +7,7 @@
   import Button from './Button.svelte';
   import { clampShare, clampTransparency, loadPanel, MAX_SHARE, MAX_TRANSPARENCY, savePanel, SIDE_FROM_WIDTH } from './chatPanel.ts';
   import Icon from './Icon.svelte';
+  import { covering } from './covering.svelte.ts';
   import { ICONS } from './icons.ts';
   import ProductLogo from './ProductLogo.svelte';
   import { api, formatSize, type ChatInfo } from './api.ts';
@@ -15,13 +16,14 @@
     id,
     chat,
     shown,
+    ducked = false,
     coversBottom = $bindable(0),
     coversSide = $bindable(0),
     left = 0,
     onHide,
     onSwitch,
     onEnded,
-  }: { id: string; chat: ChatInfo; shown: boolean; /** What the page's left keeps from it, in pixels: a sidebar's. */ left?: number; coversBottom?: number; coversSide?: number; onHide: () => void; /** Another account is asked for, to open in this chat's place. */ onSwitch: () => void; onEnded: () => void } = $props();
+  }: { id: string; chat: ChatInfo; shown: boolean; /** Out of sight for a moment, at once and without ending anything: the session's bar is out. */ ducked?: boolean; /** What the page's left keeps from it, in pixels: a sidebar's. */ left?: number; coversBottom?: number; coversSide?: number; onHide: () => void; /** Another account is asked for, to open in this chat's place. */ onSwitch: () => void; onEnded: () => void } = $props();
 
   /** The terminal on the page's own paper: ink, its cursor coral, the person's, its selection the brand's. Each colour reads
    *  on white, and the terminal keeps whatever a program asks for readable (`minimumContrastRatio`). */
@@ -54,28 +56,28 @@
   /** The same on the dark paper. */
   const TERMINAL_DARK = {
     // Clear as well, its colour what programs' text is kept readable against.
-    background: '#151e2e00',
-    foreground: '#e8edf5',
+    background: '#0c0c0e00',
+    foreground: '#ededef',
     cursor: '#f06445',
     cursorAccent: '#ffffff',
     selectionBackground: 'rgba(79, 129, 255, 0.35)',
-    selectionForeground: '#e8edf5',
-    black: '#2c3a52',
+    selectionForeground: '#ededef',
+    black: '#3f3f46',
     red: '#ff7b72',
     green: '#3fb950',
     yellow: '#d29922',
     blue: '#79a6ff',
     magenta: '#c297ff',
     cyan: '#39c5cf',
-    white: '#c9d4e3',
-    brightBlack: '#8593a8',
+    white: '#d4d4d8',
+    brightBlack: '#8b8b93',
     brightRed: '#ffa198',
     brightGreen: '#56d364',
     brightYellow: '#e3b341',
     brightBlue: '#a5c2ff',
     brightMagenta: '#d2a8ff',
     brightCyan: '#56d4dd',
-    brightWhite: '#f0f4fa',
+    brightWhite: '#fafafa',
   };
   const palette = () => (isDark() ? TERMINAL_DARK : TERMINAL);
 
@@ -88,8 +90,6 @@
   });
   let windowWidth = $state(window.innerWidth);
   const uid = $props.id();
-  // Whether the "hide while you hold control" explanation stays open: on a tap, where nothing hovers.
-  let explaining = $state(false);
   // What the session's folder takes on disk (admin/src/chat.rs, `folder`), every account's chat in the session working
   // in it, and what this chat's account's home takes besides. Asked as the chat shows and each minute while it does, for
   // this session and account: another account's chat starts again from nothing. A count that did not come shows nothing.
@@ -335,7 +335,7 @@
 <svelte:window bind:innerWidth={windowWidth} bind:innerHeight={windowHeight} />
 
 <section
-  class="fixed z-10 flex flex-col border-(--chat-line) transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none {place}"
+  class="fixed z-10 flex flex-col border-(--chat-line) {ducked ? 'invisible transition-none' : 'transition-[translate,visibility] duration-200 ease-out motion-reduce:transition-none'} {place}"
   style:height={view === 'bottom' ? `${share * 100}dvh` : undefined}
   style:width={view === 'side' ? `${share * 100}vw` : undefined}
   style:left={view === 'bottom' ? `${left + BOTTOM_GAP}px` : undefined}
@@ -343,7 +343,8 @@
   style:--chat-line="color-mix(in srgb, var(--color-line) {100 - panel.transparency}%, transparent)"
   style:--chat-shadow="rgb(20 40 75 / {0.45 * (1 - panel.transparency / 100)})"
   aria-label={t('chat.label')}
-  aria-hidden={!shown}
+  aria-hidden={!shown || ducked}
+  inert={!shown || ducked || covering.count > 0}
 >
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions: a separator that moves is a control. -->
   <div
@@ -424,66 +425,64 @@
         </span>
       </span>
     {/if}
-    <!-- Its name gives way on a narrow panel, before the account's; the box and its explanation stay. -->
-    <label class="flex min-w-0 shrink cursor-pointer items-center gap-2 text-[13px] text-muted transition-colors hover:text-ink">
-      <span class="relative grid size-4 shrink-0 place-items-center">
-        <input
-          type="checkbox"
-          class="peer absolute inset-0 z-10 m-0 cursor-pointer opacity-0"
-          aria-label={t('chat.hideOnTake')}
-          aria-describedby="{uid}-hide-help"
-          checked={panel.hideOnTake}
-          onchange={(e) => {
-            panel.hideOnTake = e.currentTarget.checked;
-            savePanel(panel);
-          }}
-        />
-        <span
-          class="size-4 rounded-[5px] bg-paper ring-1 ring-line transition peer-checked:bg-accent peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
-          aria-hidden="true"
-        ></span>
-        <Icon d={ICONS.check} class="pointer-events-none absolute size-3 text-white opacity-0 transition-opacity peer-checked:opacity-100" />
-      </span>
-      <span class="hidden truncate @2xl:inline">{t('chat.hideOnTake')}</span>
-    </label>
-    <span class="group relative -ml-1 shrink-0">
-      <button
-        type="button"
-        class="grid size-5 place-items-center rounded-full text-[11px] font-semibold text-muted ring-1 ring-line transition-colors hover:text-ink hover:ring-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        aria-label={t('chat.hideOnTake.about')}
-        aria-describedby="{uid}-hide-help"
-        aria-expanded={explaining}
-        onclick={() => (explaining = !explaining)}
-        onblur={() => (explaining = false)}
-        onkeydown={(e) => {
-          if (e.key === 'Escape') explaining = false;
-        }}>?</button
-      >
+    <!-- Auto hide: its box and its name, which gives way on a narrow panel, before the account's. Under the pointer, or
+         reached by the keyboard, it says what it does. -->
+    <span class="group relative flex min-w-0 shrink">
+      <label class="flex min-w-0 shrink cursor-pointer items-center gap-2 text-[13px] text-muted transition-colors hover:text-ink">
+        <span class="relative grid size-4 shrink-0 place-items-center">
+          <input
+            type="checkbox"
+            class="peer absolute inset-0 z-10 m-0 cursor-pointer opacity-0"
+            aria-label={t('chat.hideOnTake')}
+            aria-describedby="{uid}-hide-help"
+            checked={panel.hideOnTake}
+            onchange={(e) => {
+              panel.hideOnTake = e.currentTarget.checked;
+              savePanel(panel);
+            }}
+          />
+          <span
+            class="size-4 rounded-[5px] bg-paper ring-1 ring-line transition peer-checked:bg-accent peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+            aria-hidden="true"
+          ></span>
+          <Icon d={ICONS.check} class="pointer-events-none absolute size-3 text-white opacity-0 transition-opacity peer-checked:opacity-100" />
+        </span>
+        <span class="hidden truncate @2xl:inline">{t('chat.hideOnTake')}</span>
+      </label>
       <span
         id="{uid}-hide-help"
         role="tooltip"
-        class="pointer-events-none absolute right-0 top-full z-20 mt-2 w-64 rounded-xl bg-paper p-3 text-xs leading-snug text-ink shadow-lg ring-1 ring-line transition-opacity duration-150 {explaining
-          ? 'visible opacity-100'
-          : 'invisible opacity-0 group-hover:visible group-hover:opacity-100'}"
+        class="pointer-events-none invisible absolute left-0 top-full z-20 mt-2 w-64 rounded-xl bg-paper p-3 text-xs leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100"
       >
         {t('chat.hideOnTake.help')}
       </span>
     </span>
-    <label class="flex shrink-0 items-center gap-1.5 text-muted" title={t('chat.transparency')}>
-      <Icon d={ICONS.transparency} class="size-4" />
-      <input
-        type="range"
-        class="w-20 cursor-pointer accent-accent"
-        min="0"
-        max={MAX_TRANSPARENCY}
-        step="5"
-        aria-label={t('chat.transparency')}
-        value={panel.transparency}
-        oninput={(e) => (panel.transparency = clampTransparency(e.currentTarget.valueAsNumber))}
-        onchange={() => savePanel(panel)}
-      />
-      <span class="w-8 text-right text-xs tabular-nums">{panel.transparency}%</span>
-    </label>
+    <!-- How much of the screen shows through: under the pointer, or reached by the keyboard, it says what it does. -->
+    <span class="group relative flex shrink-0">
+      <label class="flex shrink-0 items-center gap-1.5 text-muted">
+        <Icon d={ICONS.transparency} class="size-4" />
+        <input
+          type="range"
+          class="w-20 cursor-pointer accent-accent"
+          min="0"
+          max={MAX_TRANSPARENCY}
+          step="5"
+          aria-label={t('chat.transparency')}
+          aria-describedby="{uid}-see-help"
+          value={panel.transparency}
+          oninput={(e) => (panel.transparency = clampTransparency(e.currentTarget.valueAsNumber))}
+          onchange={() => savePanel(panel)}
+        />
+        <span class="w-8 text-right text-xs tabular-nums">{panel.transparency}%</span>
+      </label>
+      <span
+        id="{uid}-see-help"
+        role="tooltip"
+        class="pointer-events-none invisible absolute right-0 top-full z-20 mt-2 w-64 rounded-xl bg-paper p-3 text-xs leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100"
+      >
+        {t('chat.transparency.help')}
+      </span>
+    </span>
     {#if roomy}
       <Button
         variant="ghost"

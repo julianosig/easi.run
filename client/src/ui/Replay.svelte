@@ -18,7 +18,11 @@
   import { ReplayScreen } from '../player.ts';
   import { probeCodecs } from '../decoder.ts';
   import { CODEC_AV1 } from '../protocol.ts';
-  import { onMount, tick as rendered, untrack } from 'svelte';
+  import { getContext, onMount, tick as rendered, untrack } from 'svelte';
+  import type { Run } from './api.ts';
+  import RunCalendar from './RunCalendar.svelte';
+  import { replaying } from './replaying.svelte.ts';
+  import { cover, covering } from './covering.svelte.ts';
 
   let {
     id,
@@ -26,6 +30,13 @@
     live,
     revision = 0,
     at = null,
+    runs = [],
+    profile = null,
+    onpick,
+    onforget,
+    locked = 0,
+    onunlock,
+    under = false,
     onClose,
     onLogin,
   }: {
@@ -38,6 +49,18 @@
     revision?: number;
     /** Where to start: an event's time (Unix milliseconds), or the end of what is recorded. */
     at?: number | null;
+    /** The replays to move between from its calendar (see RunCalendar): this one's id among them. */
+    runs?: readonly Run[];
+    /** The saved session it is a replay of, which the sidebar marks while it shows. */
+    profile?: string | null;
+    onpick?: (run: Run) => void;
+    /** Forgets this replay, from its head. */
+    onforget?: () => void;
+    /** How many replays only the password opens, and the way to it, from its head. */
+    locked?: number;
+    onunlock?: () => void;
+    /** Under what the sidebar opens over it (a dialog, a session's own replay): the Replays page's, which is the page. */
+    under?: boolean;
     onClose: () => void;
     onLogin: () => void;
   } = $props();
@@ -212,12 +235,22 @@
   });
 
   let root: HTMLDialogElement | undefined = $state();
+  // Beside the admin's sidebar it fills the screen's place, as its dialogs do (Dialog.svelte): no veil, no close button;
+  // the sidebar stays in reach, and choosing anything there closes it, as Escape does.
+  const inPlace = getContext<boolean | undefined>('dialogs-in-place') === true;
   /** A segment that did not load: the replay stopped where it was; Retry seeks there again. */
   let stalled = $state(false);
   onMount(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // A modal dialog: the page under it is inert (no focus reaches the live session's keyboard) until it closes.
-    root?.showModal();
+    // A modal dialog: the page under it is inert (no focus reaches the live session's keyboard) until it closes. In the
+    // screen's place, the sidebar beside it stays in reach instead.
+    if (inPlace) root?.show();
+    else root?.showModal();
+    // Not modal beside the sidebar: what it covers is made inert instead (covering.svelte.ts).
+    const uncover = inPlace ? untrack(cover) : () => {};
+    const shut = () => onClose();
+    replaying.profile = untrack(() => profile);
+    if (inPlace) addEventListener('easi-close-dialogs', shut);
     // The window takes the keyboard (Space, the arrows, Escape) without a control looking chosen.
     root?.focus();
     let disposed = false;
@@ -269,6 +302,9 @@
       grown?.stop();
       playback?.dispose();
       screen?.destroy();
+      uncover();
+      removeEventListener('easi-close-dialogs', shut);
+      if (replaying.profile === untrack(() => profile)) replaying.profile = null;
       if (before?.isConnected) before.focus();
     };
   });
@@ -320,6 +356,8 @@
   }
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
+      // A control inside that closed on it (the calendar) keeps it.
+      if (e.defaultPrevented) return;
       e.stopPropagation();
       return onClose();
     }
@@ -360,7 +398,8 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <dialog
   bind:this={root}
-  class="fixed inset-0 m-0 flex h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-paper p-0 text-ink outline-none backdrop:bg-void/40"
+  inert={under && covering.count > 1}
+  class="{inPlace ? `fixed inset-y-0 left-[var(--side,0px)] right-0 ${under ? 'z-30' : 'z-40'} w-auto` : 'fixed inset-0 w-screen backdrop:bg-void/40'} m-0 flex h-dvh max-h-none max-w-none flex-col border-0 bg-paper p-0 text-ink outline-none"
   aria-labelledby="replay-title"
   tabindex="-1"
   onkeydown={onKey}
@@ -372,18 +411,27 @@
   <header class="flex h-16 shrink-0 items-center gap-3 border-b border-line px-4 sm:px-6">
     <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><Icon d={ICONS.replay} class="size-5" /></span>
     <div class="min-w-0 flex-1">
-      <h2 id="replay-title" class="flex items-center gap-2 text-[15px] font-semibold">
-        {t('replay.title')}
+      <!-- The session's name first, to know it at a glance; what this is and when under it. -->
+      <h2 id="replay-title" class="flex min-w-0 items-center gap-2 text-[15px] font-semibold">
+        <span class="truncate">{label}</span>
         {#if live && index?.recording}<span class="inline-flex items-center gap-1.5 rounded-full bg-you/10 px-2 py-0.5 text-[12px] font-semibold text-you"><span class="size-1.5 rounded-full bg-you"></span>{t('replay.recording')}</span>{/if}
       </h2>
-      <p class="truncate text-[13px] text-muted">{label}{startedAt ? ` · ${startedAt}` : ''}</p>
+      <p class="truncate text-[13px] text-muted">{t('replay.title')}{startedAt ? ` · ${startedAt}` : ''}</p>
     </div>
+    {#if locked > 0 && onunlock}
+      <Button size="sm" icon={ICONS.unlock} aria-label={t('replay.locked', { count: locked })} onclick={onunlock}><span class="hidden sm:inline">{t('replay.locked', { count: locked })}</span></Button>
+    {/if}
+    {#if onforget}
+      <Button variant="ghost" tone="danger" size="sm" icon={ICONS.delete} label={t('timeline.runs.forget')} onclick={onforget} />
+    {/if}
     {#if live}
       <Button size="sm" icon={ICONS.watch} onclick={onClose} aria-label={t('replay.back')}><span class="hidden sm:inline">{t('replay.back')}</span></Button>
     {/if}
-    <button class="grid size-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-wash hover:text-ink {focusRing}" type="button" aria-label={t('replay.close')} title={t('replay.close')} onclick={onClose}
-      ><Icon d={ICONS.close} class="size-5" /></button
-    >
+    {#if !inPlace}
+      <button class="grid size-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-wash hover:text-ink {focusRing}" type="button" aria-label={t('replay.close')} title={t('replay.close')} onclick={onClose}
+        ><Icon d={ICONS.close} class="size-5" /></button
+      >
+    {/if}
   </header>
 
   <div class="grid min-h-0 flex-1 {player ? 'grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1' : 'grid-rows-[auto_minmax(0,1fr)]'}">
@@ -543,6 +591,7 @@
             onclick={() => save(`${exported()}.json`, 'application/json', JSON.stringify({ title: named || t('timeline.open'), events }, null, 2))}><Icon d={ICONS.download} class="size-3.5" />JSON</button
           >
         </div>
+        {#if runs.length > 0 && onpick}<RunCalendar {runs} current={id} {onpick} />{/if}
         <div class="grid grid-cols-4 rounded-full bg-wash p-0.5" role="group" aria-label={t('timeline.filter')}>
           {#each FILTERS as f (f)}
             <button

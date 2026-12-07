@@ -47,7 +47,7 @@
   "route.get-api-tokens": "Токены агентов: id, name, created, last used и может ли токен запускать сессии с DevTools (<code>devtools</code>); сам токен не возвращается никогда.",
   "route.get-ws-sessions-id-viewer": "Поток для зрителя (WebSocket, бинарный протокол).",
   "route.get-api-chat-accounts": "<code>{accounts: [{id, name, product, sessions}]}</code>: учётные записи чата и сеансы, в которых открыта каждая.",
-  "route.post-api-chat-accounts": "<code>{name, product}</code>: добавляет учётную запись; <code>product</code> — <code>claude</code> или <code>codex</code>.",
+  "route.post-api-chat-accounts": "<code>{name, product}</code>: добавляет учётную запись; <code>product</code> — <code>claude</code>, <code>codex</code> или <code>agy</code> (Antigravity).",
   "route.delete-api-chat-accounts-id": "Удаляет учётную запись вместе с домашним каталогом: программу и вход (<code>409</code>, пока её использует чат). То, что она сделала в сеансах, остаётся с ними.",
   "route.post-api-sessions-id-chat": "<code>{account}</code>: открывает чат рядом с сеансом (<code>409</code>, если он уже есть).",
   "route.delete-api-sessions-id-chat": "Завершает чат сеанса; домашний каталог учётной записи остаётся.",

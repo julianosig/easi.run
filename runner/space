@@ -65,7 +65,7 @@ no_note() { :; }
 # What an entry of the account's home is, as far as easi.run knows.
 home_note() {
   case "$1" in
-    .codex | .claude | .claude.json | .local | .config)
+    .codex | .claude | .claude.json | .gemini | .local | .config)
       printf '  (the program'"'"'s own: its sign-in, settings, database and conversations)'
       ;;
     .cache) printf '  (caches: some programs rebuild theirs, others keep what they need there)' ;;

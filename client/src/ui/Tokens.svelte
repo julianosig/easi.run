@@ -1,21 +1,19 @@
 <script lang="ts">
   // The administrator's agent tokens: create one (shown once, to copy), list them, let one start sessions with
   // Developer tools, and revoke one, which stops every session it started.
-  import Button from './Button.svelte';
   import { ICONS } from './icons.ts';
   import { i18n, type Said, t } from '../i18n/index.svelte.ts';
-  import { CHIP_TONES, chip, row, rowBadge, rows } from './admin.ts';
   import PageHeader from './PageHeader.svelte';
   import { api, copyText, formatTime, statusOf, type TokenInfo } from './api.ts';
   import { requests } from './requests.svelte.ts';
   import Dialog from './Dialog.svelte';
   import EmptyState from './EmptyState.svelte';
-  import Field from './Field.svelte';
   import Icon from './Icon.svelte';
+  import { initials } from './listed.ts';
   import { tick } from 'svelte';
-  import { field } from './ui.ts';
+  import { focusRing, pill, pillBlue, pillQuiet } from './ui.ts';
+  import PillField from './PillField.svelte';
   import Skeleton from './Skeleton.svelte';
-  import Switch from './Switch.svelte';
 
   let { onLogin }: { onLogin: () => void } = $props();
   let tokens: TokenInfo[] | null = $state(null);
@@ -153,6 +151,8 @@
   }
 
   const when = (seconds: number) => formatTime(seconds, i18n.locale);
+  /** The day alone, in this language's short form: what a glance needs of when a token was last used. */
+  const day = (seconds: number) => new Intl.DateTimeFormat(i18n.locale, { dateStyle: 'medium' }).format(new Date(seconds * 1000));
   function newToken() {
     created = null;
     createError = null;
@@ -177,23 +177,57 @@
 {:else if tokens.length === 0}
   <EmptyState points={[t('agents.empty.watch'), t('agents.empty.revoke'), connect]} />
 {:else}
-  <ul class="mt-8 {rows}">
+  <!-- One quiet card per token: its monogram, its name and, in small capitals under it, when it was last used (its creation
+       on hover); on the right, Developer tools as a small switch that says what it allows on hover, then revoking. -->
+  <ul class="mt-8 grid gap-2">
     {#each tokens as token (token.id)}
-      <li class="flex items-center gap-4 py-3 {row}">
-        <span class={rowBadge}><Icon d={ICONS.token} class="size-5" /></span>
-        <span class="min-w-0 flex-1">
-          <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span class="truncate font-semibold">{token.name}</span>
-            {#if token.revoked}<span class="{chip} {CHIP_TONES.bad}">{t('agents.token.unfinished')}</span>{:else if token.last_used}<span class="{chip} {CHIP_TONES.good}">{t('agents.token.used', { when: when(token.last_used) })}</span>{:else}<span class="{chip} {CHIP_TONES.neutral}">{t('agents.token.unused')}</span>{/if}
-          </span>
-          <span class="mt-1 block text-sm text-muted">{token.revoked ? t('agents.token.finish') : t('agents.token.created', { when: when(token.created) })}</span>
-          {#if !token.revoked}
-            <span class="-ml-3 mt-1 block max-w-md">
-              <Switch dense icon={ICONS.devtools} title={t('agents.token.devtools')} help={t('agents.token.devtools.help')} bind:checked={token.devtools} disabled={changing.includes(token.id)} onchange={(on) => allowDevtools(token, on)} />
-            </span>
-          {/if}
+      <li class="flex items-center gap-4 rounded-2xl bg-card px-4 py-3">
+        <!-- Its monogram, as the sidebar marks a session, with a dot for how it stands: used, never used, or a revoke to
+             finish. -->
+        <span class="relative grid size-9 shrink-0 place-items-center rounded-lg bg-paper text-[11px] font-bold uppercase tracking-wide text-ink ring-1 ring-line/60" aria-hidden="true"
+          >{initials(token.name)}<span class="absolute -right-1 -top-1 size-2.5 rounded-full ring-2 ring-card {token.revoked ? 'bg-bad' : token.last_used ? 'bg-good' : 'bg-line'}"></span></span
+        >
+        <span class="min-w-0 flex-1" title={token.revoked ? undefined : t('agents.token.created', { when: when(token.created) })}>
+          <span class="block truncate text-[15px] font-semibold tracking-[-0.01em]">{token.name}</span>
+          <span class="mt-0.5 block truncate font-mono text-[10.5px] font-semibold uppercase tracking-[0.1em] {token.revoked ? 'text-bad' : 'text-muted'}"
+            >{#if token.revoked}{t('agents.token.unfinished')} · {t('agents.token.finish')}{:else if token.last_used}{t('agents.token.used', { when: day(token.last_used) })}{:else}{t('agents.token.unused')}{/if}</span
+          >
         </span>
-        <Button variant="ghost" tone="danger" size="sm" icon={ICONS.delete} label={t('agents.revoke', { name: token.name })} onclick={() => revoke(token)} />
+        {#if !token.revoked}
+          <span class="relative flex shrink-0 items-center">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={token.devtools}
+              aria-label={t('agents.token.devtools')}
+              aria-describedby="devtools-help-{token.id}"
+              class="peer flex items-center gap-2 rounded-full py-1.5 pl-2.5 pr-1.5 text-xs font-semibold transition {token.devtools ? 'text-ink' : 'text-muted hover:text-ink'} disabled:opacity-50 {focusRing}"
+              disabled={changing.includes(token.id)}
+              onclick={() => {
+                token.devtools = !token.devtools;
+                void allowDevtools(token, token.devtools);
+              }}
+            >
+              <Icon d={ICONS.devtools} class="size-4 {token.devtools ? 'text-accent' : ''}" />
+              <span class="relative h-5 w-9 rounded-full transition-colors {token.devtools ? 'bg-accent' : 'bg-line'}" aria-hidden="true"
+                ><span class="absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left] {token.devtools ? 'left-[18px]' : 'left-0.5'}"></span></span
+              >
+            </button>
+            <span
+              id="devtools-help-{token.id}"
+              role="tooltip"
+              class="pointer-events-none invisible absolute right-0 top-full z-20 mt-2 w-64 rounded-xl bg-paper p-3 text-xs leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity peer-hover:visible peer-hover:opacity-100 peer-focus-visible:visible peer-focus-visible:opacity-100"
+              ><span class="block font-semibold">{t('agents.token.devtools')}</span>{t('agents.token.devtools.help')}</span
+            >
+          </span>
+        {/if}
+        <button
+          type="button"
+          class="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-bad/10 hover:text-bad {focusRing}"
+          aria-label={t('agents.revoke', { name: token.name })}
+          title={t('agents.revoke', { name: token.name })}
+          onclick={() => revoke(token)}><Icon d={ICONS.delete} class="size-4" /></button
+        >
       </li>
     {/each}
   </ul>
@@ -209,19 +243,21 @@
     <p class="mt-5 text-sm font-semibold">{t('agents.created.copyNow', { name: created.name })}</p>
     <code class="mt-2 block select-all break-all rounded-xl bg-wash px-4 py-3 font-mono text-sm">{created.token}</code>
     <p class="mt-3 text-sm font-semibold text-bad empty:hidden" role="alert">{createError?.()}</p>
-    <div class="mt-6 flex justify-end gap-3">
-      <Button icon={copied ? ICONS.check : ICONS.copy} bind:ref={copyButton} onclick={copy}>{copied ? t('agents.copied') : t('agents.copy')}</Button>
-      <Button variant="primary" icon={ICONS.check} onclick={() => (creating = false)}>{t('agents.created.done')}</Button>
+    <!-- The new design's pills: copying quiet, Done the thing to do. -->
+    <div class="mt-6 flex justify-end gap-2">
+      <button type="button" class="{pill} {pillQuiet} px-5" bind:this={copyButton} onclick={copy}><Icon d={copied ? ICONS.check : ICONS.copy} class="size-4" />{copied ? t('agents.copied') : t('agents.copy')}</button>
+      <button type="button" class="{pill} {pillBlue} px-5" onclick={() => (creating = false)}><Icon d={ICONS.check} class="size-4" />{t('agents.created.done')}</button>
     </div>
   {:else}
-    <form onsubmit={create}>
-      <Field icon={ICONS.name} label={t('agents.create.name')} for="token-name" help={t('agents.create.name.help')}>
-        <input id="token-name" class={field} type="text" placeholder={t('agents.create.name.placeholder')} required aria-describedby="token-name-help" bind:value={name} />
-      </Field>
+    <!-- As the chat's account is asked for: the field alone, its examples typed out in it, then Cancel and Create. -->
+    <form class="mt-5" onsubmit={create}>
+      <PillField icon={ICONS.name} label={t('agents.create.name')} examples={t('agents.create.name.examples').split('|')} id="token-name" type="text" autocomplete="off" required bind:value={name} />
       <p class="mt-4 text-sm font-semibold text-bad empty:hidden" role="alert">{createError?.()}</p>
-      <div class="mt-7 flex justify-end gap-3">
-        <Button disabled={busy} onclick={() => (creating = false)}>{t('agents.create.cancel')}</Button>
-        <Button variant="primary" icon={ICONS.token} type="submit" disabled={busy}>{t('agents.create.submit')}</Button>
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" class="{pill} {pillQuiet} pl-4 pr-5" disabled={busy} onclick={() => (creating = false)}
+          ><Icon d={ICONS.back} class="size-4 transition group-enabled:group-hover:-translate-x-0.5" />{t('agents.create.cancel')}</button
+        >
+        <button type="submit" class="{pill} {pillBlue} pl-5 pr-4" disabled={busy}>{t('agents.create.submit')}<Icon d={ICONS.next} class="size-4 transition group-enabled:group-hover:translate-x-0.5" /></button>
       </div>
     </form>
   {/if}

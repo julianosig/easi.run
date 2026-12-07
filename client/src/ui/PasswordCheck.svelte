@@ -35,7 +35,7 @@
   }
 </script>
 
-<form class="mt-4 rounded-2xl bg-wash p-5" onsubmit={submit}>
+<form class="mt-4 rounded-2xl bg-card p-5" onsubmit={submit}>
   <p class="font-semibold">{title}</p>
   <label class={label} for="current-password">{t('account.password.current')}</label>
   <input id="current-password" class={field} type="password" autocomplete="current-password" required bind:value={password} bind:this={input} />

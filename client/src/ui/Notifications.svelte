@@ -10,7 +10,7 @@
   import { row, rowBadge, rows } from './admin.ts';
   import { api, copyText } from './api.ts';
   import { requests } from './requests.svelte.ts';
-  import { focusRing, textLink } from './ui.ts';
+  import { textLink } from './ui.ts';
 
   let { onLogin }: { onLogin: () => void } = $props();
   /** What a webhook is, what it posts and how to check its signature. */
@@ -97,8 +97,8 @@
     <div class="flex flex-wrap items-center gap-3 sm:flex-nowrap">
       <div class="group relative min-w-0 flex-1 basis-full sm:basis-auto">
         <label class="sr-only" for="notify-url">{t('agents.notify.url')}</label>
-        <Icon d={ICONS.link} class="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-muted transition group-focus-within:text-accent" />
-        <input id="notify-url" class="w-full rounded-xl bg-wash py-3 pl-11 pr-4 text-[15px] font-semibold text-ink placeholder:font-normal placeholder:text-muted/70 {focusRing}" type="url" inputmode="url" placeholder="https://hooks.slack.com/services/…" required aria-describedby="notify-url-help" bind:value={draft} />
+        <Icon d={ICONS.link} class="pointer-events-none absolute left-5 top-1/2 size-4 -translate-y-1/2 text-muted transition group-focus-within:text-[light-dark(#1e40af,#7c9cff)]" />
+        <input id="notify-url" class="w-full rounded-full bg-field py-3 pl-12 pr-5 text-[15px] font-semibold text-ink outline-none ring-1 ring-line transition placeholder:font-normal placeholder:text-muted/60 hover:ring-ink/25 focus:ring-2 focus:ring-[#1e40af]" type="url" inputmode="url" placeholder="https://hooks.slack.com/services/…" required aria-describedby="notify-url-help" bind:value={draft} />
       </div>
       {#if editing}<Button disabled={busy} onclick={() => (editing = false)}>{t('agents.notify.cancel')}</Button>{/if}
       <Button variant="primary" icon={ICONS.check} type="submit" disabled={busy}>{t('agents.notify.save')}</Button>
@@ -108,7 +108,7 @@
 {:else}
   <ul class="mt-3 {rows}">
     <li class="flex flex-wrap items-center gap-4 py-3 sm:flex-nowrap {row}">
-      <span class={rowBadge}><Icon d={ICONS.link} class="size-5" /></span>
+      <span class={rowBadge}><Icon d={ICONS.link} class="size-[18px]" /></span>
       <span class="min-w-0 flex-1">
         <span class="block font-semibold">{t('agents.notify.set')}</span>
         <span class="mt-1 block truncate text-sm text-muted">{url}</span>

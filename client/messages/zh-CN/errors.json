@@ -77,7 +77,7 @@
   "token-name": "请为其命名，长度为 1 到 {max} 个字符。",
   "token-revoke-unsaved": "该令牌已失效，但服务器尚未能保存此更改。它会持续重试；在此之前，重启服务器可使该令牌重新生效。",
   "token-revoked": "其智能体令牌已被撤销。",
-  "token-sessions-not-stopped": "令牌已撤销，但其部分会话未能停止。请在“会话”中将其停止。",
+  "token-sessions-not-stopped": "令牌已撤销，但它的部分会话无法停止。请在侧边栏中停止它们。",
   "too-many-attempts": "尝试次数过多。请等待一分钟后重试。",
   "too-many-passkeys": "最多只能添加 {max} 个通行密钥。请先删除一个。",
   "too-many-proxies": "你最多可以有 {max} 个代理。请先删除一个。",

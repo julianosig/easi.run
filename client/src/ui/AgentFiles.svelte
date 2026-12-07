@@ -71,13 +71,13 @@
     {#each KINDS as { key, icon } (key)}
       {@const id = `files-${key}`}
       <li class="flex flex-wrap items-center gap-4 py-3 sm:flex-nowrap {row}">
-        <span class={rowBadge}><Icon d={icon} class="size-5" /></span>
+        <span class={rowBadge}><Icon d={icon} class="size-[18px]" /></span>
         <span class="min-w-0 flex-1">
           <label class="block font-semibold" for={id}>{t(`agents.files.${key}`)}</label>
           <span id="{id}-help" class="mt-1 block text-sm text-muted">{t(`agents.files.${key}.help`)}</span>
         </span>
         <span class="relative shrink-0">
-          <select {id} class="choice cursor-pointer rounded-lg bg-wash py-2 pl-3 pr-8 text-sm font-semibold text-ink transition hover:bg-accent-soft {focusRing}" aria-describedby="{id}-help" value={files[key]} onchange={(e) => set({ [key]: e.currentTarget.value as FileChoice })}>
+          <select {id} class="choice cursor-pointer rounded-full bg-paper py-2 pl-4 pr-8 text-sm font-semibold text-ink ring-1 ring-line transition hover:ring-ink/25 {focusRing}" aria-describedby="{id}-help" value={files[key]} onchange={(e) => set({ [key]: e.currentTarget.value as FileChoice })}>
             {#each CHOICES as c (c)}<option value={c}>{t(`agents.files.choice.${c}`)}</option>{/each}
           </select>
           <Icon d={ICONS.collapse} class="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />

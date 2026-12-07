@@ -21,5 +21,17 @@
   "stopped.unwritten": "回放已停止录制：无法写入服务器磁盘。",
   "title": "回放",
   "unrecorded": "未录制：有人持有控制权，或智能体没有在使用会话",
-  "unsupported": "此浏览器无法播放回放：需要支持 AV1 视频。"
+  "unsupported": "此浏览器无法播放回放：需要支持 AV1 视频。",
+  "dates": "按日期查看回放",
+  "dates.count": {
+    "other": "{count} 天"
+  },
+  "month.previous": "上个月",
+  "month.next": "下个月",
+  "locked": {
+    "other": "再解锁 {count} 个"
+  },
+  "count": {
+    "other": "{count} 个回放"
+  }
 }

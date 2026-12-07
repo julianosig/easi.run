@@ -68,7 +68,7 @@ on.
 - 🧾 **See what happened while you were away.** Each session keeps a timeline of its agent's actions: who made each
   one and how it went, typing kept as a count of characters. With recording on, as by default, you replay the agent's
   screen too ([how](https://docs.easi.run/#/sessions)). Both stay encrypted on your server and outlast a restart.
-- 💬 **Chat with your own agent beside the page.** Open your Claude Code or Codex in a terminal over a session, on your
+- 💬 **Chat with your own agent beside the page.** Open your Claude Code, Codex or Antigravity in a terminal over a session, on your
   own account: at the bottom or as a sidebar, resizable and partly see-through, back as you left it. One account
   opens in several sessions. It reaches that browser alone and can't act while you hold control
   ([how](https://docs.easi.run/#/sessions)).

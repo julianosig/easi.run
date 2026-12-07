@@ -47,7 +47,7 @@
   "route.get-api-tokens": "Les jetons d’agent : id, nom, création, dernière utilisation, et s’il peut démarrer des sessions avec DevTools (<code>devtools</code>) ; jamais le jeton.",
   "route.get-ws-sessions-id-viewer": "Le flux du spectateur (WebSocket, protocole binaire).",
   "route.get-api-chat-accounts": "<code>{accounts: [{id, name, product, sessions}]}</code> : les comptes de chat et les sessions où chacun est ouvert.",
-  "route.post-api-chat-accounts": "<code>{name, product}</code> : ajoute un compte ; <code>product</code> vaut <code>claude</code> ou <code>codex</code>.",
+  "route.post-api-chat-accounts": "<code>{name, product}</code> : ajoute un compte ; <code>product</code> vaut <code>claude</code>, <code>codex</code> ou <code>agy</code> (Antigravity).",
   "route.delete-api-chat-accounts-id": "Supprime un compte avec son répertoire : programme et connexion (<code>409</code> tant qu’un chat l’utilise). Ce qu’il a fait dans les sessions reste avec elles.",
   "route.post-api-sessions-id-chat": "<code>{account}</code> : ouvre un chat à côté de la session (<code>409</code> si elle en a déjà un).",
   "route.delete-api-sessions-id-chat": "Termine le chat de la session ; le répertoire du compte reste.",

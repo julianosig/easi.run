@@ -21,5 +21,17 @@
   "stopped.unwritten": "Putar ulang berhenti merekam: tidak dapat ditulis ke disk server.",
   "title": "Putar ulang",
   "unrecorded": "Tidak direkam: seseorang memegang kendali, atau agen tidak sedang menggunakan sesi",
-  "unsupported": "Browser ini tidak dapat menjalankan putar ulang: perlu video AV1."
+  "unsupported": "Browser ini tidak dapat menjalankan putar ulang: perlu video AV1.",
+  "dates": "Replay per hari",
+  "dates.count": {
+    "other": "{count} hari"
+  },
+  "month.previous": "Bulan sebelumnya",
+  "month.next": "Bulan berikutnya",
+  "locked": {
+    "other": "Buka {count} lagi"
+  },
+  "count": {
+    "other": "{count} replay"
+  }
 }

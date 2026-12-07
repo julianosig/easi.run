@@ -66,7 +66,7 @@
   "route.post-api-notifications-test": "Posts a <code>test</code> event to the webhook and says how it answered: <code>{ok, status}</code>, or <code>502</code> with <code>webhook-failed</code>.",
   "route.get-ws-sessions-id-viewer": "The viewer stream (WebSocket, binary protocol).",
   "route.get-api-chat-accounts": "<code>{accounts: [{id, name, product, sessions}]}</code>: the chat accounts and the sessions each is open in.",
-  "route.post-api-chat-accounts": "<code>{name, product}</code>: adds an account; <code>product</code> is <code>claude</code> or <code>codex</code>.",
+  "route.post-api-chat-accounts": "<code>{name, product}</code>: adds an account; <code>product</code> is <code>claude</code>, <code>codex</code> or <code>agy</code> (Antigravity).",
   "route.delete-api-chat-accounts-id": "Removes an account with its home: its program and login (<code>409</code> while a chat uses it). What it did in sessions stays with them.",
   "route.post-api-sessions-id-chat": "<code>{account}</code>: opens a chat beside the session (<code>409</code> when it has one).",
   "route.delete-api-sessions-id-chat": "Ends the session’s chat; the account’s home stays.",

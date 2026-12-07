@@ -47,7 +47,7 @@
   "route.get-api-tokens": "エージェントトークンの ID、名前、作成日時、最終使用日時、DevTools 付きでセッションを開始できるか（<code>devtools</code>）を返します。トークン自体は返しません。",
   "route.get-ws-sessions-id-viewer": "viewer のストリーム（WebSocket、バイナリプロトコル）です。",
   "route.get-api-chat-accounts": "<code>{accounts: [{id, name, product, sessions}]}</code>: チャットアカウントと、それぞれが開かれているセッション。",
-  "route.post-api-chat-accounts": "<code>{name, product}</code>: アカウントを追加します。<code>product</code> は <code>claude</code> か <code>codex</code> です。",
+  "route.post-api-chat-accounts": "<code>{name, product}</code>: アカウントを追加します。<code>product</code> は <code>claude</code>、<code>codex</code>、<code>agy</code> (Antigravity) のいずれかです。",
   "route.delete-api-chat-accounts-id": "アカウントをホームごと削除します。プログラムとログインも消えます(チャットが使用中は <code>409</code>)。セッションで行った内容はセッション側に残ります。",
   "route.post-api-sessions-id-chat": "<code>{account}</code>: セッションの横でチャットを開きます(既にある場合は <code>409</code>)。",
   "route.delete-api-sessions-id-chat": "セッションのチャットを終了します。アカウントのホームは残ります。",

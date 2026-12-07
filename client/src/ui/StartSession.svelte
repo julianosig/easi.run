@@ -31,6 +31,7 @@
     onChange,
     onAgents,
     onProxies,
+    shown = $bindable(null),
   }: {
     profiles: ProfileList | null;
     egresses: Proxy[];
@@ -47,6 +48,8 @@
     onChange: () => void;
     onAgents: () => void;
     onProxies: () => void;
+    /** What it shows, for the sidebar to mark: `new` for a new session, a saved one's id when it resumes it, else null. */
+    shown?: string | null;
   } = $props();
 
   /** Where a new session opens: they (or the agent) go on from there. A saved session reopens the pages it had open. */
@@ -131,12 +134,17 @@
   let starting = $state(false);
   /** The start dialog: a new session, or a saved one resumed. */
   let opening: { resume: ProfileInfo | null } | null = $state(null);
+  $effect(() => {
+    shown = opening ? (opening.resume?.id ?? 'new') : null;
+  });
 
   /** Where this browser remembers the proxy a new session last started through (a saved one's is the server's). */
   const LAST_PROXY = 'easi-run:proxy:new';
 
   /** Opens it, for a new session or `resume`. */
   export function open(resume: ProfileInfo | null) {
+    // A start under way keeps its form as it is until it is answered: what it sends is read from it.
+    if (starting) return;
     startError = null;
     persistent = false;
     // Never carried over from the last start: whatever attaches drives the whole browser.
@@ -254,14 +262,8 @@
   async function start(event: SubmitEvent) {
     event.preventDefault();
     const resume = opening?.resume ?? null;
-    if (resume) {
-      // Its dialog stays as it is until this ends: `starting` holds it open.
-      starting = true;
-      const saved = await saveResume();
-      starting = false;
-      if (!saved) return;
-    }
-    // As asked now: the dialog stays open, and these unchanged, until the start is answered.
+    // As asked now, before anything is waited for: the dialog stays open, and these unchanged, until the start is
+    // answered; what changes in it meanwhile (a switch flipped while a resume's agents are saved) is not what was sent.
     const [width, height] = screenSize.split('x').map(Number);
     const size = screenSize ? { width, height } : screenFor(screen.width, screen.height, innerWidth);
     // A recording is a download: it is kept only with downloads.
@@ -276,6 +278,13 @@
     const sent = checkTurn;
     // The name as submitted: the field stays open while the saved sessions unlock.
     const profileName = name;
+    if (resume) {
+      // Its dialog stays as it is until this ends: `starting` holds it open.
+      starting = true;
+      const saved = await saveResume();
+      starting = false;
+      if (!saved) return;
+    }
     starting = true;
     startError = null;
     // A persistent session is made first (as a saved profile), then started from; the saved sessions unlocked first
@@ -422,7 +431,7 @@
       </p>
     {/if}
     <!-- Three parts, each in two even columns: the browser; what a person at it may do; what concerns the agents. -->
-    <div class="mt-5 -mx-3 grid items-start gap-x-2 md:grid-cols-2 [&>*]:min-w-0">
+    <div class="mt-5 -mx-3 grid items-start gap-x-2 @3xl:grid-cols-2 [&>*]:min-w-0">
       {#if opening?.resume}
         <div class="flex items-center gap-3 rounded-xl px-3 py-1.5">
           <span class="grid size-8 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><Icon d={ICONS.name} class="size-[18px]" /></span>
@@ -440,15 +449,17 @@
           {#if profiles && profiles.profiles.length >= profiles.max}<span class="mt-1 block text-[13px] font-semibold text-ink">{t('sessions.start.persistent.full', { count: profiles.max })}</span>{/if}
         </Switch>
         {#if persistent}
+          <!-- Turned on, the first field it asks for takes the typing at once: the password while they are locked, else
+               the name. -->
           <div class="pl-14 pr-3 [&>*:first-child]:mt-1">
             {#if profiles && !profiles.unlocked}
               <!-- Locked since the server started: the password opens them, here, as the session starts. -->
               <Field icon={ICONS.password} label={t('sessions.unlock.password')} for="unlock-to-start" help={t('sessions.start.persistent.unlock')}>
-                <input id="unlock-to-start" class={field} type="password" autocomplete="current-password" placeholder={t('sessions.unlock.password')} required aria-describedby="unlock-to-start-help" bind:value={unlockPassword} />
+                <input id="unlock-to-start" class={field} type="password" autocomplete="current-password" placeholder={t('sessions.unlock.password')} required aria-describedby="unlock-to-start-help" bind:value={unlockPassword} {@attach (input) => input.focus()} />
               </Field>
             {/if}
             <Field icon={ICONS.name} label={t('sessions.name')} for="session-name" help={t('sessions.name.help')}>
-              <input id="session-name" class={field} type="text" placeholder={t('sessions.name.placeholder')} required aria-describedby="session-name-help" bind:value={name} />
+              <input id="session-name" class={field} type="text" placeholder={t('sessions.name.placeholder')} required aria-describedby="session-name-help" bind:value={name} {@attach (input) => void (profiles?.unlocked && input.focus())} />
             </Field>
           </div>
         {/if}
@@ -507,8 +518,8 @@
         </div>
       {/if}
     </div>
-    <hr class="mt-5 -mx-6 border-line sm:-mx-8" />
-    <section class="mt-5 -mx-3 grid gap-x-2 md:grid-cols-2 [&>*]:min-w-0" aria-label={t('sessions.start.features')}>
+    <div class="divider mt-5 -mx-6 sm:-mx-8" aria-hidden="true"></div>
+    <section class="mt-5 -mx-3 grid gap-x-2 @3xl:grid-cols-2 [&>*]:min-w-0" aria-label={t('sessions.start.features')}>
       {#each FEATURES as [key, icon] (key)}
         <Switch
           {icon}
@@ -521,15 +532,21 @@
         />
       {/each}
     </section>
-    <hr class="mt-5 -mx-6 border-line sm:-mx-8" />
-    <section class="mt-5" aria-label={t('sessions.agents')}>
-      <div class="-mx-3 grid gap-x-2 md:grid-cols-2 [&>*]:min-w-0">
+    <div class="divider mt-5 -mx-6 sm:-mx-8" aria-hidden="true"></div>
+    <section class="mt-5" aria-label={t('sessions.start.agent')}>
+      <div class="-mx-3 grid gap-x-2 @3xl:grid-cols-2 [&>*]:min-w-0">
         <Switch dense icon={ICONS.devtools} title={t('sessions.start.devtools')} help={t('sessions.start.devtools.help')} checked={devtools || cdp} disabled={cdp} onchange={(on) => (devtools = on)} />
         <Switch dense icon={ICONS.link} title={t('sessions.start.cdp')} help={t('sessions.start.cdp.help')} bind:checked={cdp} />
         <Switch dense icon={ICONS.watch} title={t('sessions.start.forAgent')} help={t('sessions.start.forAgent.help')} bind:checked={forAgent} />
         <Switch dense icon={ICONS.replay} title={t('sessions.start.feature.replay')} help={t('sessions.start.feature.replay.help')} checked={features.replay} onchange={(on) => (features.replay = on)} />
-        <!-- Who besides the administrator reaches it: a saved session's agents may also start it; a temporary one's reach
-             this run alone. -->
+      </div>
+    </section>
+    <div class="divider mt-5 -mx-6 sm:-mx-8" aria-hidden="true"></div>
+    <!-- Who besides the administrator reaches it, a group of its own under its name: a saved session's agents may also
+         start it; a temporary one's reach this run alone. -->
+    <section class="mt-5" aria-labelledby="start-agents">
+      <h3 id="start-agents" class="mb-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted">{t('sessions.agents')}</h3>
+      <div class="-mx-3 grid gap-x-2 @3xl:grid-cols-2 [&>*]:min-w-0">
         <Switch
           dense
           icon={ICONS.terminal}

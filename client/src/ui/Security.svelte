@@ -13,7 +13,7 @@
   import RecoveryCodes from './RecoveryCodes.svelte';
   import { addPasskey, type PasskeyInfo, passkeyRefusal, passkeysInBrowser, type SecondStep, UNTRUSTED_PASSKEY } from './second.ts';
   import type { Snippet } from 'svelte';
-  import { CHIP_TONES, chip, row } from './admin.ts';
+  import { CHIP_TONES, chip, row, rowBadge } from './admin.ts';
   import PageHeader from './PageHeader.svelte';
   import Icon from './Icon.svelte';
   import Skeleton from './Skeleton.svelte';
@@ -141,26 +141,27 @@
 </script>
 
 {#snippet part(icon: string, title: string, state: { on: boolean; text: string } | null, line: string, actions: Snippet)}
-  <section class="flex flex-wrap items-start gap-x-4 gap-y-3 rounded-2xl px-3 py-4 transition hover:bg-wash/60 sm:flex-nowrap">
-    <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><Icon d={icon} class="size-5 shrink-0" /></span>
+  <section class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl bg-card px-4 py-4 sm:flex-nowrap">
+    <span class={rowBadge}><Icon d={icon} class="size-[18px] shrink-0" /></span>
     <div class="min-w-0 flex-1 basis-56">
-      <h2 class="flex flex-wrap items-center gap-2 text-[17px] font-semibold tracking-tight">
+      <h2 class="flex flex-wrap items-center gap-2 text-[15px] font-semibold tracking-[-0.01em]">
         {title}
         {#if state}<span class="{chip} {state.on ? CHIP_TONES.good : CHIP_TONES.neutral}"><span class="size-1.5 rounded-full {state.on ? 'bg-good' : 'bg-muted/50'}" aria-hidden="true"></span>{state.text}</span>{/if}
       </h2>
       <p class="mt-0.5 text-sm text-muted">{line}</p>
     </div>
-    <div class="flex shrink-0 flex-wrap gap-2 max-sm:pl-14">{@render actions()}</div>
+    <div class="flex shrink-0 flex-wrap gap-2 max-sm:pl-13">{@render actions()}</div>
   </section>
 {/snippet}
 
 <div>
+  <!-- The page's title stays over each of its steps (adding the app, the recovery codes), as over the overview. -->
+  <PageHeader icon={ICONS.security} title={t('security.title')} subtitle={t('security.subtitle')} />
   {#if showing === 'app' || showing === 'replace'}
-    <div class="max-w-xl"><AppSetup replacing={showing === 'replace'} onDone={changed} {onLogin} /></div>
+    <div class="mt-8 max-w-xl"><AppSetup replacing={showing === 'replace'} onDone={changed} {onLogin} /></div>
   {:else if showing === 'codes'}
-    <div class="max-w-xl"><RecoveryCodes {codes} onDone={() => (showing = 'overview')} /></div>
+    <div class="mt-8 max-w-xl"><RecoveryCodes {codes} onDone={() => (showing = 'overview')} /></div>
   {:else}
-    <PageHeader icon={ICONS.security} title={t('security.title')} subtitle={t('security.subtitle')} />
     {#if status === null}
       {#if !error}<Skeleton said={t('security.loading')} rows={2} />{/if}
     {:else}
@@ -170,7 +171,7 @@
         </p>
       {/if}
 
-      <div class="mt-8 -mx-3 space-y-2">
+      <div class="mt-8 grid gap-2">
         {#snippet appActions()}
           {#if status?.app}
             <Button size="sm" icon={ICONS.replace} onclick={() => changing || ((showing = 'replace'), (asking = null))}>{t('security.app.replace')}</Button>
@@ -197,7 +198,7 @@
           passkeyActions,
         )}
         {#if status.passkeys.length > 0}
-          <ul class="ml-[4.25rem] space-y-1">
+          <ul class="grid gap-2 pl-13">
             {#each status.passkeys as passkey (passkey.id)}
               <li class="flex items-center gap-3 py-1.5 {row}">
                 <span class="min-w-0 flex-1 text-sm">{t('security.passkey')}<span class="text-muted"> · {t('security.passkey.added', { when: added(passkey.created) })}</span></span>

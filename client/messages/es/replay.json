@@ -21,5 +21,23 @@
   "stopped.unwritten": "La repetición dejó de grabar: no se pudo escribir en el disco del servidor.",
   "title": "Repetición",
   "unrecorded": "No grabado: una persona tenía el control, o el agente no estaba usando la sesión",
-  "unsupported": "Este navegador no puede reproducir la repetición: necesita vídeo AV1."
+  "unsupported": "Este navegador no puede reproducir la repetición: necesita vídeo AV1.",
+  "dates": "Repeticiones por día",
+  "dates.count": {
+    "one": "{count} día",
+    "many": "{count} días",
+    "other": "{count} días"
+  },
+  "month.previous": "Mes anterior",
+  "month.next": "Mes siguiente",
+  "locked": {
+    "one": "Desbloquear {count} más",
+    "many": "Desbloquear {count} más",
+    "other": "Desbloquear {count} más"
+  },
+  "count": {
+    "one": "{count} repetición",
+    "many": "{count} repeticiones",
+    "other": "{count} repeticiones"
+  }
 }

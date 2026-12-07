@@ -177,13 +177,13 @@ export interface SessionInfo {
 export interface ChatInfo {
   account: string;
   name: string;
-  product: 'claude' | 'codex';
+  product: 'claude' | 'codex' | 'agy';
 }
 /** An account chats run with; `session` is the one using it, if any. */
 export interface ChatAccount {
   id: string;
   name: string;
-  product: 'claude' | 'codex';
+  product: 'claude' | 'codex' | 'agy';
   sessions: string[];
 }
 export interface Help {

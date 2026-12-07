@@ -21,5 +21,20 @@
   "stopped.unwritten": "Die Wiedergabe hat die Aufnahme beendet: Sie konnte nicht auf die Festplatte des Servers geschrieben werden.",
   "title": "Wiedergabe",
   "unrecorded": "Nicht aufgenommen: Eine Person hatte die Steuerung, oder der Agent nutzte die Sitzung nicht",
-  "unsupported": "Dieser Browser kann die Wiedergabe nicht abspielen: Er braucht AV1-Video."
+  "unsupported": "Dieser Browser kann die Wiedergabe nicht abspielen: Er braucht AV1-Video.",
+  "dates": "Replays nach Tag",
+  "dates.count": {
+    "one": "{count} Tag",
+    "other": "{count} Tage"
+  },
+  "month.previous": "Vorheriger Monat",
+  "month.next": "Nächster Monat",
+  "locked": {
+    "one": "{count} weiteres entsperren",
+    "other": "{count} weitere entsperren"
+  },
+  "count": {
+    "one": "{count} Replay",
+    "other": "{count} Replays"
+  }
 }

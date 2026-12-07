@@ -77,7 +77,7 @@
   "token-name": "Gib einen Namen mit 1 bis {max} Zeichen ein.",
   "token-revoke-unsaved": "Das Token funktioniert nicht mehr, aber der Server konnte das noch nicht speichern. Er versucht es weiter; bis dahin würde ein Neustart das Token wieder funktionieren lassen.",
   "token-revoked": "Sein Agent-Token wurde widerrufen.",
-  "token-sessions-not-stopped": "Das Token ist widerrufen, aber einige seiner Sitzungen konnten nicht beendet werden. Beende sie unter Sitzungen.",
+  "token-sessions-not-stopped": "Das Token ist widerrufen, aber einige seiner Sitzungen ließen sich nicht beenden. Beende sie über die Seitenleiste.",
   "too-many-attempts": "Zu viele Versuche. Warte eine Minute und versuche es dann erneut.",
   "too-many-passkeys": "Du kannst bis zu {max} Passkeys haben. Entferne zuerst einen.",
   "too-many-proxies": "Du kannst bis zu {max} Proxys haben. Lösche zuerst einen.",

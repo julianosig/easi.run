@@ -68,7 +68,7 @@ zurück, und der Agent macht weiter.
 - 🧾 **Sieh, was passiert ist, während du weg warst.** Jede Sitzung führt eine Zeitleiste der Aktionen ihres Agenten:
   wer jede ausgelöst hat und wie sie ausging, Tippen als Zeichenzahl. Mit Aufzeichnung, wie voreingestellt, siehst du
   auch seinen Bildschirm noch einmal ([wie](https://docs.easi.run/de/#/sessions)). Beide bleiben verschlüsselt auf deinem Server und überstehen einen Neustart.
-- 💬 **Chatte neben der Seite mit deinem eigenen Agenten.** Öffne dein Claude Code oder Codex in einem Terminal über
+- 💬 **Chatte neben der Seite mit deinem eigenen Agenten.** Öffne dein Claude Code, Codex oder Antigravity in einem Terminal über
   einer Sitzung, mit deinem eigenen Konto: unten oder als Seitenleiste, in der Größe veränderbar und teilweise
   durchsichtig, wieder so, wie du es verlassen hast. Ein Konto öffnet sich in mehreren Sitzungen. Es erreicht nur diesen
   Browser und kann nichts tun, solange du die Kontrolle hast ([wie](https://docs.easi.run/#/sessions)).

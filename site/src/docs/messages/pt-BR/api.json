@@ -47,7 +47,7 @@
   "route.get-api-tokens": "Os tokens de agente: id, nome, criação, último uso e se ele pode iniciar sessões com DevTools (<code>devtools</code>); nunca o token.",
   "route.get-ws-sessions-id-viewer": "O stream do viewer (WebSocket, protocolo binário).",
   "route.get-api-chat-accounts": "<code>{accounts: [{id, name, product, sessions}]}</code>: as contas de chat e as sessões em que cada uma está aberta.",
-  "route.post-api-chat-accounts": "<code>{name, product}</code>: adiciona uma conta; <code>product</code> é <code>claude</code> ou <code>codex</code>.",
+  "route.post-api-chat-accounts": "<code>{name, product}</code>: adiciona uma conta; <code>product</code> é <code>claude</code>, <code>codex</code> ou <code>agy</code> (Antigravity).",
   "route.delete-api-chat-accounts-id": "Remove uma conta com sua home: programa e login (<code>409</code> enquanto um chat a usa). O que ela fez nas sessões fica com elas.",
   "route.post-api-sessions-id-chat": "<code>{account}</code>: abre um chat ao lado da sessão (<code>409</code> quando ela já tem um).",
   "route.delete-api-sessions-id-chat": "Encerra o chat da sessão; a home da conta fica.",

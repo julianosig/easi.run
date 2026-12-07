@@ -21,5 +21,17 @@
   "stopped.unwritten": "リプレイの記録が停止しました。サーバーのディスクに書き込めませんでした。",
   "title": "リプレイ",
   "unrecorded": "記録なし: 人が操作権を持っていたか、エージェントがセッションを使っていませんでした",
-  "unsupported": "このブラウザーではリプレイを再生できません。AV1 動画に対応している必要があります。"
+  "unsupported": "このブラウザーではリプレイを再生できません。AV1 動画に対応している必要があります。",
+  "dates": "日付ごとのリプレイ",
+  "dates.count": {
+    "other": "{count} 日"
+  },
+  "month.previous": "前の月",
+  "month.next": "次の月",
+  "locked": {
+    "other": "あと {count} 件を解除"
+  },
+  "count": {
+    "other": "リプレイ {count} 件"
+  }
 }

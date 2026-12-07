@@ -1,9 +1,10 @@
 <script lang="ts">
-  // A page's head, the same on every page: its icon in a badge, its title and one plain line on the left, and on the
-  // right, centred on them, the page's add: a large "+" alone, named by `add.label`, rings of light leaving it.
-  import Button from './Button.svelte';
+  // A page's head, the same on every page, as an editorial page opens: its title large and in the accent, its icon before
+  // it as tall as its letters, one plain line under it, and the design's divider below the whole; on the right, level with the title, the
+  // page's add as the new design's blue pill, its words (`add.label`) after a "+".
   import Icon from './Icon.svelte';
   import { ICONS } from './icons.ts';
+  import { pill, pillBlue } from './ui.ts';
 
   let {
     icon,
@@ -13,19 +14,16 @@
   }: { icon: string; title: string; subtitle: string; add?: { label: string; onclick: () => void } | undefined } = $props();
 </script>
 
-<header class="flex items-center justify-between gap-6">
-  <div class="flex min-w-0 items-center gap-4">
-    <span class="hidden size-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent sm:grid"><Icon d={icon} class="size-6" /></span>
-    <div class="min-w-0">
-      <h1 class="text-[1.75rem] font-semibold leading-tight tracking-[-0.03em]">{title}</h1>
-      <p class="mt-0.5 text-sm leading-relaxed text-muted">{subtitle}</p>
-    </div>
+<header class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+  <div class="min-w-0">
+    <h1 class="flex items-center gap-3 text-[2rem] font-semibold leading-tight tracking-[-0.03em] text-[light-dark(var(--color-accent),#7a9dff)]">
+      <Icon d={icon} class="size-[0.9em] shrink-0" stroke={2.2} />{title}
+    </h1>
+    <p class="mt-1.5 text-sm leading-relaxed text-muted">{subtitle}</p>
   </div>
   {#if add}
-    <span class="relative grid shrink-0 place-items-center">
-      <span class="wave" aria-hidden="true"></span>
-      <span class="wave [animation-delay:1.4s]" aria-hidden="true"></span>
-      <Button variant="primary" size="xl" icon={ICONS.add} label={add.label} onclick={add.onclick} class="relative" />
-    </span>
+    <button type="button" class="{pill} {pillBlue} shrink-0 pl-4 pr-5" onclick={add.onclick}><Icon d={ICONS.add} class="size-4" stroke={2.4} />{add.label}</button>
   {/if}
 </header>
+<!-- The design's own divider under it, as between the form's groups (app.css). -->
+<div class="divider mt-6" aria-hidden="true"></div>

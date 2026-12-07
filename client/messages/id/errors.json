@@ -77,7 +77,7 @@
   "token-name": "Beri nama 1 sampai {max} karakter.",
   "token-revoke-unsaved": "Token ini sudah tidak berfungsi, tetapi server belum dapat menyimpan perubahan itu. Server terus mencoba; sampai saat itu, memulai ulang akan membuat token berfungsi lagi.",
   "token-revoked": "Token agen ini telah dicabut.",
-  "token-sessions-not-stopped": "Token telah dicabut, tetapi sebagian sesinya tidak dapat dihentikan. Hentikan di Sesi.",
+  "token-sessions-not-stopped": "Token sudah dicabut, tetapi beberapa sesinya tidak bisa dihentikan. Hentikan dari bilah samping.",
   "too-many-attempts": "Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.",
   "too-many-passkeys": "Anda dapat memiliki hingga {max} passkey. Hapus satu terlebih dahulu.",
   "too-many-proxies": "Anda dapat memiliki hingga {max} proxy. Hapus satu terlebih dahulu.",

@@ -11,14 +11,15 @@
   import ChatPicker from './ChatPicker.svelte';
   import Movable from './Movable.svelte';
   import Icon from './Icon.svelte';
-  import { untrack } from 'svelte';
+  import { setContext, untrack } from 'svelte';
   import { i18n, type Said, t } from '../i18n/index.svelte.ts';
   import { LeaseHolder, RecordPhase } from '../protocol.ts';
   import { ALL_FEATURES, type Features } from '../features.ts';
   import { mountViewer, type RecordingState, type Transfer as Batch, type Viewer, type ViewerStats, viewerToken } from '../viewer.ts';
   import SessionBar from './SessionBar.svelte';
   import SessionList from './SessionList.svelte';
-  import { known } from './listed.ts';
+  import { hostOf, known, nameOf } from './listed.ts';
+  import { covering } from './covering.svelte.ts';
   import RecordMenu from './RecordMenu.svelte';
   import { awaitAtMost } from '../deadline.ts';
   import { Capture, type CameraLayout, DEFAULT_LAYOUT, type Devices, listDevices, microphoneSupported, openDevice, parseLayout, wire } from '../recorder.ts';
@@ -71,6 +72,10 @@
   const demo = untrack(() => demoLeft !== undefined);
   /** How much of the window's left the sessions' sidebar takes from the screen (an administrator's session only). */
   let side = $state(0);
+  // An administrator's dialogs open in the screen's place, beside the sidebar (Dialog.svelte); a demo visitor's float.
+  setContext('dialogs-in-place', !demo);
+  // Covering its screen, they say which session they are for, named as the sidebar names it.
+  setContext('dialog-session', () => (info ? { name: nameOf(info), host: hostOf(info.url) } : null));
   // What floats over the screen (the bar, the agent's request) keeps clear of the sidebar too.
   $effect(() => {
     document.documentElement.style.setProperty('--side', `${side}px`);
@@ -140,6 +145,13 @@
   // one gives this viewer's control back: its agent is blocked while a person holds it.
   let chat: ChatInfo | null = $state(null);
   let chatShown = $state(false);
+  // While the session's bar is out the chat gives way to it, at once, and is back as the bar goes, if it was shown;
+  // opened from the bar itself (its button, an account picked), it shows at once, over the bar's time out.
+  let barShown = $state(untrack(() => !barAway));
+  let chatOverBar = $state(false);
+  $effect(() => {
+    if (!barShown) chatOverBar = false;
+  });
   // How much of the window the chat takes up, at the bottom or at the side: what floats over the screen stays out of it.
   let chatBottom = $state(0);
   let chatSide = $state(0);
@@ -174,6 +186,7 @@
   function chatStarted(started: ChatInfo) {
     chat = started;
     showChat();
+    chatOverBar = true;
   }
   const chatEnded = () => {
     chat = null;
@@ -210,8 +223,13 @@
   }
   function chatButton() {
     if (!chat) chatPicking = true;
+    // Shown, but out of sight while the bar is out: the button shows it over the bar, as a person expects.
+    else if (chatShown && barShown && !chatOverBar) chatOverBar = true;
     else if (chatShown) hideChat();
-    else showChat();
+    else {
+      showChat();
+      chatOverBar = true;
+    }
   }
   /** How the session is told as it changes (see `onSessionState`). `closedHelp` is the request closed here, which an older
    * message on its way must not bring back. */
@@ -1096,11 +1114,11 @@
   onGiveBack={giveBack}
   note={mine ? t('session.control.yours.note') : ''}
   name={info?.profile?.name ?? null}
-  onSessions={demo ? undefined : toSessions}
   onClose={demo || waitingForResume ? undefined : close}
   onUsage={!demo && info ? () => (usageOpen = true) : undefined}
   onChat={!demo && info ? chatButton : undefined}
-  {chatShown}
+  chatShown={chatShown && (!barShown || chatOverBar)}
+  bind:barShown
   cdp={demo || disconnected ? null : (info?.cdp_port ?? null)}
   onTimeline={!demo && info ? () => ((replay = { at: unseen > 0 ? unseenFrom : null }), (unseen = 0)) : undefined}
   {unseen}
@@ -1125,7 +1143,7 @@
   <SessionUsage bind:open={usageOpen} told={usageTold} />
   <ChatPicker {id} current={chat?.account ?? null} bind:open={chatPicking} onStarted={chatStarted} onStopped={chatEnded} />
   {#if chat && chatOpened && screenFirst}
-    <Chat {id} {chat} left={side} shown={chatShown} bind:coversBottom={chatBottom} bind:coversSide={chatSide} onHide={hideChat} onSwitch={() => (chatPicking = true)} onEnded={chatEnded} />
+    <Chat {id} {chat} left={side} shown={chatShown} ducked={barShown && !chatOverBar} bind:coversBottom={chatBottom} bind:coversSide={chatSide} onHide={hideChat} onSwitch={() => (chatPicking = true)} onEnded={chatEnded} />
   {/if}
   {#if replay}
     <Replay {id} label={info.profile?.name ?? info.url} live {revision} at={replay.at} onClose={() => ((replay = null), (unseen = 0))} onLogin={() => onExit('login')} />
@@ -1134,11 +1152,11 @@
 <!-- The screen fills the window under the bar, edge to edge (an administrator's session takes the window's shape, see
      Sessions); in the demo it sits in a ring that says who holds control, and framed by a page it fills the frame: that
      page draws the frame's edge, only the ring shows. -->
-{#if !demo && !waitingForResume}<SessionList {id} bind:side onLogin={() => onExit('login')} />{/if}
-<main class="fixed inset-0 grid place-items-center bg-wash {framer ? 'p-[3px]' : demo ? 'p-2' : ''}" style:left="{waitingForResume ? 0 : side}px">
+{#if !demo && !waitingForResume}<SessionList {id} bind:side onLogin={() => onExit('login')} onLogout={() => void signOut()} onCloseOpen={close} />{/if}
+<main class="fixed inset-0 grid place-items-center bg-wash {framer ? 'p-[3px]' : demo ? 'p-2' : ''}" style:left="{waitingForResume ? 0 : side}px" inert={covering.count > 0}>
   <div class="relative" bind:clientWidth={screenWidth} bind:clientHeight={screenHeight}>
     <div
-      class="relative overflow-hidden bg-[#0f1b33] {pictured ? '' : 'opacity-0'} {!demo
+      class="relative overflow-hidden bg-void {pictured ? '' : 'opacity-0'} {!demo
         ? '[&_canvas[data-screen]]:w-[min(calc(100vw-var(--side)),calc(100vh*var(--screen-ratio,1.6)))]! [&_canvas[data-screen]]:max-w-none!'
         : `rounded-xl transition ${mine ? (viewOnly ? 'ring-2 ring-bad' : 'ring-2 ring-accent') : 'ring-1 ring-line'} ${framer
             ? '[&_canvas]:max-h-[calc(100vh-6px)]! [&_canvas]:max-w-[calc(100vw-6px)]!'
@@ -1195,7 +1213,8 @@
   {/if}
 </main>
 <div
-  class="pointer-events-none fixed inset-x-0 {help && !demo && !disconnected ? 'z-40' : 'z-20'} flex flex-col items-center gap-2 px-4 [&>*]:pointer-events-auto"
+  inert={covering.count > 0}
+  class="pointer-events-none fixed inset-x-0 {help && !demo && !disconnected && covering.count === 0 ? 'z-40' : 'z-20'} flex flex-col items-center gap-2 px-4 [&>*]:pointer-events-auto"
   style:bottom={`calc(${chatShown ? chatBottom : 0}px + 1rem)`}
   style:right={`${chatShown ? chatSide : 0}px`}
   style:left="{side}px"

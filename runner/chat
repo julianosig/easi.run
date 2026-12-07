@@ -125,5 +125,20 @@ case "$RUNNER_PRODUCT" in
     }
     run 'Claude Code'
     ;;
+  agy)
+    # Antigravity's CLI updates itself.
+    stale() { [ ! -x "$bin" ]; }
+    get Antigravity https://antigravity.google/cli/install.sh bash
+    # This session's MCP server is put in its own settings in this home before each start (it adds or replaces one of
+    # that name); a folder it trusts may add others of its own (docs/security.md, Chats).
+    agy mcp add easi /usr/local/bin/runner-mcp >/dev/null || stop "Antigravity could not be told of this session."
+    # As Claude Code above, it asks before no command or tool, and this container is what bounds it. --continue opens
+    # the conversation it last had in this folder, and starts one when it has none. Its first screens (signing in, a
+    # folder it asks to trust) wait for a person.
+    once() {
+      agy --continue --dangerously-skip-permissions
+    }
+    run Antigravity
+    ;;
   *) stop "Unknown program: $RUNNER_PRODUCT" ;;
 esac

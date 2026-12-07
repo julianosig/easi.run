@@ -57,7 +57,7 @@
   "too-many-tokens": "You can have up to {max} tokens. Revoke one first.",
   "no-token": "This token is no longer here.",
   "token-revoke-unsaved": "The token no longer works, but the server could not save that yet. It keeps trying; until then, a restart would let the token work again.",
-  "token-sessions-not-stopped": "The token is revoked, but some of its sessions could not be stopped. Stop them in Sessions.",
+  "token-sessions-not-stopped": "The token is revoked, but some of its sessions could not be stopped. Stop them from the sidebar.",
   "no-saved-session": "This saved session is no longer here.",
   "saved-locked": "Saved sessions are locked. Unlock them with your password first.",
   "saved-other-password": "This saved session was made under another password and cannot be opened. Delete it and make a new one.",

@@ -282,6 +282,8 @@ pub struct Spec {
 pub enum Product {
     Claude,
     Codex,
+    /// Google's Antigravity CLI, by its command's name.
+    Agy,
 }
 
 impl Product {
@@ -289,6 +291,7 @@ impl Product {
         match self {
             Product::Claude => "claude",
             Product::Codex => "codex",
+            Product::Agy => "agy",
         }
     }
 }
@@ -1820,6 +1823,13 @@ pub(crate) mod tests {
         let body = container_body(&fixed, &spec, Role::Runner, None).unwrap();
         assert!(body.env.iter().flatten().any(|v| *v == format!("RUNNER_PLACE={place}")));
         assert_eq!(host(&body).memory, Some(4096 * MIB));
+        // Each program by its command's name, which is what runner/chat runs; the guard holds it too.
+        let mut antigravity = spec.clone();
+        antigravity.chat.as_mut().unwrap().product = Product::Agy;
+        let agy = container_body(&fixed, &antigravity, Role::Runner, None).unwrap();
+        assert!(agy.env.iter().flatten().any(|v| v == "RUNNER_PRODUCT=agy"));
+        assert_eq!(check_container(&fixed, &antigravity, Role::Runner, None, &agy), Ok(()));
+        assert!(check_container(&fixed, &spec, Role::Runner, None, &agy).is_err());
         assert_eq!(check_container(&fixed, &spec, Role::Runner, None, &body), Ok(()));
         let mut other = spec.clone();
         other.chat.as_mut().unwrap().place = "ba9876543210".into();

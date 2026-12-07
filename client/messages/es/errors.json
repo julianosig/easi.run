@@ -77,7 +77,7 @@
   "token-name": "Ponle un nombre de 1 a {max} caracteres.",
   "token-revoke-unsaved": "El token ya no funciona, pero el servidor todavía no pudo guardarlo. Lo sigue intentando; mientras tanto, un reinicio permitiría que el token vuelva a funcionar.",
   "token-revoked": "Se revocó su token de agente.",
-  "token-sessions-not-stopped": "El token está revocado, pero algunas de sus sesiones no se pudieron detener. Deténlas en Sesiones.",
+  "token-sessions-not-stopped": "El token está revocado, pero algunas de sus sesiones no se pudieron detener. Detenlas desde la barra lateral.",
   "too-many-attempts": "Demasiados intentos. Espera un minuto y vuelve a intentarlo.",
   "too-many-passkeys": "Puedes tener hasta {max} claves de acceso. Elimina una primero.",
   "too-many-proxies": "Puedes tener hasta {max} proxies. Elimina uno primero.",

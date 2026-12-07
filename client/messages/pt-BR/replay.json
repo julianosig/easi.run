@@ -21,5 +21,23 @@
   "stopped.unwritten": "A reprodução parou de gravar: não foi possível gravá-la no disco do servidor.",
   "title": "Reprodução",
   "unrecorded": "Não gravado: uma pessoa tinha o controle, ou o agente não estava usando a sessão",
-  "unsupported": "Este navegador não consegue tocar a reprodução: ele precisa de vídeo AV1."
+  "unsupported": "Este navegador não consegue tocar a reprodução: ele precisa de vídeo AV1.",
+  "dates": "Replays por dia",
+  "dates.count": {
+    "one": "{count} dia",
+    "many": "{count} dias",
+    "other": "{count} dias"
+  },
+  "month.previous": "Mês anterior",
+  "month.next": "Próximo mês",
+  "locked": {
+    "one": "Desbloquear mais {count}",
+    "many": "Desbloquear mais {count}",
+    "other": "Desbloquear mais {count}"
+  },
+  "count": {
+    "one": "{count} replay",
+    "many": "{count} replays",
+    "other": "{count} replays"
+  }
 }

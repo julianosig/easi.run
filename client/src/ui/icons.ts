@@ -4,7 +4,10 @@
 export const ICONS = {
   // The pages.
   sessions: 'M4 5h16v14H4zM4 9h16M7 7h.01M10 7h.01',
-  agents: 'M4 3l7 17 2.5-7.5L21 10zM14 14l5 5',
+  /** Turning a running session off: a power button. */
+  power: 'M12 3v8M7.05 6.05a7 7 0 1 0 9.9 0',
+  /** Agents: a robot's head, its antenna up. */
+  agents: 'M12 4.5V8M12 3h.01M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM9.5 13v1.5M14.5 13v1.5M2 13.5v2.5M22 13.5v2.5',
   proxies: 'M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21zM12 12.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   security: 'M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6zM9 12l2 2 4-4',
 
@@ -20,6 +23,10 @@ export const ICONS = {
   skip: 'M5 5l10 7-10 7zM19 5v14',
   chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 10h.01M12 10h.01M16 10h.01',
   collapse: 'M6 9l6 6 6-6',
+  /** A day to pick: a calendar's page. */
+  calendar: 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4',
+  previousMonth: 'm15 6-6 6 6 6',
+  nextMonth: 'm9 6 6 6-6 6',
   dockBottom: 'M4 5h16v14H4zM4 14h16',
   dockSide: 'M4 5h16v14H4zM14 5v14',
   transparency: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z',
@@ -38,13 +45,16 @@ export const ICONS = {
   download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
   upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
   next: 'M5 12h14M13 6l6 6-6 6',
+  back: 'M19 12H5M11 6l-6 6 6 6',
 
   // What a thing is.
   website: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 9h17M3.5 15h17M12 3c2.4 2.6 3.6 5.6 3.6 9s-1.2 6.4-3.6 9c-2.4-2.6-3.6-5.6-3.6-9S9.6 5.6 12 3z',
   persistent: 'M6 4h12v16l-6-4-6 4z',
   folder: 'M3 6h6l2 2.5h10V19H3z',
-  name: 'M4 12V5h7l9 9-7 7zM8.5 8.5h.01',
-  devtools: 'M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14',
+  /** A name to type: a text cursor in its field. */
+  name: 'M5 4h1a3 3 0 0 1 3 3 3 3 0 0 1 3-3h1M13 20h-1a3 3 0 0 1-3-3 3 3 0 0 1-3 3H5M5 16H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h1M13 8h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7M9 7v10',
+  /** Developer tools: code's braces. */
+  devtools: 'M8 4H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 4h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1',
   terminal: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h3',
   token: 'M13 15.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0zM11.4 11.6 21 2M15.5 7.5l2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4',
   password: 'M3 8h18v8H3zM8 12h.01M12 12h.01M16 12h.01',
@@ -68,7 +78,6 @@ export const ICONS = {
   record: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   screen: 'M3 4h18v12H3zM8 20h8M12 16v4',
   send: 'M3 12h12M10 7l5 5-5 5M20 4v16',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
   usage: 'M4 20V12M10 20V5M16 20v-9M2 20h20',
   timeline: 'M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2',
   replay: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 8.5v7l5.5-3.5z',

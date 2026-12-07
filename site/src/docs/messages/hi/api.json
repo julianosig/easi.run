@@ -47,7 +47,7 @@
   "route.get-api-tokens": "एजेंट टोकन: id, name, created, last used, और क्या वह DevTools के साथ सेशन शुरू कर सकता है (<code>devtools</code>); कभी भी टोकन नहीं।",
   "route.get-ws-sessions-id-viewer": "viewer स्ट्रीम (WebSocket, बाइनरी प्रोटोकॉल)।",
   "route.get-api-chat-accounts": "<code>{accounts: [{id, name, product, sessions}]}</code>: चैट अकाउंट और वे सेशन जिनमें हर एक खुला है।",
-  "route.post-api-chat-accounts": "<code>{name, product}</code>: एक अकाउंट जोड़ता है; <code>product</code> <code>claude</code> या <code>codex</code> है।",
+  "route.post-api-chat-accounts": "<code>{name, product}</code>: एक अकाउंट जोड़ता है; <code>product</code> <code>claude</code>, <code>codex</code> या <code>agy</code> (Antigravity) है।",
   "route.delete-api-chat-accounts-id": "अकाउंट को उसकी होम के साथ हटाता है: प्रोग्राम और लॉगिन (चैट उपयोग में होने पर <code>409</code>)। उसने सेशन में जो किया, वह उन्हीं सेशन के साथ रहता है।",
   "route.post-api-sessions-id-chat": "<code>{account}</code>: सेशन के साथ एक चैट खोलता है (पहले से होने पर <code>409</code>)।",
   "route.delete-api-sessions-id-chat": "सेशन की चैट समाप्त करता है; अकाउंट की होम बनी रहती है।",

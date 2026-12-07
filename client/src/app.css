@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 /* The design preview's mock (preview/) is no source of the page: its words must not become classes in the build. */
 @source not '../preview';
-@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/ibm-plex-sans';
 @import '@fontsource-variable/geist-mono';
 @import '@xterm/xterm/css/xterm.css';
 
@@ -9,21 +9,25 @@
    code blocks. The control button turns them round: blue while the person holds control, coral while the agent may act
    (WatchBar, DemoBar). */
 @theme {
-  --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --color-paper: light-dark(#ffffff, #070d1c);
-  --color-wash: light-dark(#f3f6fb, #03060e);
-  --color-ink: light-dark(#14284b, #eaf0ff);
-  --color-muted: light-dark(#44546e, #9fb0d0);
-  --color-line: light-dark(#d9e1ee, #22345a);
+  --color-paper: light-dark(#ffffff, #0c0c0e);
+  --color-wash: light-dark(#f3f6fb, #000000);
+  /* A card on the page (a list's row, a setting): a step off the page, softer than the wash. */
+  --color-card: light-dark(#f6f8fb, #141417);
+  /* What is typed into (a field): a shade of its own, lighter than the cards around it. */
+  --color-field: light-dark(#ffffff, #1c1c21);
+  --color-ink: light-dark(#14284b, #ededef);
+  --color-muted: light-dark(#44546e, #a1a1aa);
+  --color-line: light-dark(#d9e1ee, #27272a);
   --color-accent: light-dark(#2457f5, #4072ff);
   --color-accent-strong: light-dark(#1a45d6, #2b5cde);
-  --color-accent-soft: light-dark(#eaf0ff, #0b1a3e);
+  --color-accent-soft: light-dark(#eaf0ff, #1a1b20);
   --color-you: light-dark(#f06445, #f06445);
   --color-bad: light-dark(#b91c1c, #ef5f5f);
   --color-good: light-dark(#15803d, #3fb950);
   --color-fair: light-dark(#b45309, #d29922);
-  --color-void: light-dark(#12203a, #000208);
+  --color-void: light-dark(#12203a, #000000);
 }
 
 /* Each colour above is its pair, light and dark: the system's unless a person picked one (i18n/theme.ts). */
@@ -43,6 +47,17 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Whatever can be clicked shows the hand, as links do: buttons, the controls a label opens (a language, a look), and
+   a picker over them. Tailwind's own base leaves buttons with the arrow. */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  label:has(> select),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
 }
 
 /* What comes up behind something that asks for an answer, still for those who ask for less motion. */
@@ -130,30 +145,6 @@ body {
     }
   }
 }
-/* A ring of light leaving a page's add (PageHeader), behind it and as large as it: grown and faded by the compositor
-   alone, still for those who ask for less motion. */
-@utility wave {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  background: var(--color-accent);
-  opacity: 0;
-  pointer-events: none;
-  animation: wave 2.8s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
-@keyframes wave {
-  from {
-    transform: scale(1);
-    opacity: 0.3;
-  }
-  to {
-    transform: scale(1.5);
-    opacity: 0;
-  }
-}
 @keyframes shimmer {
   from {
     transform: translateX(-50%);
@@ -166,4 +157,31 @@ body {
 /* A chat's terminal paints nothing behind its text: the panel behind it is its paper, and how much of the screen shows through. */
 .xterm .xterm-viewport {
   background-color: transparent;
+}
+
+/* A divider in the landing's manner, quiet: a faint line fading in from either edge, the line's own colour at its
+   centre, with a small dim diamond on it. */
+.divider {
+  position: relative;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--color-line) 60%, transparent) 25%,
+    var(--color-line) 50%,
+    color-mix(in oklab, var(--color-line) 60%, transparent) 75%,
+    transparent
+  );
+}
+.divider::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  translate: -50% -50%;
+  rotate: 45deg;
+  border: 1px solid color-mix(in oklab, var(--color-accent) 30%, var(--color-line));
+  background: var(--color-paper);
 }

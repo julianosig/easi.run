@@ -21,7 +21,7 @@ Everything in the runtime images: the admin, the controller, and the images each
 The client's production npm packages, from which its build bundles what the page the admin image serves uses (30):
 
 - @fontsource-variable/geist-mono 5.3.0: OFL-1.1
-- @fontsource-variable/instrument-sans 5.3.0: OFL-1.1
+- @fontsource-variable/ibm-plex-sans 5.3.1: OFL-1.1
 - @jridgewell/gen-mapping 0.3.13: MIT
 - @jridgewell/remapping 2.3.5: MIT
 - @jridgewell/resolve-uri 3.1.2: MIT

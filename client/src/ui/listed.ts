@@ -37,6 +37,11 @@ export function rememberListed(sessions: SessionInfo[]): void {
   last = new Map(sessions.map((s) => [s.id, s]));
 }
 
+/** A site's address bare: no scheme, no `www.`, no path. */
+export const hostOf = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, '').replace(/[/?#].*$/, '');
+/** What a session is called: its saved profile's name, else its site's. */
+export const nameOf = (s: SessionInfo): string => s.profile?.name ?? hostOf(s.url);
+
 /** What the latest listing said of session `id`, if it listed it. */
 export const known = (id: string): SessionInfo | null => last.get(id) ?? null;
 
