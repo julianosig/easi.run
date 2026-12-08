@@ -39,7 +39,7 @@
   <div class={compact ? 'mb-3 flex flex-col items-start gap-2 rounded-xl bg-wash px-3 py-2.5' : 'mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-wash px-5 py-4'}>
     <p class="max-w-lg {compact ? 'text-xs' : 'text-sm'} font-semibold text-ink">{t(locked > 0 ? 'timeline.runs.resume.locked' : 'timeline.runs.resume.starting', { count: resumes.waiting })}</p>
     {#if locked > 0}
-      <Button variant="primary" size={compact ? 'sm' : 'md'} icon={ICONS.unlock} onclick={() => (closeDialogs(), (unlocking = true))}>{t('sessions.unlock')}</Button>
+      <Button variant="primary" size={compact ? 'sm' : 'md'} icon={ICONS.unlock} onclick={() => closeDialogs() && (unlocking = true)}>{t('sessions.unlock')}</Button>
     {/if}
   </div>
 {/if}

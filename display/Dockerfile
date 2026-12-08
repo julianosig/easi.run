@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The easi.run compositor and encoder. Build from the repository root:
 #   docker build -f display/Dockerfile -t easi-run/display:dev .
-FROM docker.io/library/rust:1.100.1-trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5 AS toolchain
+FROM docker.io/library/rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS toolchain
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nasm cmake libxkbcommon-dev \
     && rm -rf /var/lib/apt/lists/*
 # SVT-AV1, built from its checksummed source archive into a static library: its real-time mode encodes a
@@ -17,7 +17,7 @@ WORKDIR /src
 
 # The workspace as cargo reads it, as the root Dockerfile's `workspace` stage copies it, so a change to the client, a
 # test, or a fixture leaves the stages below cached.
-FROM docker.io/library/rust:1.100.1-trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5 AS workspace
+FROM docker.io/library/rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS workspace
 WORKDIR /src
 COPY --parents Cargo.toml Cargo.lock admin/Cargo.toml admin/src affinity/Cargo.toml affinity/src agent/Cargo.toml \
     agent/src bench/Cargo.toml bench/src browser/launch/Cargo.toml browser/launch/build.rs browser/launch/src \
@@ -73,7 +73,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
          && dpkg-query -s $p > /out/var/lib/dpkg/status.d/$p; done
 
 # Distroless: glibc and libgcc, no shell, no package manager.
-FROM gcr.io/distroless/cc-debian13@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44
+FROM gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0
 COPY --from=runtime-files /out/ /
 COPY --from=build /display /usr/local/bin/display
 COPY --from=build /notices/ /usr/share/doc/easi.run/

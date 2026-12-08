@@ -59,6 +59,9 @@ pub fn server_config(state: &Path, hostnames: &[String]) -> Result<Arc<rustls::S
         let fingerprint: Vec<String> = Sha256::digest(first.as_ref()).iter().map(|b| format!("{b:02X}")).collect();
         tracing::info!(fingerprint = %fingerprint.join(":"), "HTTPS certificate (SHA-256)");
     }
+    // ring has no post-quantum key exchange, for which rustls deprecates it; aws-lc-rs, which has, would bring a C
+    // toolchain into every image's build.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

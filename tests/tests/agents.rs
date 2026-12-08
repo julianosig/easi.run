@@ -1895,7 +1895,7 @@ async fn a_page_larger_than_one_read_comes_whole_by_its_continuations() {
 /// A deeply nested page reads at once. The reply describing its document nests two JSON levels for each of the page's:
 /// past about 63 the driver's release could not parse it, so its read waited out the call's 20 seconds and came back
 /// from its bounded-depth fallback, incomplete; past about 150 Chrome refuses to write it, which the release passed on
-/// as a refusal to read the page. With scripts/patches/cua-driver-deep-replies.patch the first reads whole, and the
+/// as a refusal to read the page. Since 0.72.0 (trycua/cua#8340, first a patch here) the first reads whole, and the
 /// second takes the bounded-depth read at once, saying it is incomplete.
 #[tokio::test]
 #[ignore = "needs the bench stack: scripts/e2e.sh"]
@@ -2000,6 +2000,8 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
         Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
     }
+    // ring, as the admin's own TLS (admin/src/tls.rs), though rustls deprecates it for lacking post-quantum exchange.
+    #[allow(deprecated)]
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
         rustls::crypto::ring::default_provider().signature_verification_algorithms.supported_schemes()
     }
@@ -2009,6 +2011,7 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
 /// standard base64 (as Chromium says it).
 async fn vault_keys() -> Vec<String> {
     use base64::Engine;
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let tls = rustls::ClientConfig::builder()
         .dangerous()

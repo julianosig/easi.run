@@ -24,7 +24,7 @@
   "admin.ADMIN_OUTPUT.values": "WxH, gerade Zahlen, 320–1920 mal 240–1080, und keine Größe, an der SVT-AV1 abstürzt (eine Seite 2–8 Pixel über einem Vielfachen von 64, die andere 10–16).",
   "admin.ADMIN_OUTPUT.what": "Die Bildschirmgröße jeder Sitzung außer denen, die die Admin-Seite startet. Diese nehmen eine gängige Desktop-Größe in der Form des Bildschirms, auf dem sie betrachtet werden.",
   "admin.ADMIN_RELEASE.values": "Die 40 hexadezimalen Ziffern eines Commits in Kleinbuchstaben; die Demo ignoriert es.",
-  "admin.ADMIN_RELEASE.what": "Das Release, das die Installation ausführt: Die Admin-Seite zeigt dann über jeder Seite an, wenn ein neueres erschienen ist, und liest dafür https://easi.run/release.json über den Browser des Administrators. Nicht gesetzt, zeigt sie nichts an.",
+  "admin.ADMIN_RELEASE.what": "Das Release, das die Installation ausführt: Die Admin-Seite zeigt dann in ihrer Seitenleiste an, wenn ein neueres erschienen ist, und liest dafür https://easi.run/release.json über den Browser des Administrators. Nicht gesetzt, zeigt sie nichts an.",
   "admin.ADMIN_PASSKEY_VAULT.what": "Der Passkey-Tresor, aus dem die Passkeys der Agenten kommen (docs/passkeys.md): ein HTTPS-Dienst, den Sie betreiben, der die Passkeys aufbewahrt und entscheidet, welches Agenten-Token welchen verwenden darf. Nicht gesetzt, haben Agenten keine Passkeys.",
   "admin.ADMIN_PASSKEY_VAULT.values": "Eine https://-URL mit Host und ohne Benutzername oder Passwort; der Admin sendet POST an /v1/passkeys/list, /get und /save darunter.",
   "admin.ADMIN_PASSKEY_VAULT_TOKEN.what": "Der Bearer, den der Admin dem Passkey-Tresor schickt. Mit ADMIN_PASSKEY_VAULT erforderlich.",

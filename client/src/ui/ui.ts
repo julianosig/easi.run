@@ -67,5 +67,11 @@ export function trafficRate(kbit: number): { mega: boolean; rate: string } {
   return Math.round(kbit) >= 1000 ? { mega: true, rate: (kbit / 1000).toFixed(1) } : { mega: false, rate: kbit.toFixed(0) };
 }
 
-/** Closes the dialogs open in the screen's place (Dialog.svelte): something in the sidebar beside them was chosen. */
-export const closeDialogs = (): void => void dispatchEvent(new Event('easi-close-dialogs'));
+/** Closes the dialogs open in the screen's place (Dialog.svelte, the chat's picker, the replay player): something in the
+ * sidebar beside them was chosen. False when one stays open, busy with what it sends (a start, a save), which nothing
+ * else is then to open over. */
+export function closeDialogs(): boolean {
+  const asked = new CustomEvent<{ refused: boolean }>('easi-close-dialogs', { detail: { refused: false } });
+  dispatchEvent(asked);
+  return !asked.detail.refused;
+}

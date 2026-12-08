@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-bollard = { version = "0.21", default-features = false, features = ["pipe"] }
+bollard = { version = "0.22", default-features = false, features = ["pipe"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 display-protocol = { path = "../protocol", features = ["logo", "serde"] }
 egress = { path = "../egress" }

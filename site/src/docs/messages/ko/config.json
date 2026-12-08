@@ -24,7 +24,7 @@
   "admin.ADMIN_OUTPUT.values": "WxH, 짝수, 320–1920 × 240–1080이며, SVT-AV1이 충돌하는 크기는 제외합니다(한 변이 64의 배수보다 2–8픽셀 크고 다른 변이 10–16인 경우).",
   "admin.ADMIN_OUTPUT.what": "관리자 페이지에서 시작한 세션을 제외한 모든 세션의 화면 크기입니다. 관리자 페이지에서 시작한 세션은 보고 있는 화면의 모양에 맞는 일반적인 데스크톱 크기를 씁니다.",
   "admin.ADMIN_RELEASE.values": "커밋의 40자리 소문자 16진수입니다. 데모에서는 무시합니다.",
-  "admin.ADMIN_RELEASE.what": "설치본이 실행하는 릴리스입니다. 관리자 페이지는 더 새로운 릴리스가 나오면 모든 페이지 위에 이를 알리며, 이를 위해 관리자의 브라우저에서 https://easi.run/release.json을 읽습니다. 설정하지 않으면 아무것도 알리지 않습니다.",
+  "admin.ADMIN_RELEASE.what": "설치본이 실행하는 릴리스입니다. 관리자 페이지는 더 새로운 릴리스가 나오면 사이드바에서 이를 알리며, 이를 위해 관리자의 브라우저에서 https://easi.run/release.json을 읽습니다. 설정하지 않으면 아무것도 알리지 않습니다.",
   "admin.ADMIN_PASSKEY_VAULT.what": "에이전트의 패스키를 가져오는 패스키 보관소(docs/passkeys.md): 직접 운영하는 HTTPS 서비스로, 패스키를 보관하고 어떤 에이전트 토큰이 어떤 패스키를 쓸 수 있는지 정해요. 설정하지 않으면 에이전트에게 패스키가 없어요.",
   "admin.ADMIN_PASSKEY_VAULT.values": "호스트가 있고 사용자 이름이나 비밀번호가 없는 https:// URL. admin은 그 아래의 /v1/passkeys/list, /get, /save로 POST해요.",
   "admin.ADMIN_PASSKEY_VAULT_TOKEN.what": "admin이 패스키 보관소에 보내는 bearer예요. ADMIN_PASSKEY_VAULT와 함께 필수예요.",

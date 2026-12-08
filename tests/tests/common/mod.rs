@@ -243,6 +243,8 @@ impl rustls::client::danger::ServerCertVerifier for LocalAdmin {
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
         Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
     }
+    // ring, as the admin's own TLS (admin/src/tls.rs), though rustls deprecates it for lacking post-quantum exchange.
+    #[allow(deprecated)]
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
         rustls::crypto::ring::default_provider().signature_verification_algorithms.supported_schemes()
     }
@@ -261,6 +263,7 @@ fn client() -> reqwest::ClientBuilder {
 }
 
 fn tls() -> rustls::ClientConfig {
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     rustls::ClientConfig::builder()
         .dangerous()

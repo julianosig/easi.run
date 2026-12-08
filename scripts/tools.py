@@ -26,6 +26,31 @@ ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOT = ROOT / "admin" / "src" / "tools.json"
 SITE = ROOT / "site" / "src" / "docs" / "tools.ts"
 FIELDS = ("name", "title", "description", "inputSchema", "annotations")
+# What the definitions say of the driver's `get_config` and `set_config`, which no agent token may call (the admin
+# serves neither): left out, word for word, so an agent is not sent to them.
+UNSERVED = (
+    ("(`max_elements` 250 actionable nodes, or the saved `get_window_state.max_elements` from `set_config`; `get_config` "
+     "shows it)", "(`max_elements` 250 actionable nodes)"),
+    ("Default: `max_elements` 250, or the saved `get_window_state.max_elements` / `get_window_state.max_depth`.",
+     "Default: `max_elements` 250."),
+    ("Omit for the default (uncapped, or the saved get_window_state.max_depth on a read without query or full_output).",
+     "Omit for the default (uncapped)."),
+    ("Default 250, or the saved get_window_state.max_elements (5 000 with full_output:true)",
+     "Default 250 (5 000 with full_output:true)"),
+)
+
+
+def served(value):
+    """`value` (a definition, or any part of it) with [`UNSERVED`]'s sentences as the admin serves them."""
+    if isinstance(value, str):
+        for said, kept in UNSERVED:
+            value = value.replace(said, kept)
+        return value
+    if isinstance(value, list):
+        return [served(v) for v in value]
+    if isinstance(value, dict):
+        return {k: served(v) for k, v in value.items()}
+    return value
 # Seconds the driver has to list its tools (it takes about one): past them it is stopped, so a driver that never
 # answers fails the check instead of hanging it.
 DEADLINE = 60
@@ -104,7 +129,7 @@ def main():
     missing = [n for n in names if n not in tools]
     if missing:
         sys.exit(f"the driver lists no {', '.join(missing)}")
-    kept = [{f: tools[n][f] for f in FIELDS if f in tools[n]} for n in names]
+    kept = [served({f: tools[n][f] for f in FIELDS if f in tools[n]}) for n in names]
     if check:
         changed = [new["name"] for old, new in zip(current["tools"], kept) if old != new]
         if changed:

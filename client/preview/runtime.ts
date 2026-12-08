@@ -15,7 +15,27 @@ interface State {
   passkey: PasskeyAnswer;
 }
 
-const state: State = await (await fetch('/__preview/state')).json();
+const stateRead: Promise<State> = fetch('/__preview/state').then((answer) => answer.json());
+
+// The `update` scenario's newer release, answered here for what the page asks easi.run (update.svelte.ts): the mock's
+// release (all zeros) is the one before it. Every other scenario asks easi.run itself, which never names that one.
+const UPDATE: Record<string, unknown> = {
+  'https://easi.run/release.json': { commit: '1'.repeat(40), earlier: ['2'.repeat(40), '0'.repeat(40)] },
+  'https://easi.run/changelog.json': {
+    releases: [
+      { commit: '1'.repeat(40), date: '2026-12-08', changes: [{ en: 'Show in the sidebar when a newer release is out, and what it changes.' }, { en: 'Keep the keyboard on a page’s open form, never on the page behind it.' }] },
+      { commit: '2'.repeat(40), date: '2026-12-07', changes: [{ en: 'Chat with Antigravity too, beside Claude Code and Codex.' }] },
+    ],
+  },
+};
+const fetchOfPage = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (url in UPDATE && (await stateRead).id === 'update') return new Response(JSON.stringify(UPDATE[url]), { headers: { 'content-type': 'application/json' } });
+  return fetchOfPage(input, init);
+};
+
+const state: State = await stateRead;
 const translate = t as unknown as (key: string, params?: Record<string, string>) => string;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

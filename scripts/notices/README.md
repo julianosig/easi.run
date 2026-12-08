@@ -11,8 +11,8 @@ has no fallback until its files are checked and copied here again.
   License 2.0 as the same project's webauthn-rs carries it (the text names no copyright holder).
 - `kbkdf` 0.1.0-rc.1: its own directory in https://github.com/RustCrypto/KDFs holds no license file, so these are
   `hkdf/LICENSE-MIT` and `hkdf/LICENSE-APACHE` of that repository at a163784aa7d04b9496e3fb7afb56ef8fdeb35512.
-- `bollard-stubs` 1.53.1-rc.29.3.1: `LICENSE` of https://github.com/fussybeaver/bollard at
-  17c63341addd61d5d410a7e79444cfcf5e43a1f9, the repository whose `codegen/` publishes it.
+- `bollard-stubs` 1.57.0-rc.29.10.0: `LICENSE` of https://github.com/fussybeaver/bollard at
+  18aaad086e1ff2cd1c4c8d748ac3d1fff17746b6 (its tag v0.22.0), the repository whose `codegen/` publishes it.
 - `drm-fourcc` 2.2.0: `LICENSE` of https://github.com/danielzfranklin/drm-fourcc-rs at
   1ad1a978a9aaa78ff0016cc7013787e4d1d68682 (its text names no copyright holder; the crate's author is Daniel
   Franklin).
@@ -46,7 +46,7 @@ here is the MIT License with that author as the copyright holder.
   08bc0b7674e53239083988c961057fe59f6265e2).
 
 The Cua Driver's own texts, in `cua-driver-rs-<version>/`, are its repository's (https://github.com/trycua/cua at the
-release's tag `cua-driver-rs-v<version>`, 3f69010ccd901a04ecf7b009b2b95400c3cb4ab8 for 0.62.1):
+release's tag `cua-driver-rs-v<version>`, 418b74ee9f6664507666da503f5be497d2f6e6a5 for 0.73.4):
 `LICENSE.md` (MIT, the root license, which LICENSING.md says covers Cua Driver) and
 `libs/cua-driver/rust/THIRD_PARTY_NOTICES.md`, and `Inter-OFL.txt`, from
 `libs/cua-driver/rust/crates/cursor-overlay/assets/`, the license of the Inter font the binary embeds there. Its `rust-crates.md` is written from that tag's

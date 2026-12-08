@@ -21,6 +21,9 @@
   import ThemePicker from './ThemePicker.svelte';
   import { closeDialogs, focusRing } from './ui.ts';
   import { tip } from './tip.ts';
+  import { checkForUpdate, update } from './update.svelte.ts';
+  import UpdateNotice from './UpdateNotice.svelte';
+  import Dialog from './Dialog.svelte';
   import type { ProfileInfo, ProfileList } from './profiles.ts';
   import type { Proxy, ProxyList } from './proxies.ts';
   import { requests } from './requests.svelte.ts';
@@ -79,6 +82,13 @@
   let starter: StartSession | undefined = $state();
   /** The password asked to unlock the saved sessions (after a passkey's sign-in). */
   let unlocking = $state(false);
+  /** What a newer release changed, and how to update to it, in the screen's place. */
+  let updating = $state(false);
+  // At each view it shows beside, in case an earlier look could not reach easi.run (it looks once a page otherwise).
+  $effect(() => {
+    void [id, at];
+    checkForUpdate();
+  });
   /** What the start form shows while it is open: `new`, or the id of the saved session it resumes (see StartSession). */
   let starting: string | null = $state(null);
 
@@ -139,8 +149,9 @@
 
   /** The start dialog, for a new session or `resume`: what an earlier one said is behind. */
   function open(resume: ProfileInfo | null): void {
-    // Whatever else is open beside it (a page's dialog) goes first, so the form is the one in the screen's place.
-    closeDialogs();
+    // Whatever else is open beside it (a page's dialog) goes first, so the form is the one in the screen's place; one
+    // busy with what it sends stays, and the form waits for another click.
+    if (!closeDialogs()) return;
     unstarted = null;
     starter?.open(resume);
   }
@@ -287,7 +298,7 @@
     {/if}
     {#if profiles && !profiles.unlocked}
       <!-- Saved sessions locked (a passkey's sign-in): the password unlocks them, in the screen's place. -->
-      <button type="button" class="{item} mb-1 text-muted hover:bg-wash hover:text-ink" {@attach tip(expanded ? '' : t('sessions.unlock.title'))} onclick={() => (closeDialogs(), (unlocking = true))}
+      <button type="button" class="{item} mb-1 text-muted hover:bg-wash hover:text-ink" {@attach tip(expanded ? '' : t('sessions.unlock.title'))} onclick={() => closeDialogs() && (unlocking = true)}
         ><Icon d={ICONS.lock} class="size-4 shrink-0" /><span class={expanded ? 'truncate' : 'sr-only'}>{t('sessions.unlock.title')}</span></button
       >
     {/if}
@@ -303,7 +314,8 @@
             href={hashOf({ page: 'session', id: s.id })}
             onclick={(e) => {
               if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              closeDialogs();
+              // A form busy with what it sends stays, and the screen with it.
+              if (!closeDialogs()) return e.preventDefault();
               // The session already beside it: back to its screen, no new view.
               if (open) e.preventDefault();
               else fromSidebar();
@@ -313,7 +325,7 @@
           >
             {@render entry(nameOf(s), s.failed ? 'bg-bad' : s.help ? 'bg-you' : 'bg-good', s.failed ? t('sessions.status.failed') : s.help ? t('sessions.status.needsYou') : '', current)}
           </a>
-          {#if expanded && run}{@render action(ICONS.replay, t('session.list.replay', { name: nameOf(s) }), () => (closeDialogs(), (replaying = run)), false, true)}{/if}
+          {#if expanded && run}{@render action(ICONS.replay, t('session.list.replay', { name: nameOf(s) }), () => closeDialogs() && (replaying = run), false, true)}{/if}
           {#if expanded}
             {@render action(
               ICONS.power,
@@ -334,7 +346,7 @@
             {@attach tip(expanded && !p.removing && !p.unsaved ? '' : p.removing ? `${p.name}: ${t('sessions.chip.removing')}. ${t('sessions.removing.help')}` : p.unsaved ? `${p.name}: ${t('sessions.summary.unsaved')}` : p.name)}
             aria-current={marked ? 'page' : undefined}
             disabled={!fresh || resuming || p.removing}
-            onclick={() => (closeDialogs(), profiles?.unlocked ? open(p) : (unlocking = true))}
+            onclick={() => (profiles?.unlocked ? open(p) : closeDialogs() && (unlocking = true))}
           >
             {@render entry(
               p.name,
@@ -343,15 +355,27 @@
               marked,
             )}
           </button>
-          {#if expanded && run}{@render action(ICONS.replay, t('session.list.replay', { name: p.name }), () => (closeDialogs(), (replaying = run)), false, true)}{/if}
+          {#if expanded && run}{@render action(ICONS.replay, t('session.list.replay', { name: p.name }), () => closeDialogs() && (replaying = run), false, true)}{/if}
           {#if expanded}{@render action(ICONS.delete, t('sessions.delete', { name: p.name }), () => void removeSaved(p), p.removing)}{/if}
         </li>
       {/each}
     </ul>
     {#if (unstarted ?? error) && expanded}<p class="mt-2 px-2.5 text-xs font-semibold text-bad" role="alert">{(unstarted ?? error)?.()}</p>{/if}
   </div>
-  <!-- At the foot, always, under a line: the admin's pages, each beside this sidebar. -->
+  <!-- At the foot, always, under a line: a newer release when one is out, then the admin's pages, each beside this
+       sidebar. -->
   <div class="shrink-0 border-t border-line {expanded ? '' : 'flex flex-col items-center'}">
+    {#if update.latest}
+      <div class="w-full px-2 pt-2 {expanded ? '' : 'flex justify-center'}">
+        <button
+          type="button"
+          class="flex h-8 items-center gap-2 rounded-full bg-[light-dark(#e8eeff,#151d36)] text-[13px] font-semibold text-[light-dark(#1e40af,#9db4ff)] ring-1 ring-[light-dark(#c9d6fb,#22305a)] transition hover:bg-[light-dark(#dde6ff,#1a2444)] {expanded ? 'px-3' : 'w-8 justify-center'} {focusRing}"
+          {@attach tip(expanded ? '' : t('shell.update.pill'))}
+          onclick={() => closeDialogs() && (updating = true)}
+          ><span class="relative flex size-2 shrink-0"><span class="absolute inset-0 animate-ping rounded-full bg-current opacity-60 motion-reduce:hidden"></span><span class="relative size-2 rounded-full bg-current"></span></span><span class={expanded ? 'truncate' : 'sr-only'}>{t('shell.update.pill')}</span></button
+        >
+      </div>
+    {/if}
     <nav class="w-full px-2 py-2" aria-label={t('shell.nav')}>
       <ul class="space-y-0.5 {expanded ? '' : 'flex flex-col items-center'}">
         <!-- Replays are reached from each saved session's own button instead (its address, #replays, still opens them all). -->
@@ -365,7 +389,8 @@
               {@attach tip(expanded ? '' : t(`shell.page.${p}`))}
               onclick={(e) => {
                 if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                closeDialogs();
+                // A form busy with what it sends stays, and its page with it (its answer may hold a secret shown once).
+                if (!closeDialogs()) return e.preventDefault();
                 if (current) onReopen?.();
               }}
               ><Icon d={PAGE_ICONS[p]} class="size-4 shrink-0" /><span class={expanded ? 'truncate' : 'sr-only'}>{t(`shell.page.${p}`)}</span></a
@@ -378,6 +403,10 @@
 </aside>
 
 <Unlock bind:open={unlocking} subtitle={t('sessions.unlock.subtitle')} onUnlocked={() => void load()} {onLogin} />
+
+<Dialog bind:open={() => updating && update.latest !== null, (on) => (updating = on)} title={t('shell.update.title')} icon={ICONS.retry}>
+  <UpdateNotice onHidden={() => (updating = false)} />
+</Dialog>
 
 {#if replaying}
   {@const of = replaying.profile}

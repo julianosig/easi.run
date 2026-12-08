@@ -24,7 +24,7 @@
   "admin.ADMIN_OUTPUT.values": "WxH, pares, 320–1920 por 240–1080, e não um tamanho em que o SVT-AV1 falha (um lado 2–8 pixels acima de um múltiplo de 64, o outro 10–16).",
   "admin.ADMIN_OUTPUT.what": "O tamanho da tela de cada sessão, exceto as que a página do admin inicia, que usam um tamanho comum de desktop com o formato da tela em que são assistidas.",
   "admin.ADMIN_RELEASE.values": "Os 40 dígitos hexadecimais minúsculos de um commit; a demo o ignora.",
-  "admin.ADMIN_RELEASE.what": "A versão que a instalação executa: a página do admin passa a avisar, acima de todas as páginas, quando sai uma mais nova, lendo https://easi.run/release.json pelo navegador do administrador. Não definido, ela não avisa nada.",
+  "admin.ADMIN_RELEASE.what": "A versão que a instalação executa: a página do admin passa a avisar na barra lateral quando sai uma mais nova, lendo https://easi.run/release.json pelo navegador do administrador. Não definido, ela não avisa nada.",
   "admin.ADMIN_PASSKEY_VAULT.what": "O cofre de passkeys de onde vêm as passkeys dos agentes (docs/passkeys.md): um serviço HTTPS que você executa, que guarda as passkeys e decide qual token de agente pode usar qual. Não definido, os agentes não têm passkeys.",
   "admin.ADMIN_PASSKEY_VAULT.values": "Uma URL https:// com host e sem nome de usuário nem senha; o admin faz POST em /v1/passkeys/list, /get e /save abaixo dela.",
   "admin.ADMIN_PASSKEY_VAULT_TOKEN.what": "O bearer que o admin envia ao cofre de passkeys. Obrigatório com ADMIN_PASSKEY_VAULT.",

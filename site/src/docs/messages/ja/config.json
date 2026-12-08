@@ -24,7 +24,7 @@
   "admin.ADMIN_OUTPUT.values": "WxH、偶数、320〜1920 × 240〜1080。SVT-AV1 がクラッシュするサイズは不可です（一方の辺が 64 の倍数より 2〜8 ピクセル大きく、もう一方が 10〜16）。",
   "admin.ADMIN_OUTPUT.what": "管理画面のページが開始するセッション以外のすべてのセッションの画面サイズです。それらは、視聴される画面の形状に合わせた一般的なデスクトップサイズを使います。",
   "admin.ADMIN_RELEASE.values": "コミットの 40 桁の小文字の 16 進数。デモでは無視されます。",
-  "admin.ADMIN_RELEASE.what": "インストールが実行しているリリースです。管理ページは、新しいリリースが出ると、すべてのページの上部でそれを知らせます。その際、管理者のブラウザから https://easi.run/release.json を読み込みます。未設定の場合は何も知らせません。",
+  "admin.ADMIN_RELEASE.what": "インストールが実行しているリリースです。管理ページは、新しいリリースが出ると、サイドバーでそれを知らせます。その際、管理者のブラウザから https://easi.run/release.json を読み込みます。未設定の場合は何も知らせません。",
   "admin.ADMIN_PASSKEY_VAULT.what": "エージェントのパスキーの取得元となるパスキー保管庫（docs/passkeys.md）：あなたが運用する HTTPS サービスで、パスキーを保管し、どのエージェントトークンがどのパスキーを使えるかを決めます。未設定ならエージェントはパスキーを持ちません。",
   "admin.ADMIN_PASSKEY_VAULT.values": "ホストを含み、ユーザー名やパスワードを含まない https:// の URL。admin はその下の /v1/passkeys/list、/get、/save に POST します。",
   "admin.ADMIN_PASSKEY_VAULT_TOKEN.what": "admin がパスキー保管庫に送る bearer。ADMIN_PASSKEY_VAULT と併せて必須です。",

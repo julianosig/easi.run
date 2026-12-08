@@ -137,6 +137,9 @@ impl Vault {
                 if roots.is_empty() {
                     return Err("ADMIN_PASSKEY_VAULT_CA holds no certificate".into());
                 }
+                // ring has no post-quantum key exchange, for which rustls deprecates it; aws-lc-rs, which has, would bring a C
+                // toolchain into every image's build.
+                #[allow(deprecated)]
                 let provider = Arc::new(rustls::crypto::ring::default_provider());
                 let config = rustls::ClientConfig::builder_with_provider(provider)
                     .with_safe_default_protocol_versions()

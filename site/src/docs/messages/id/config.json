@@ -24,7 +24,7 @@
   "admin.ADMIN_OUTPUT.values": "WxH, genap, 320–1920 kali 240–1080, dan bukan ukuran yang membuat SVT-AV1 crash (satu sisi 2–8 piksel melewati kelipatan 64, sisi lainnya 10–16).",
   "admin.ADMIN_OUTPUT.what": "Ukuran layar setiap sesi kecuali yang dimulai halaman admin, yang memakai ukuran desktop umum dengan bentuk yang sama seperti layar tempat sesi itu ditonton.",
   "admin.ADMIN_RELEASE.values": "40 digit heksadesimal huruf kecil dari sebuah commit; demo mengabaikannya.",
-  "admin.ADMIN_RELEASE.what": "Rilis yang dijalankan instalasi: halaman admin lalu memberitahukan, di atas setiap halaman, saat rilis yang lebih baru tersedia, dengan membaca https://easi.run/release.json dari browser administrator. Jika tidak diatur, halaman admin tidak memberitahukan apa pun.",
+  "admin.ADMIN_RELEASE.what": "Rilis yang dijalankan instalasi: halaman admin lalu memberitahukan di bilah sisinya saat rilis yang lebih baru tersedia, dengan membaca https://easi.run/release.json dari browser administrator. Jika tidak diatur, halaman admin tidak memberitahukan apa pun.",
   "admin.ADMIN_PASSKEY_VAULT.what": "Brankas passkey tempat passkey agen berasal (docs/passkeys.md): layanan HTTPS yang Anda jalankan, yang menyimpan passkey dan menentukan token agen mana yang boleh memakai yang mana. Jika tidak diatur, agen tidak punya passkey.",
   "admin.ADMIN_PASSKEY_VAULT.values": "URL https:// dengan host dan tanpa nama pengguna atau kata sandi; admin mengirim POST ke /v1/passkeys/list, /get, dan /save di bawahnya.",
   "admin.ADMIN_PASSKEY_VAULT_TOKEN.what": "Bearer yang dikirim admin ke brankas passkey. Wajib bersama ADMIN_PASSKEY_VAULT.",

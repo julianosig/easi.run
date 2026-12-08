@@ -4,8 +4,8 @@ Measured 2026-10-18 on one x86-64 host (Linux 6.12, Docker 29.9, Yama `ptrace_sc
 `cua-driver-rs` 0.36.0, Debian Chromium 155.0.8059.79 (Wayland, kiosk, software rendering), and this repository's
 compositor. The probes ran in throwaway containers; the hardened topology is proven again by the security tests
 (`tests/tests/security.rs`). The browser image has since moved to Google Chrome in an ordinary window (kiosk only
-with `BROWSER_KIOSK=1`), and the pinned driver to `cua-driver-rs` 0.62.1, built from its source (commit
-`3f69010ccd901a04ecf7b009b2b95400c3cb4ab8`) with four changes, below: the probes were not run again with them, and the
+with `BROWSER_KIOSK=1`), and the pinned driver to `cua-driver-rs` 0.73.4, built from its source (commit
+`418b74ee9f6664507666da503f5be497d2f6e6a5`) with three changes, below: the probes were not run again with them, and the
 agents end-to-end tests (`tests/tests/agents.rs`) drive that browser through that driver's desktop tools.
 
 That driver is compiled once for each version, commit and set of patches (the root Dockerfile's `driver` target) and
@@ -227,11 +227,10 @@ The resulting design choice: DevTools is a per-session choice, off by default.
   and that tab's page, attached to as a read attaches to it, without running anything in a page or selecting a tab; a
   Chrome that does not say leaves the answer as the release's. A window title that, a moment behind, holds another
   tab's title alone still names that tab, as in the release.
-  Another (`scripts/patches/cua-driver-deep-replies.patch`, trycua/cua#8340, in the release since 0.72.0) is in
-  how a read takes DevTools' description of the page's document, which nests two JSON levels for each of the page's.
-  Past about 63, the release's JSON parser gave up on it, and the read waited out its 20 seconds before answering
+  Another, made here first and in the release since 0.72.0 (trycua/cua#8340), is in how a read takes DevTools'
+  description of the page's document, which nests two JSON levels for each of the page's. Past about 63, the release's JSON parser gave up on it, and the read waited out its 20 seconds before answering
   from its bounded-depth read (`snapshot.complete` false); past about 150, Chrome refuses to write it, and the release
-  passed that on as a refusal to read the page (`browser_route_unavailable`). The patch parses up to 512 levels, so the
+  passed that on as a refusal to read the page (`browser_route_unavailable`). It now parses up to 512 levels, so the
   first reads at once and whole, and when Chrome refuses, a `semantic_v2` read takes the bounded-depth read at once
   (`snapshot.complete` false) while a `dom_refs_v1` read still refuses.
   `agents::a_deeply_nested_page_reads_at_once` checks both depths against the running stack.

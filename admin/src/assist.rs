@@ -145,6 +145,21 @@ impl Assist {
         if tool != "type_text" {
             return Route::Driver;
         }
+        // What the driver would type of it: unless the call asks for it literally, without a trailing run of an agent's
+        // own protocol closing tags (its `literal` argument), and with them the space they end (a `\r` included). The
+        // driver drops them too, but looks again for each tag's opener in all that precedes it: what it gets has none.
+        // As the driver reads it, which takes a string saying true (in any case, spaces around it) for true too.
+        let literal = match arguments.get("literal") {
+            Some(Value::Bool(literal)) => *literal,
+            Some(Value::String(said)) => said.trim().eq_ignore_ascii_case("true"),
+            _ => false,
+        };
+        if let Some(Value::String(text)) = arguments.get_mut("text")
+            && !literal
+        {
+            let kept = without_protocol_tags(text).len();
+            text.truncate(kept);
+        }
         // The driver sends a window's text to the display whole, whatever pause the call asks: only into the focused
         // application, a desktop call that names no process either way it can, does it keep the pause.
         let focused = focused_desktop(arguments);
@@ -157,11 +172,15 @@ impl Assist {
             return Route::Driver;
         }
         let Some(pid) = self.pid(arguments) else { return Route::Driver };
-        match arguments.get_mut("text") {
-            Some(Value::String(text)) if beyond_driver(text) && text.len() > MAX_TEXT => Route::TooLong,
-            Some(Value::String(text)) if beyond_driver(text) => Route::Text { text: std::mem::take(text), pid },
-            _ => Route::Driver,
+        let Some(Value::String(text)) = arguments.get_mut("text") else { return Route::Driver };
+        // What is left that the driver can type, nothing included, it types itself.
+        if !beyond_driver(text) {
+            return Route::Driver;
         }
+        if text.len() > MAX_TEXT {
+            return Route::TooLong;
+        }
+        Route::Text { text: std::mem::take(text), pid }
     }
 
     /// The process a call targets: the one it names, else the one its element's snapshot was read of.
@@ -475,6 +494,73 @@ fn focused_desktop(arguments: &Value) -> bool {
 
 /// Whether the driver's injection client refuses `text` for its characters alone: one outside printable ASCII, tab and
 /// newline, and no control character (which the display types for nobody: the driver's refusal says so).
+/// The closing tags of agents' tool-call formats that the driver drops from the end of a text to type (its
+/// `text_sanitize`, Cua Driver 0.73.4): an agent sometimes leaks them past its call's parameter.
+const PROTOCOL_TAGS: &[&str] = &[
+    "text",
+    "parameter",
+    "invoke",
+    "function_calls",
+    "function_call",
+    "tool_use",
+    "tool_call",
+    "antml:parameter",
+    "antml:invoke",
+    "antml:function_calls",
+];
+
+/// `text` without the trailing run of [`PROTOCOL_TAGS`] closing tags (and the space between and before them) that no
+/// opening tag of the same name earlier in it balances, as the driver types it; `text` itself when it ends otherwise.
+/// Each name's openers are looked for once, in the whole text, so a long run of tags costs no more than its length.
+fn without_protocol_tags(text: &str) -> &str {
+    if !text.trim_end().ends_with('>') {
+        return text;
+    }
+    // ASCII lowercase keeps every byte where it was.
+    let lower = text.to_ascii_lowercase();
+    // Where each name's first opening tag starts, as one that a `>` or a space follows.
+    let first_opener = |needle: &str| {
+        lower.match_indices(needle).map(|(at, _)| at).find(|at| {
+            // A byte as the driver reads it: as the character of that number (a vertical tab, U+0085 and U+00A0
+            // included), the way its own check does.
+            lower
+                .as_bytes()
+                .get(at + needle.len())
+                .is_some_and(|next| *next == b'>' || char::from(*next).is_whitespace())
+        })
+    };
+    let mut firsts: Vec<(String, Option<usize>)> = Vec::new();
+    let mut kept = text.trim_end();
+    let mut stripped = false;
+    while let Some(head) = kept.strip_suffix('>') {
+        let Some(open) = head.rfind("</") else { break };
+        let name = &head[open + 2..];
+        if name.is_empty() || name.chars().any(char::is_whitespace) {
+            break;
+        }
+        if !PROTOCOL_TAGS.iter().any(|tag| name.eq_ignore_ascii_case(tag)) {
+            break;
+        }
+        let needle = format!("<{}", name.to_ascii_lowercase());
+        let first = match firsts.iter().find(|(seen, _)| *seen == needle) {
+            Some((_, first)) => *first,
+            None => {
+                let first = first_opener(&needle);
+                firsts.push((needle.clone(), first));
+                first
+            }
+        };
+        // Balanced by an opening tag before it: one wholly before it, or one it ends right after (as the driver reads
+        // what precedes it, where nothing follows that one).
+        if first.is_some_and(|at| at + needle.len() <= open) || lower[..open].ends_with(&needle) {
+            break;
+        }
+        kept = head[..open].trim_end();
+        stripped = true;
+    }
+    if stripped { kept } else { text }
+}
+
 fn beyond_driver(text: &str) -> bool {
     let typable = |c: char| c == '\n' || c == '\t' || (c.is_ascii() && !c.is_ascii_control());
     !text.chars().all(typable) && !text.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
@@ -836,6 +922,17 @@ fn key_answered(said: String, focused: bool) -> Value {
 pub(crate) mod tests {
     use super::*;
 
+    #[test]
+    fn a_text_typed_for_the_driver_loses_an_agents_trailing_protocol_tags_as_the_driver_would() {
+        let (text, invoke) = ("\x3c/text\x3e", "\x3c/invoke\x3e");
+        assert_eq!(without_protocol_tags(&format!("Olá mundo\n{text}\n{invoke}\n")), "Olá mundo");
+        // Balanced by an opening tag earlier in it, or not an agent's: kept as it is.
+        let balanced = format!("\x3ctext\x3eolá{text}");
+        assert_eq!(without_protocol_tags(&balanced), balanced);
+        assert_eq!(without_protocol_tags("olá \x3c/div\x3e"), "olá \x3c/div\x3e");
+        assert_eq!(without_protocol_tags("olá  "), "olá  ");
+    }
+
     /// The driver's answer to a `type_text` it typed `n` characters of.
     /// As the pinned driver's projection gives it (measured end to end): its summary in the structured result too.
     pub(crate) fn typed_answer(n: usize) -> Value {
@@ -858,6 +955,36 @@ pub(crate) mod tests {
     fn routed(assist: &Assist, mut arguments: Value) -> (Route, Value) {
         let route = assist.route("type_text", &mut arguments);
         (route, arguments)
+    }
+
+    #[tokio::test]
+    async fn an_agents_trailing_protocol_tags_never_reach_the_display_unless_asked_literally() {
+        let (assist, _lines, _dir) = on_display("tags", "ok");
+        let tag = "\x3c/text\x3e";
+        let (route, _) = routed(&assist, json!({"pid": 7, "text": format!("olá{tag}")}));
+        assert_eq!(route, Route::Text { text: "olá".into(), pid: 7 });
+        let (route, _) = routed(&assist, json!({"pid": 7, "text": format!("olá{tag}"), "literal": true}));
+        assert_eq!(route, Route::Text { text: format!("olá{tag}"), pid: 7 });
+        // Nothing left beyond the driver: it types the rest itself, dropping the tags as it does.
+        assert_eq!(routed(&assist, json!({"pid": 7, "text": format!("\u{a0}{tag}")})).0, Route::Driver);
+        // A carriage return the driver cannot type goes with the space the tags end.
+        let (route, _) = routed(&assist, json!({"pid": 7, "text": format!("Olá\r\n{tag}\r\n")}));
+        assert_eq!(route, Route::Text { text: "Olá".into(), pid: 7 });
+        // A run of a megabyte of tags takes no longer than its length.
+        let many = format!("olá{}", tag.repeat(150_000));
+        let began = std::time::Instant::now();
+        assert_eq!(without_protocol_tags(&many), "olá");
+        assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
+        // What the driver gets has them dropped too, whatever the route.
+        let (route, sent) = routed(&assist, json!({"pid": 7, "text": format!("ok{tag}")}));
+        assert_eq!((route, sent["text"].as_str()), (Route::Driver, Some("ok")));
+        // An opener the driver sees as one (a vertical tab after its name) keeps the closing tag.
+        let opened = format!("Olá\x3ctext\u{b}{tag}");
+        assert_eq!(without_protocol_tags(&opened), opened);
+        // Within the limit once the tags are dropped.
+        let long = format!("{}{}", "é".repeat(MAX_TEXT / 2), tag.repeat(8));
+        assert!(long.len() > MAX_TEXT);
+        assert!(matches!(routed(&assist, json!({"pid": 7, "text": long})).0, Route::Text { .. }));
     }
 
     #[tokio::test]

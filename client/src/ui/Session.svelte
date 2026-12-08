@@ -1153,7 +1153,7 @@
      Sessions); in the demo it sits in a ring that says who holds control, and framed by a page it fills the frame: that
      page draws the frame's edge, only the ring shows. -->
 {#if !demo && !waitingForResume}<SessionList {id} bind:side onLogin={() => onExit('login')} onLogout={() => void signOut()} onCloseOpen={close} />{/if}
-<main class="fixed inset-0 grid place-items-center bg-wash {framer ? 'p-[3px]' : demo ? 'p-2' : ''}" style:left="{waitingForResume ? 0 : side}px" inert={covering.count > 0}>
+<main class="fixed inset-0 grid place-items-center bg-wash {framer ? 'p-[3px]' : demo ? 'p-2' : ''}" style:left="{waitingForResume ? 0 : side}px" inert={covering.count > 0} data-follows-covering>
   <div class="relative" bind:clientWidth={screenWidth} bind:clientHeight={screenHeight}>
     <div
       class="relative overflow-hidden bg-void {pictured ? '' : 'opacity-0'} {!demo

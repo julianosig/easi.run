@@ -24,7 +24,7 @@
   "admin.ADMIN_OUTPUT.values": "WxH，偶数，范围为 320–1920 × 240–1080，且不能是 SVT-AV1 会崩溃的尺寸（一边超出 64 的倍数 2–8 像素，另一边超出 10–16 像素）。",
   "admin.ADMIN_OUTPUT.what": "除管理页面启动的会话外，每个会话的屏幕尺寸；管理页面启动的会话采用与观看屏幕形状相符的常见桌面尺寸。",
   "admin.ADMIN_RELEASE.values": "一个提交的 40 位小写十六进制数字；演示站忽略此项。",
-  "admin.ADMIN_RELEASE.what": "安装所运行的发布版本：设置后，每当有更新的发布版本，管理页面会在每个页面顶部提示，为此会从管理员的浏览器读取 https://easi.run/release.json。未设置时不作提示。",
+  "admin.ADMIN_RELEASE.what": "安装所运行的发布版本：设置后，每当有更新的发布版本，管理页面会在侧边栏中提示，为此会从管理员的浏览器读取 https://easi.run/release.json。未设置时不作提示。",
   "admin.ADMIN_PASSKEY_VAULT.what": "智能体的 passkey 所来自的 passkey 保管库（docs/passkeys.md）：一个由你运行的 HTTPS 服务，保管 passkey，并决定哪个智能体令牌可以使用哪个。未设置时，智能体没有 passkey。",
   "admin.ADMIN_PASSKEY_VAULT.values": "带主机、不含用户名或密码的 https:// URL；admin 会向其下的 /v1/passkeys/list、/get 和 /save 发送 POST。",
   "admin.ADMIN_PASSKEY_VAULT_TOKEN.what": "admin 发送给 passkey 保管库的 bearer。与 ADMIN_PASSKEY_VAULT 一起时必填。",

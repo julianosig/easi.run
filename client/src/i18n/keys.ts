@@ -708,6 +708,7 @@ export interface MessageParams {
   "shell.update.copy": Record<string, never>;
   "shell.update.earlier": Record<string, never>;
   "shell.update.hide": Record<string, never>;
+  "shell.update.pill": Record<string, never>;
   "shell.update.text": Record<string, never>;
   "shell.update.title": Record<string, never>;
   "timeline.ask.allowed": { name: string | number };

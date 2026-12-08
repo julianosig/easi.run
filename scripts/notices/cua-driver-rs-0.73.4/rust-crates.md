@@ -1,6 +1,6 @@
 # Rust crates linked into cua-driver
 
-342 packages. Each text below is shipped by the packages listed above it.
+341 packages. Each text below is shipped by the packages listed above it.
 Each package's source, as published, is at the address beside it (where the Mozilla Public License, for one, requires it to be available).
 
 ## Packages
@@ -325,7 +325,6 @@ Each package's source, as published, is at the address beside it (where the Mozi
 - x11 2.21.0: MIT; source: https://crates.io/api/v1/crates/x11/2.21.0/download
 - x11rb 0.13.2: MIT OR Apache-2.0; source: https://crates.io/api/v1/crates/x11rb/0.13.2/download
 - x11rb-protocol 0.13.2: MIT OR Apache-2.0; source: https://crates.io/api/v1/crates/x11rb-protocol/0.13.2/download
-- xkbcommon 0.9.0: MIT; source: https://crates.io/api/v1/crates/xkbcommon/0.9.0/download
 - xkeysym 0.2.1: MIT OR Apache-2.0 OR Zlib; source: https://crates.io/api/v1/crates/xkeysym/0.2.1/download
 - yoke 0.8.2: Unicode-3.0; source: https://crates.io/api/v1/crates/yoke/0.8.2/download
 - zbus 5.16.0: MIT; source: https://crates.io/api/v1/crates/zbus/5.16.0/download
@@ -14724,38 +14723,6 @@ DEALINGS IN THE SOFTWARE.
 
 ```text
 Copyright 2019 x11rb Contributers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
----
-
-- xkbcommon 0.9.0 (MIT): LICENSE
-
-```text
-Copyright (c) 2016 Remi Thebault <remi.thebault@gmail.com>
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated

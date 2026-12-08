@@ -3,7 +3,6 @@
   // page marked), and the page in the screen's place beside it, where its dialogs open too (Dialog.svelte).
   import { setContext, type Snippet } from 'svelte';
   import SessionList from './SessionList.svelte';
-  import UpdateNotice from './UpdateNotice.svelte';
   import type { Page } from './route.ts';
 
   let {
@@ -35,7 +34,6 @@
   <SessionList bind:side at={page} {onLogin} {onLogout} {onReopen} />
   <main style:padding-left="{side}px">
     <div class="mx-auto max-w-4xl px-4 pb-10 pt-8 sm:px-8 md:pt-12 lg:px-12">
-      <UpdateNotice />
       {@render children()}
     </div>
   </main>

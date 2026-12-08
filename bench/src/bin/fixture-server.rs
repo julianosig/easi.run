@@ -36,6 +36,9 @@ fn tls(name: &str) -> Result<(rustls::ServerConfig, rcgen::CertifiedKey<rcgen::K
     let certified = rcgen::generate_simple_self_signed(vec![name.to_owned()]).map_err(|e| e.to_string())?;
     let cert = certified.cert.der().clone();
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(certified.signing_key.serialize_der().into());
+    // ring has no post-quantum key exchange, for which rustls deprecates it; aws-lc-rs, which has, would bring a C
+    // toolchain into every image's build.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -79,6 +82,9 @@ async fn main() -> Result<(), String> {
     std::fs::write(SPKI_FILE, &spki).map_err(|e| e.to_string())?;
     let cert = certified.cert.der().clone();
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(certified.signing_key.serialize_der().into());
+    // ring has no post-quantum key exchange, for which rustls deprecates it; aws-lc-rs, which has, would bring a C
+    // toolchain into every image's build.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

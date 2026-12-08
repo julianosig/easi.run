@@ -24,7 +24,7 @@
   "admin.ADMIN_OUTPUT.values": "WxH, pair, 320–1920 sur 240–1080, et une taille que SVT-AV1 ne fait pas planter (un côté à 2–8 pixels au-delà d’un multiple de 64, l’autre à 10–16).",
   "admin.ADMIN_OUTPUT.what": "La taille d’écran de toutes les sessions, sauf celles que la page d’administration démarre, qui prennent une taille de bureau courante, de la forme de l’écran sur lequel elles sont regardées.",
   "admin.ADMIN_RELEASE.values": "Les 40 chiffres hexadécimaux en minuscules d’un commit ; la démo l’ignore.",
-  "admin.ADMIN_RELEASE.what": "La version qu’exécute l’installation : la page de l’admin indique alors, en haut de chaque page, quand une version plus récente est disponible, en lisant https://easi.run/release.json depuis le navigateur de l’administrateur. Non défini, elle n’indique rien.",
+  "admin.ADMIN_RELEASE.what": "La version qu’exécute l’installation : la page de l’admin indique alors dans sa barre latérale quand une version plus récente est disponible, en lisant https://easi.run/release.json depuis le navigateur de l’administrateur. Non défini, elle n’indique rien.",
   "admin.ADMIN_PASSKEY_VAULT.what": "Le coffre de passkeys d’où viennent les passkeys des agents (docs/passkeys.md) : un service HTTPS que vous exécutez, qui garde les passkeys et décide quel jeton d’agent peut utiliser laquelle. Non défini, les agents n’ont pas de passkeys.",
   "admin.ADMIN_PASSKEY_VAULT.values": "Une URL https:// avec un hôte, sans nom d’utilisateur ni mot de passe ; l’admin envoie des POST à /v1/passkeys/list, /get et /save sous elle.",
   "admin.ADMIN_PASSKEY_VAULT_TOKEN.what": "Le bearer que l’admin envoie au coffre de passkeys. Obligatoire avec ADMIN_PASSKEY_VAULT.",

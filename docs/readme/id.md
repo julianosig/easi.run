@@ -380,7 +380,7 @@ setiap instalasi. Masing-masing membawa, di `/usr/share/doc/easi.run`, lisensi i
 lisensi serta pemberitahuan dari apa yang dibawanya.
 
 Driver agen adalah [Cua Driver](https://github.com/trycua/cua) (MIT), dibangun dari kode sumber rilis resminya pada
-commit yang dipatok, dengan empat perubahan:
+commit yang dipatok, dengan tiga perubahan:
 [`scripts/patches/cua-driver-occlusion.patch`](../../scripts/patches/cua-driver-occlusion.patch), yang membaca halaman
 padat sekitar lima belas kali lebih cepat daripada rilis resminya (bagian pertamanya, seperti yang diminta agen; seluruh
 halaman enam sampai sepuluh kali), dengan setiap elemen tetap sama ([benchmark](../benchmark.md#agent-page-reads)), dan
@@ -390,9 +390,6 @@ judul itu, padahal rilis resminya tidak menyebut satu pun, dan
 [`scripts/patches/cua-driver-editable-value.patch`](../../scripts/patches/cua-driver-editable-value.patch), yang
 menampilkan isi kolom teks berlabel di sebuah halaman (yang diketik agen ke dalamnya) dalam pembacaan jendelanya,
 padahal rilis resminya tidak menampilkan apa pun, dan tidak pernah menampilkan teks kolom kata sandi.
-Yang keempat, [`scripts/patches/cua-driver-deep-replies.patch`](../../scripts/patches/cua-driver-deep-replies.patch)
-(dari trycua/cua#8340, ada di rilis resmi sejak 0.72.0), membaca halaman yang bersarang sekitar 63 hingga 150 tingkat
-seketika dan utuh, padahal rilis resminya menunggu 20 detik untuk mendapatkan sebagiannya saja.
 Driver ini dikompilasi sekali untuk setiap versi, commit, dan kumpulan patch, lalu diterbitkan sebagai
 `ghcr.io/julianosig/easi.run-driver`, yang membawa patch-patch itu di samping binernya; build image agen menolak driver
 yang dibangun dengan resep lain, dan `--build-arg CUA_DRIVER=driver` mengompilasinya langsung di dalam build.

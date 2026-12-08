@@ -322,7 +322,11 @@ async fn resolve(docker: &Docker, name: &str, reference: &str) -> Result<String,
     if !image::local_tag(reference) {
         return Ok(reference.to_owned());
     }
-    let id = docker.inspect_image(reference).await.map_err(|e| format!("{name}: {reference}: {e}"))?.id;
+    let id = docker
+        .inspect_image(reference, None::<bollard::query_parameters::InspectImageOptions>)
+        .await
+        .map_err(|e| format!("{name}: {reference}: {e}"))?
+        .id;
     let id = id.ok_or(format!("{name}: {reference} has no image id"))?;
     tracing::info!(variable = name, tag = reference, %id, "resolved a local tag to its image id");
     Ok(id)

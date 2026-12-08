@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use display_protocol::browser::DOWNLOAD_DIR;
 use wayland_client::Connection as Wayland;
 use zbus::message::Header;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::files::protocol::easi_files_v1::EasiFilesV1;
 
@@ -46,13 +46,14 @@ struct Browser {
 pub struct Shared {
     files: EasiFilesV1,
     wayland: Wayland,
-    bus: OnceLock<zbus::blocking::Connection>,
+    /// What the portal's thread is to do on the bus for the others (see [`Work`]).
+    work: OnceLock<zruntime::mpmc::Sender<Work>>,
     /// The Chromium process the launcher started last; callers must descend from it.
     browser: Mutex<Browser>,
     pending: Mutex<HashMap<u32, Pending>>,
     next: Mutex<u32>,
-    /// Answers to send right after their call returns, by one thread: (caller, request object, the file's URI).
-    answers: Mutex<Option<std::sync::mpsc::SyncSender<Answer>>>,
+    /// Answers to send right after their call returns, in turn: (caller, request object, the file's URI, its filter).
+    answers: OnceLock<zruntime::mpmc::Sender<Answer>>,
     /// Names handed out for saves, with when, until the file arrives (see [`reserve_name`]).
     pub saves: Mutex<HashMap<String, std::time::Instant>>,
 }
@@ -62,11 +63,11 @@ impl Shared {
         Arc::new(Shared {
             files,
             wayland,
-            bus: OnceLock::new(),
+            work: OnceLock::new(),
             browser: Mutex::new(Browser::default()),
             pending: Mutex::new(HashMap::new()),
             next: Mutex::new(0),
-            answers: Mutex::new(None),
+            answers: OnceLock::new(),
             saves: Mutex::new(HashMap::new()),
         })
     }
@@ -89,10 +90,15 @@ impl Shared {
             self.files.close_chooser(*chooser);
         }
         let _ = self.wayland.flush();
-        if let Some(bus) = self.bus.get() {
-            for (_, pending) in stale {
-                let _ = bus.object_server().remove::<Request, _>(pending.handle.as_str());
-            }
+        for (_, pending) in stale {
+            self.send(Work::Remove(pending.handle));
+        }
+    }
+
+    /// Has the portal's thread do `work` on the bus; nothing before the portal serves.
+    fn send(&self, work: Work) {
+        if let Some(sender) = self.work.get() {
+            let _ = sender.try_send(work);
         }
     }
 
@@ -106,16 +112,23 @@ impl Shared {
     /// The display finished the chooser: answer with the chosen files, or cancelled.
     pub fn finish(&self, chooser: u32, done: bool) {
         let Some(pending) = self.pending.lock().unwrap().remove(&chooser) else { return };
-        let Some(bus) = self.bus.get() else { return };
         let uris =
             if done { pending.paths.iter().map(|p| display_protocol::file_uri(p)).collect() } else { Vec::new() };
-        respond(bus, &pending.caller, pending.handle.as_str(), uris, None);
-        let _ = bus.object_server().remove::<Request, _>(pending.handle.as_str());
+        self.send(Work::Finish { caller: pending.caller, handle: pending.handle, uris });
     }
 }
 
+/// What the other threads have the portal's do on the bus, which only it drives (zbus runs a connection's work on the
+/// thread that awaits it).
+enum Work {
+    /// Answer a chooser's caller with the files chosen (cancelled when none), then remove its request object.
+    Finish { caller: String, handle: String, uris: Vec<String> },
+    /// Remove a request object whose chooser is gone.
+    Remove(String),
+}
+
 /// A save's answer: who asked, its request object, the file's URI, and the filter it was saved as.
-type Answer = (String, String, String, Option<OwnedValue>);
+type Answer = (String, String, String, Option<OwnedVariant>);
 
 /// The extension of a page saved as one file (MHTML), and the pattern Chromium's filter for it lists.
 pub const SINGLE_FILE: &str = ".mhtml";
@@ -139,13 +152,13 @@ fn glob_extension(glob: &str) -> Option<String> {
 
 /// Chromium's filter for a page saved as one file, among the `filters` it offers (`a(sa(us))`: a name, then
 /// (kind, pattern) pairs, kind 0 a glob); none unless one's glob names the extension `mhtml`.
-fn single_file_filter(options: &HashMap<&str, Value<'_>>) -> Option<OwnedValue> {
-    let Some(Value::Array(filters)) = options.get("filters") else { return None };
+fn single_file_filter(options: &HashMap<&str, Variant<'_>>) -> Option<OwnedVariant> {
+    let Some(Variant::Array(filters)) = options.get("filters") else { return None };
     filters.iter().find_map(|filter| {
-        let Value::Structure(fields) = filter else { return None };
-        let [_, Value::Array(patterns)] = fields.fields() else { return None };
+        let Variant::Structure(fields) = filter else { return None };
+        let [_, Variant::Array(patterns)] = fields.fields() else { return None };
         let single = patterns.iter().any(|pattern| match pattern {
-            Value::Structure(p) => matches!(p.fields(), [Value::U32(0), Value::Str(glob)]
+            Variant::Structure(p) => matches!(p.fields(), [Variant::U32(0), Variant::Str(glob)]
                 if glob_extension(glob.as_str()).as_deref() == Some(&SINGLE_FILE[1..])),
             _ => false,
         });
@@ -165,50 +178,77 @@ fn single_file_name(name: &str) -> String {
 }
 
 /// Answers `caller`'s request at `handle`: with `uris` (and the filter chosen, if any), or cancelled when there are none.
-fn respond(
-    bus: &zbus::blocking::Connection,
-    caller: &str,
-    handle: &str,
-    uris: Vec<String>,
-    filter: Option<OwnedValue>,
-) {
-    let mut results: HashMap<&str, Value<'_>> = HashMap::new();
+async fn respond(bus: &zbus::Connection, caller: &str, handle: &str, uris: Vec<String>, filter: Option<OwnedVariant>) {
+    let mut results: HashMap<&str, Variant<'_>> = HashMap::new();
     let code: u32 = if uris.is_empty() {
         1
     } else {
-        results.insert("uris", Value::from(uris));
+        results.insert("uris", Variant::from(uris));
         if let Some(filter) = filter {
-            results.insert("current_filter", Value::from(filter));
+            results.insert("current_filter", Variant::from(filter));
         }
         0
     };
-    let _ = bus.emit_signal(Some(caller), handle, "org.freedesktop.portal.Request", "Response", &(code, results));
+    let _ = bus.emit_signal(Some(caller), handle, "org.freedesktop.portal.Request", "Response", &(code, results)).await;
 }
 
-/// Serves the portal on the session bus at `address`.
+/// Serves the portal on the session bus at `address`, from a thread of its own, once its name is owned.
 pub fn serve(shared: Arc<Shared>, address: &str) -> Result<(), String> {
-    let bus = zbus::blocking::connection::Builder::address(address)
-        .and_then(|b| b.serve_at(PATH, Portal { shared: shared.clone() }))
-        .and_then(|b| b.name(NAME))
-        .map(|b| b.allow_name_replacements(false).replace_existing_names(false))
-        .and_then(|b| b.build())
-        .map_err(|e| format!("file chooser portal: {e}"))?;
-    let _ = shared.bus.set(bus);
-    // Save answers go out from one thread, a few calls at most behind; a full queue refuses the save instead.
-    let (send, receive) = std::sync::mpsc::sync_channel::<Answer>(MAX_SAVES);
-    *shared.answers.lock().unwrap() = Some(send);
-    let answering = shared.clone();
+    let (work, working) = zruntime::mpmc::unbounded::<Work>();
+    // Save answers go out a few calls at most behind; a full queue refuses the save instead.
+    let (answers, answering) = zruntime::mpmc::bounded::<Answer>(std::num::NonZeroUsize::new(MAX_SAVES).unwrap());
+    let _ = shared.work.set(work);
+    let _ = shared.answers.set(answers);
+    let (ready, serving) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+    let address = address.to_owned();
     std::thread::Builder::new()
-        .name("portal-answers".into())
+        .name("portal".into())
         .spawn(move || {
-            for (caller, handle, uri, filter) in receive {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-                let Some(bus) = answering.bus.get() else { continue };
-                respond(bus, &caller, &handle, vec![uri], filter);
-            }
+            zbus::block_on(async move {
+                let built = zbus::connection::Builder::address(address.as_str())
+                    .serve_at(PATH, Portal { shared: shared.clone() })
+                    .name(NAME)
+                    .allow_name_replacements(false)
+                    .replace_existing_names(false)
+                    .build();
+                let bus = match built.await {
+                    Ok(bus) => bus,
+                    Err(e) => {
+                        let _ = ready.send(Err(format!("file chooser portal: {e}")));
+                        return;
+                    }
+                };
+                let _ = ready.send(Ok(()));
+                let saving = bus.clone();
+                zruntime::spawn(async move {
+                    while let Ok((caller, handle, uri, filter)) = answering.recv().await {
+                        // After the reply to its call, which Chromium waits for before it listens for the answer.
+                        sleep(std::time::Duration::from_millis(20)).await;
+                        respond(&saving, &caller, &handle, vec![uri], filter).await;
+                    }
+                })
+                .detach();
+                while let Ok(work) = working.recv().await {
+                    let handle = match work {
+                        Work::Finish { caller, handle, uris } => {
+                            respond(&bus, &caller, &handle, uris, None).await;
+                            handle
+                        }
+                        Work::Remove(handle) => handle,
+                    };
+                    let _ = bus.object_server().remove::<Request, _>(handle.as_str()).await;
+                }
+            })
         })
         .map_err(|e| format!("file chooser portal: {e}"))?;
-    Ok(())
+    serving.recv().map_err(|_| "file chooser portal: its thread ended".to_owned())?
+}
+
+/// Waits `duration` on the runtime of the thread awaiting it.
+async fn sleep(duration: std::time::Duration) {
+    if let Some(runtime) = zruntime::SharedRuntime::running() {
+        runtime.sleep(duration).await;
+    }
 }
 
 struct Portal {
@@ -232,13 +272,8 @@ impl Request {
         // The display stops asking the person.
         self.shared.files.close_chooser(self.chooser);
         let _ = self.shared.wayland.flush();
-        // An object cannot remove itself while it answers a call: another thread does, right after.
-        let shared = self.shared.clone();
-        let _ = std::thread::Builder::new().name("portal-close".into()).spawn(move || {
-            if let Some(bus) = shared.bus.get() {
-                let _ = bus.object_server().remove::<Request, _>(pending.handle.as_str());
-            }
-        });
+        // An object cannot remove itself while it answers a call: the portal's loop does, right after.
+        self.shared.send(Work::Remove(pending.handle));
         Ok(())
     }
 }
@@ -253,7 +288,7 @@ async fn admitted(
     shared: &Shared,
     header: &Header<'_>,
     connection: &zbus::Connection,
-    options: &HashMap<&str, Value<'_>>,
+    options: &HashMap<&str, Variant<'_>>,
 ) -> zbus::fdo::Result<(String, String, u64)> {
     let caller = header.sender().ok_or_else(|| refused("no sender"))?.to_owned();
     let credentials =
@@ -268,7 +303,7 @@ async fn admitted(
         return Err(refused("only Chromium may ask for files"));
     }
     let token = match options.get("handle_token") {
-        Some(Value::Str(token))
+        Some(Variant::Str(token))
             if token.len() <= 64 && token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') =>
         {
             token.to_string()
@@ -340,9 +375,9 @@ impl Portal {
         #[zbus(connection)] connection: &zbus::Connection,
         _parent_window: &str,
         _title: &str,
-        options: HashMap<&str, Value<'_>>,
+        options: HashMap<&str, Variant<'_>>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
-        let flag = |name: &str| matches!(options.get(name), Some(Value::Bool(true)));
+        let flag = |name: &str| matches!(options.get(name), Some(Variant::Bool(true)));
         if flag("directory") {
             return Err(zbus::fdo::Error::NotSupported("choosing a directory".into()));
         }
@@ -388,11 +423,11 @@ impl Portal {
         #[zbus(connection)] connection: &zbus::Connection,
         _parent_window: &str,
         _title: &str,
-        options: HashMap<&str, Value<'_>>,
+        options: HashMap<&str, Variant<'_>>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         let (caller, handle, _) = admitted(&self.shared, &header, connection, &options).await?;
         let suggested = match options.get("current_name") {
-            Some(Value::Str(name)) => name.to_string(),
+            Some(Variant::Str(name)) => name.to_string(),
             _ => String::new(),
         };
         let filter = single_file_filter(&options);
@@ -401,7 +436,7 @@ impl Portal {
             .ok_or_else(|| zbus::fdo::Error::Failed("no free name".into()))?;
         let uri = display_protocol::file_uri(&format!("{DOWNLOAD_DIR}/{name}"));
         // Answered right away (Chromium listens on the request object before it calls): no one is asked.
-        let queued = match self.shared.answers.lock().unwrap().as_ref() {
+        let queued = match self.shared.answers.get() {
             Some(answers) => answers.try_send((caller, handle.clone(), uri, filter)).is_ok(),
             None => false,
         };
@@ -417,7 +452,7 @@ impl Portal {
         &self,
         _parent_window: &str,
         _title: &str,
-        _options: HashMap<&str, Value<'_>>,
+        _options: HashMap<&str, Variant<'_>>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         Err(zbus::fdo::Error::NotSupported("saving goes through downloads".into()))
     }
@@ -469,19 +504,19 @@ mod tests {
         };
         // Chromium's "Save as" of a page, its names in the browser's language, each extension's letters as pairs.
         let (html, single) = (["*.[hH][tT][mM][lL]", "*.[hH][tT][mM]"], ["*.[mM][hH][tT][mM][lL]"]);
-        let filters = Value::from(vec![
+        let filters = Variant::from(vec![
             filter("Página da Web, somente HTML", &html),
             filter("Página da Web, arquivo único", &single),
             filter("Página da Web, completa", &html),
         ]);
-        let options: HashMap<&str, Value<'_>> = HashMap::from([("filters", filters)]);
+        let options: HashMap<&str, Variant<'_>> = HashMap::from([("filters", filters)]);
         let chosen = single_file_filter(&options).expect("the single-file filter");
-        assert_eq!(Value::from(chosen), Value::from(filter("Página da Web, arquivo único", &single)));
+        assert_eq!(Variant::from(chosen), Variant::from(filter("Página da Web, arquivo único", &single)));
         assert_eq!(glob_extension("*.mhtml").as_deref(), Some("mhtml"));
         assert_eq!(glob_extension("*.[mM]ht[mX]l"), None);
         // A download's own "Save as" offers no such filter: answered as before.
-        let options: HashMap<&str, Value<'_>> =
-            HashMap::from([("filters", Value::from(vec![filter("PDF", &["*.pdf"])]))]);
+        let options: HashMap<&str, Variant<'_>> =
+            HashMap::from([("filters", Variant::from(vec![filter("PDF", &["*.pdf"])]))]);
         assert!(single_file_filter(&options).is_none());
         assert!(single_file_filter(&HashMap::new()).is_none());
         assert_eq!(single_file_name("Static article.html"), "Static article.mhtml");

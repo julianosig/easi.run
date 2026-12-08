@@ -261,6 +261,7 @@ export const SCENARIOS: Scenario[] = [
   { id: 'passkey-untrusted', group: 'Second step', title: 'Passkey: certificate not trusted', world: (w) => (loggedOut(w, true, true), (w.passkey = 'untrusted')), steps: [...password, { press: 'account.second.passkey.switch' }] },
   // The admin.
   { id: 'home', group: 'Home', title: 'The home: the last session watched', note: 'No page named: the session last watched in this browser while it runs, else one asking for you, else the first running. The sidebar’s Settings tab holds the pages.', world: () => {} },
+  { id: 'update', group: 'Home', title: 'A newer release is out: the pill above the pages', note: 'The pill opens what changed and the command, in the screen’s place.', world: () => {} },
   { id: 'home-empty', group: 'Home', title: 'The home with nothing running: the form, in the screen’s place', world: (w) => (w.sessions = []) },
   { id: 'sessions', group: 'Admin', title: 'Sessions: running and saved, in the sidebar', note: 'Each running one opens beside it; a saved one opens the form that resumes it; New session opens the form. Hover an entry to close or delete it; the Settings tab opens the other pages.', world: () => {} },
   { id: 'sessions-new', group: 'Admin', title: 'Starting a session', world: () => {}, steps: [{ press: 'sessions.new' }] },

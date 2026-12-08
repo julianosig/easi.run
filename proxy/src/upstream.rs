@@ -40,10 +40,17 @@ impl Target<'_> {
     }
 }
 
+/// The TLS provider: ring, which has no post-quantum key exchange, for which rustls deprecates it; aws-lc-rs, which has,
+/// would bring a C toolchain into every image's build.
+#[allow(deprecated)]
+fn ring() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
 /// The public roots both the upstream's TLS and the DNS-over-HTTPS resolver verify against.
 pub fn tls_config(alpn: &[&[u8]]) -> io::Result<Arc<rustls::ClientConfig>> {
     let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    let mut config = rustls::ClientConfig::builder_with_provider(ring())
         .with_safe_default_protocol_versions()
         .map_err(io::Error::other)?
         .with_root_certificates(roots)
@@ -265,7 +272,7 @@ pub(crate) mod fixtures {
             rcgen::generate_simple_self_signed(names.iter().map(|n| n.to_string()).collect::<Vec<_>>()).unwrap();
         let cert = certified.cert.der().clone();
         let key = rustls::pki_types::PrivateKeyDer::try_from(certified.signing_key.serialize_der()).unwrap();
-        let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        let config = rustls::ServerConfig::builder_with_provider(super::ring())
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()
@@ -279,7 +286,7 @@ pub(crate) mod fixtures {
         let mut roots = rustls::RootCertStore::empty();
         roots.add_parsable_certificates(cert);
         Arc::new(
-            rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            rustls::ClientConfig::builder_with_provider(super::ring())
                 .with_safe_default_protocol_versions()
                 .unwrap()
                 .with_root_certificates(roots)

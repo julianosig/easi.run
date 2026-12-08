@@ -372,7 +372,7 @@ Each carries, in `/usr/share/doc/easi.run`, this license, where its source is, a
 it ships.
 
 The agent's driver is the [Cua Driver](https://github.com/trycua/cua) (MIT), built from its release's source at a pinned
-commit with four changes: [`scripts/patches/cua-driver-occlusion.patch`](scripts/patches/cua-driver-occlusion.patch),
+commit with three changes: [`scripts/patches/cua-driver-occlusion.patch`](scripts/patches/cua-driver-occlusion.patch),
 which reads a dense page about fifteen times faster than the release (its first piece, as an agent asks it; the whole
 page six to ten times), element for element the same ([benchmark](docs/benchmark.md#agent-page-reads)), and
 [`scripts/patches/cua-driver-active-tab.patch`](scripts/patches/cua-driver-active-tab.patch), which names a window's
@@ -381,9 +381,6 @@ the release names none, and
 [`scripts/patches/cua-driver-editable-value.patch`](scripts/patches/cua-driver-editable-value.patch), which shows what a
 page's labelled text field holds (what an agent typed into it) in a read of its window, where the release shows nothing,
 and never a password field's text.
-A fourth, [`scripts/patches/cua-driver-deep-replies.patch`](scripts/patches/cua-driver-deep-replies.patch) (from
-trycua/cua#8340, released in 0.72.0), reads a page nested about 63 to 150 levels deep at once and whole, where the
-release waits 20 seconds for part of it.
 It is compiled once for each version, commit and set of patches, and published as
 `ghcr.io/julianosig/easi.run-driver`, which carries those patches beside the binary; the agent image's build refuses a
 driver built from any other recipe, and `--build-arg CUA_DRIVER=driver` compiles it in place instead.

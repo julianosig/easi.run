@@ -375,7 +375,7 @@ navegador não traz o Google Chrome, que cada instalação adiciona por conta pr
 inclui.
 
 O driver do agente é o [Cua Driver](https://github.com/trycua/cua) (MIT), compilado do código-fonte da versão oficial
-num commit fixado, com quatro alterações:
+num commit fixado, com três alterações:
 [`scripts/patches/cua-driver-occlusion.patch`](../../scripts/patches/cua-driver-occlusion.patch), que lê uma página
 densa cerca de quinze vezes mais rápido que a versão oficial (a primeira parte, como um agente a pede; a página inteira,
 de seis a dez vezes), elemento por elemento igual ([benchmark](../benchmark.md#agent-page-reads)), e
@@ -385,9 +385,6 @@ reconhecida sem eles, onde a versão oficial não indica nenhuma, e
 [`scripts/patches/cua-driver-editable-value.patch`](../../scripts/patches/cua-driver-editable-value.patch), que mostra
 numa leitura da janela o que um campo de texto com rótulo de uma página contém (o que um agente digitou nele), onde a
 versão oficial não mostra nada, e nunca o texto de um campo de senha.
-A quarta, [`scripts/patches/cua-driver-deep-replies.patch`](../../scripts/patches/cua-driver-deep-replies.patch) (de
-trycua/cua#8340, na versão oficial desde a 0.72.0), lê na hora e por inteiro uma página aninhada a entre uns 63 e 150
-níveis de profundidade, onde a versão oficial espera 20 segundos para obter só uma parte.
 Ele é compilado uma vez para cada versão, commit e
 conjunto de patches, e publicado como `ghcr.io/julianosig/easi.run-driver`, que traz esses patches junto do binário; o
 build da imagem do agente recusa um driver compilado com outra receita, e `--build-arg CUA_DRIVER=driver` o compila no

@@ -636,7 +636,11 @@ impl Controller {
         if let (Role::Proxy, Some(upstream)) = (role, &spec.egress) {
             return self.start_proxy_with(cid, upstream).await;
         }
-        self.docker.start_container(cid, None).await.map_err(|e| docker_error(&format!("start {}", role.name()), e))
+        self.docker
+            .start_container(cid, None)
+            .await
+            .map(drop)
+            .map_err(|e| docker_error(&format!("start {}", role.name()), e))
     }
 
     /// Starts the session's proxy and gives it its upstream on standard input (never the environment, which

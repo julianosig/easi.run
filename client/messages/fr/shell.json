@@ -10,6 +10,7 @@
   "page.sessions": "Sessions",
   "page.replays": "Relectures",
   "update.title": "Une nouvelle version d’easi.run est sortie",
+  "update.pill": "Mise à jour disponible",
   "update.text": "Lancez ceci sur le serveur pour mettre à jour. Les sessions en cours peuvent s’arrêter ; les sessions enregistrées et les réglages restent.",
   "update.changes": "Nouveautés",
   "update.earlier": "Afficher les changements précédents",

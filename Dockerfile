@@ -15,15 +15,15 @@ ARG BROWSER_BASE=browser-base
 # (scripts/driver.sh), so that no other build compiles it again. CUA_DRIVER names what the agent image takes it from:
 # that image by digest, or the `driver` stage, which builds it here (`--build-arg CUA_DRIVER=driver`). Its recipe is
 # the version and commit below and the patches in scripts/patches; the agent image refuses a driver built from another.
-ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.62.1-3f69010ccd90-39c609143ebc@sha256:ddecc90ace6ec26d5b503ca3164a844defb6f76e90af4ed48292d2afd9e80bbb
-ARG CUA_DRIVER_VERSION=0.62.1
-ARG CUA_DRIVER_COMMIT=3f69010ccd901a04ecf7b009b2b95400c3cb4ab8
+ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.73.4-418b74ee9f66-c0f9729f7112@sha256:bd6186ad087687befed9cfc4c6f4505670278d76cd0fcdb57ec12b53ae077565
+ARG CUA_DRIVER_VERSION=0.73.4
+ARG CUA_DRIVER_COMMIT=418b74ee9f6664507666da503f5be497d2f6e6a5
 
 # The workspace as cargo reads it: its manifest and lock file, every member's manifest, sources and build script (cargo
 # loads each member, built or not), the patched dependencies, and the Wayland protocol the crates generate code from;
 # so a change to the client, a test, or a fixture leaves the stages below cached. display/Dockerfile and
 # bench/Dockerfile copy the same.
-FROM docker.io/library/rust:1.100.1-trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5 AS workspace
+FROM docker.io/library/rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS workspace
 WORKDIR /src
 COPY --parents Cargo.toml Cargo.lock admin/Cargo.toml admin/src affinity/Cargo.toml affinity/src agent/Cargo.toml \
     agent/src bench/Cargo.toml bench/src browser/launch/Cargo.toml browser/launch/build.rs browser/launch/src \
@@ -40,7 +40,7 @@ RUN /skeleton.sh /src
 # The runtime programs' dependencies, compiled from the skeleton into this stage's own layer (no cache mount): a CI
 # runner keeps image layers between runs but no cargo target directory, so a source change then compiles the
 # workspace's crates alone. The skeleton's own crates are cleaned away, so none of them stands in for the real one.
-FROM docker.io/library/rust:1.100.1-trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5 AS deps
+FROM docker.io/library/rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS deps
 WORKDIR /src
 COPY --from=skeleton /src ./
 RUN --mount=type=cache,id=cargo-registry-main,target=/usr/local/cargo/registry,sharing=locked \
@@ -95,7 +95,7 @@ RUN set -eu; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y -
     mv google-chrome-stable_*_amd64.deb google-chrome-stable.deb
 
 # The admin web application and its client.
-FROM docker.io/library/node:26@sha256:6d0ae40489ede3f88e546051a5cfb39e4f84390909f8966590da1956b37ad65c AS client
+FROM docker.io/library/node:26@sha256:7cac8c49096be811e6fd4b965ace0998580f863837b09ad882cc236c461ac48a AS client
 WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -114,7 +114,7 @@ COPY scripts/notices /src/scripts/notices
 RUN python3 /src/scripts/notices.py npm /src/notices/npm-packages.md /src/client
 
 # The base of every Rust server's image: the C runtime its binaries link, no shell, no package manager.
-FROM gcr.io/distroless/cc-debian13@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44 AS runtime
+FROM gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0 AS runtime
 
 FROM runtime AS admin
 COPY --from=build /out/admin /usr/local/bin/admin
@@ -141,15 +141,10 @@ ENTRYPOINT ["/usr/local/bin/admin"]
 # - cua-driver-editable-value.patch: a window read gives a labelled text field of a page (an input, a text area, the
 #   address bar) what it holds as its value, which Chrome says through the field's text and editable state rather than
 #   the editable-text interface the release looks for (trycua/cua#8517, kept to text fields, and a text area's lines
-#   kept on its row); a password field's text is never shown;
-# - cua-driver-deep-replies.patch: a read of a page nested past about 63 levels comes at once and whole, where
-#   DevTools' description of it was too deep for the release's JSON parser (the read waited out its 20 seconds, then
-#   answered from its bounded-depth read, incomplete); past about 150 levels, which Chrome refuses to describe, a
-#   `semantic_v2` read takes that bounded-depth read at once (incomplete, and saying so) where the release refused it,
-#   and a `dom_refs_v1` read still refuses (trycua/cua#8340, released in 0.72.0).
+#   kept on its row); a password field's text is never shown.
 # The source is the release's tag by its commit, which names every byte fetched, and of it only the driver's
 # workspace and what its build reads beside it.
-FROM docker.io/library/rust:1.100.1-trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5 AS driver-build
+FROM docker.io/library/rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS driver-build
 ARG CUA_DRIVER_VERSION
 ARG CUA_DRIVER_COMMIT
 RUN apt-get update \
@@ -177,7 +172,7 @@ RUN for patch in /tmp/patches/cua-driver-*.patch; do git apply "$patch" || exit 
 FROM scratch AS driver
 COPY --from=driver-build /cua/ /cua/
 COPY scripts/patches/ /cua/patches/
-COPY scripts/notices/cua-driver-rs-0.62.1/ /usr/share/doc/easi.run/cua-driver/
+COPY scripts/notices/cua-driver-rs-0.73.4/ /usr/share/doc/easi.run/cua-driver/
 
 # The driver the agent image takes (CUA_DRIVER, above), only if it was built from this file's recipe: a version, a
 # commit or a patch changed here without the image published of them fails the build, and names the way out.
@@ -222,7 +217,7 @@ COPY --from=build --chmod=0111 /out/agent-mcp /usr/local/bin/agent-mcp
 COPY --from=build --chmod=0111 /out/agent-idle /usr/local/bin/agent-idle
 # The Cua Driver's own license and third-party notices, and those of the crates it links (scripts/notices/README.md).
 COPY --from=build /out/notices/agent/ /usr/share/doc/easi.run/
-COPY scripts/notices/cua-driver-rs-0.62.1/ /usr/share/doc/easi.run/cua-driver/
+COPY scripts/notices/cua-driver-rs-0.73.4/ /usr/share/doc/easi.run/cua-driver/
 USER 10005:10005
 ENTRYPOINT ["/usr/local/bin/agent-idle"]
 

@@ -1,8 +1,8 @@
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/binding.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/binding.rs
-index f63930d4e..8f0025f71 100644
+index 36a7944..1db9126 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/binding.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/binding.rs
-@@ -90,10 +90,13 @@ fn title_matches(native_title: &str, candidate_title: &str) -> bool {
+@@ -92,10 +92,13 @@ fn title_matches(native_title: &str, candidate_title: &str) -> bool {
  }
  
  /// Prove the selected page in one already-correlated browser window without
@@ -20,7 +20,7 @@ index f63930d4e..8f0025f71 100644
  pub fn selected_tab_target_id<'a>(
      native_title: &str,
      candidates: &'a [CdpWindowCandidate],
-@@ -151,6 +154,35 @@ fn window_representatives(
+@@ -153,6 +156,35 @@ fn window_representatives(
      representatives
  }
  
@@ -56,7 +56,7 @@ index f63930d4e..8f0025f71 100644
  /// Correlate `native` against `candidates` with unique-or-refuse
  /// semantics. `tolerance` is in device pixels (see [`Rect::approx_eq`]).
  pub fn correlate(
-@@ -159,17 +191,7 @@ pub fn correlate(
+@@ -161,17 +193,7 @@ pub fn correlate(
      tolerance: f64,
  ) -> BindingOutcome {
      let candidates = window_representatives(&native.title, candidates);
@@ -76,21 +76,19 @@ index f63930d4e..8f0025f71 100644
      match bounds_matches.len() {
          1 if bounds_matches[0].cdp_window_id.is_some() => BindingOutcome::Bound {
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/engine.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/engine.rs
-index d7a980bcb..40d960b2b 100644
+index 8f9b792..9dab9df 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/engine.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/engine.rs
-@@ -38,8 +38,8 @@ use uuid::Uuid;
- use crate::session::register_scoped_fallible_session_end_hook;
+@@ -39,7 +39,7 @@ use crate::session::register_scoped_fallible_session_end_hook;
  
  use super::binding::{
--    cardinality_exact_candidate, correlate, selected_tab_target_id, BindingOutcome,
--    CdpWindowCandidate,
-+    cardinality_exact_candidate, correlate, selected_tab_target_id, title_broke_a_bounds_tie,
-+    BindingOutcome, CdpWindowCandidate,
+     cardinality_exact_candidate, correlate, correlate_with_native_windows, selected_tab_target_id,
+-    BindingOutcome, CdpWindowCandidate,
++    title_broke_a_bounds_tie, BindingOutcome, CdpWindowCandidate,
  };
- use super::cdp_ws::{CdpConnection, CdpPool, SharedSocketRelease};
- use super::grant::{ExistingProfileGrant, ExistingProfileGrants, GrantLookup};
-@@ -1485,8 +1485,20 @@ impl BrowserEngine {
+ use super::cdp_ws::{CdpConnection, CdpPool};
+ use super::grant::{Attachment, ExistingProfileGrant, ExistingProfileGrants, GrantLookup};
+@@ -1770,8 +1770,20 @@ impl BrowserEngine {
          // Tabs = page targets living in the bound CDP window. Selection is a
          // separate proof from native-window correlation: a representative CDP
          // target is only a window handle and must never be reported as active.
@@ -112,7 +110,7 @@ index d7a980bcb..40d960b2b 100644
          let mut tabs = IndexMap::new();
          for c in candidates.iter().filter(|c| match candidate.cdp_window_id {
              Some(window_id) => c.cdp_window_id == Some(window_id),
-@@ -1500,7 +1512,9 @@ impl BrowserEngine {
+@@ -1785,7 +1797,9 @@ impl BrowserEngine {
                      cdp_target_id: c.cdp_target_id.clone(),
                      title: c.title.clone(),
                      url: c.url.clone(),
@@ -123,7 +121,7 @@ index d7a980bcb..40d960b2b 100644
                      generation: grant.as_ref().map_or(0, |grant| grant.generation),
                      snapshots: HashMap::new(),
                  },
-@@ -2970,6 +2984,184 @@ impl BrowserEngine {
+@@ -3297,6 +3311,184 @@ impl BrowserEngine {
      }
  }
  

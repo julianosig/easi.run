@@ -46,6 +46,7 @@ ROOT = RUNNER.parents[1]
 RELEASE_SHA256 = {
     "0.56.9": "b5605436262e7ceaaea45d138f6794d952a01d2c91c9ab94ba083071610c56d5",
     "0.62.1": "2900f9860f62e9d95994243f68695fb08d930800d1e7045ca5d98c16023631c0",
+    "0.73.4": "173d5d473374457231f88721dd50781495e7cd297ab3f4c417c4713932e5435e",
 }
 RELEASE_URL = ("https://github.com/trycua/cua/releases/download/cua-driver-rs-v{v}/"
                "cua-driver-rs-{v}-linux-x86_64-binary.tar.gz")

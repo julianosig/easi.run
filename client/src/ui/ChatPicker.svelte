@@ -62,8 +62,12 @@
     return () => removeEventListener('easi-close-dialogs', shut);
   });
 
+  /** Which showing of the Add form is open: an answer to one left since (back to the list, or closed), arriving late,
+   * changes nothing. */
+  let addForm = 0;
   $effect(() => {
     if (!adding) {
+      addForm += 1;
       product = null;
       email = '';
     }
@@ -72,20 +76,29 @@
     if (product) emailField?.focus();
   });
 
+  /** Which opening of the picker is showing: an answer read for an earlier one, arriving late, changes nothing. */
+  let opening = 0;
+  /** Reads the accounts; false when the picker closed, or closed and opened again, before the answer came. */
   const read = async () => {
+    const asked = opening;
     try {
-      accounts = (await api<{ accounts: ChatAccount[] }>('GET', '/api/chat-accounts')).accounts;
+      const listed = (await api<{ accounts: ChatAccount[] }>('GET', '/api/chat-accounts')).accounts;
+      if (asked !== opening || !open) return false;
+      accounts = listed;
     } catch (e) {
+      if (asked !== opening || !open) return false;
       error = errorOf(e);
     }
+    return true;
   };
   $effect(() => {
     if (open) {
+      opening += 1;
       error = null;
       loaded = false;
-      void read().then(() => {
-        // Closed meanwhile (the sidebar chose something): a late answer opens nothing.
-        if (!open) return;
+      void read().then((current) => {
+        // Closed meanwhile (the sidebar chose something), or opened again since: a late answer opens nothing.
+        if (!current) return;
         loaded = true;
         if (accounts.length === 0) adding = true;
       });
@@ -96,13 +109,18 @@
   async function connect(e: SubmitEvent) {
     e.preventDefault();
     error = null;
+    const [asked, form, chose] = [opening, addForm, product];
+    // Left meanwhile (back to the programs or the list, the picker closed by the sidebar, or opened again): the account
+    // is added, if it was, and nothing else changes, the form now showing included.
+    const left = () => asked !== opening || form !== addForm || chose !== product || !open || !adding;
     try {
       const account = await api<ChatAccount>('POST', '/api/chat-accounts', { name: email, product });
+      if (left()) return;
       email = '';
-      await read();
+      if (!(await read()) || left()) return;
       await start(account);
     } catch (failure) {
-      error = errorOf(failure);
+      if (!left()) error = errorOf(failure);
     }
   }
 
@@ -111,8 +129,7 @@
     error = null;
     try {
       await api('DELETE', `/api/chat-accounts/${account.id}`);
-      await read();
-      if (open && accounts.length === 0) {
+      if ((await read()) && accounts.length === 0) {
         managing = false;
         adding = true;
       }
@@ -253,7 +270,7 @@
         <button
           type="button"
           class="{pill} {pillQuiet} pl-4 pr-5"
-          onclick={() => (product = null)}
+          onclick={() => ((product = null), (addForm += 1))}
           ><Icon d={ICONS.back} class="size-4 transition group-hover:-translate-x-0.5" />{t('chat.back')}</button
         >
         <button

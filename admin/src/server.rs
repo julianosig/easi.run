@@ -660,6 +660,9 @@ mod tests {
             for cert in rustls::pki_types::CertificateDer::pem_slice_iter(&pem) {
                 roots.add(cert.unwrap()).unwrap();
             }
+            // ring has no post-quantum key exchange, for which rustls deprecates it; aws-lc-rs, which has, would bring a C
+            // toolchain into every image's build.
+            #[allow(deprecated)]
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             let mut config = rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()

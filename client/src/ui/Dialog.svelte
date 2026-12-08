@@ -9,7 +9,7 @@
   import { ICONS } from './icons.ts';
   import { getContext, type Snippet, untrack } from 'svelte';
   import { t } from '../i18n/index.svelte.ts';
-  import { cover } from './covering.svelte.ts';
+  import { cover, holdInert } from './covering.svelte.ts';
   import Icon from './Icon.svelte';
 
   let {
@@ -30,6 +30,32 @@
   const session = getContext<(() => { name: string; host: string } | null) | undefined>('dialog-session');
   const about = $derived(inPlace ? (session?.() ?? null) : null);
 
+  /** Makes inert what `d` covers in the page's `<main>`, beside the sidebar, which stays as it is. A page's own dialog
+   * opens inside it, among the page's controls: every element beside `d` or one of its ancestors there, including
+   * those the page adds while it is open. A dialog opened from the sidebar, outside it, covers the whole `<main>`
+   * (a session's, marked, follows `covering` itself). The function it returns gives back exactly what it took. */
+  function inertBeside(d: HTMLElement): () => void {
+    const given = new Map<HTMLElement, () => void>();
+    const take = (element: HTMLElement) => given.has(element) || given.set(element, holdInert(element));
+    const main = d.closest('main');
+    if (!main) {
+      document.querySelectorAll<HTMLElement>('main:not([data-follows-covering])').forEach(take);
+      return () => given.forEach((giveBack) => giveBack());
+    }
+    const sweep = () => {
+      for (let node: HTMLElement = d; node !== main && node.parentElement; node = node.parentElement) {
+        for (const other of node.parentElement.children) if (other !== node && other instanceof HTMLElement) take(other);
+      }
+    };
+    sweep();
+    const watch = new MutationObserver(sweep);
+    watch.observe(main, { childList: true, subtree: true });
+    return () => {
+      watch.disconnect();
+      given.forEach((giveBack) => giveBack());
+    };
+  }
+
   $effect(() => {
     const d = dialog;
     if (!d || !open) return;
@@ -39,13 +65,19 @@
     // Not modal beside the sidebar: what it covers is made inert instead (covering.svelte.ts).
     // Counted outside what this effect follows: counting reads the count, which would run it again.
     const uncover = inPlace ? untrack(cover) : () => {};
+    const release = inPlace ? inertBeside(d) : () => {};
     // In place, the sidebar closes it (see `closeDialogs`), and Escape, which a dialog shown so does not hear itself.
     const shut = () => (open = false);
+    // One whose form is busy keeps itself open (its `open` stays), and says so (see `closeDialogs`).
+    const dismissed = (e: Event) => {
+      shut();
+      if (open && e instanceof CustomEvent) (e.detail as { refused: boolean }).refused = true;
+    };
     // Read once the key has gone all the way: Svelte hands a control's own keydown (`onkeydown`) to it from the page's
     // root, after this listener, and a list inside that closes on Escape says so by preventing the default.
     const escape = (e: KeyboardEvent) => e.key === 'Escape' && setTimeout(() => !e.defaultPrevented && shut());
     if (inPlace) {
-      addEventListener('easi-close-dialogs', shut);
+      addEventListener('easi-close-dialogs', dismissed);
       d.addEventListener('keydown', escape);
     }
     // Into a form's first field to type in, when it has one; its close button otherwise. A search for a choice (a
@@ -53,11 +85,15 @@
     d.querySelector<HTMLElement>('input:not([type=checkbox]):not([role=combobox]):not([data-optional]), select:not([data-optional]), textarea')?.focus();
     return () => {
       uncover();
-      removeEventListener('easi-close-dialogs', shut);
+      release();
+      removeEventListener('easi-close-dialogs', dismissed);
       d.removeEventListener('keydown', escape);
+      // Back to what opened it, unless it went away meanwhile, or the focus is already elsewhere than in this one (in
+      // the panel that took its place).
+      const focused = document.activeElement;
+      const ours = focused === null || focused === document.body || d.contains(focused);
       if (d.open) d.close();
-      // Back to what opened it, unless it went away meanwhile.
-      if (opener?.isConnected) opener.focus();
+      if (ours && opener?.isConnected) opener.focus();
     };
   });
 </script>
