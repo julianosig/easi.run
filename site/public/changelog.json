@@ -1,6 +1,64 @@
 {
   "releases": [
     {
+      "commit": "d68be5208b12d2928b18b4792e8061c79d9c2b5a",
+      "date": "2026-12-08",
+      "changes": [
+        {
+          "en": "Chat with Meta's Muse Code too, beside Claude Code, Codex and Antigravity: add an account from a session's chat, sign in inside the terminal with the link and code it shows, and it works in that session's browser, picking up the last conversation it had in the session's folder.",
+          "pt-BR": "Converse também com o Muse Code, da Meta, ao lado do Claude Code, do Codex e do Antigravity: adicione uma conta pelo chat de uma sessão, entre no terminal com o link e o código que ele mostra, e ele trabalha no navegador dessa sessão, retomando a última conversa que teve na pasta da sessão.",
+          "es": "Chatea también con Muse Code, de Meta, junto a Claude Code, Codex y Antigravity: añade una cuenta desde el chat de una sesión, inicia sesión en la terminal con el enlace y el código que muestra, y trabaja en el navegador de esa sesión, retomando la última conversación que tuvo en la carpeta de la sesión.",
+          "fr": "Discutez aussi avec Muse Code, de Meta, à côté de Claude Code, Codex et Antigravity : ajoutez un compte depuis le chat d'une session, connectez-vous dans le terminal avec le lien et le code qu'il affiche, et il travaille dans le navigateur de cette session, en reprenant la dernière conversation qu'il a eue dans le dossier de la session.",
+          "de": "Chatte jetzt auch mit Muse Code von Meta, neben Claude Code, Codex und Antigravity: Füge im Chat einer Sitzung ein Konto hinzu, melde dich im Terminal mit dem angezeigten Link und Code an, und es arbeitet im Browser dieser Sitzung und setzt die letzte Unterhaltung im Ordner der Sitzung fort.",
+          "id": "Mengobrol juga dengan Muse Code dari Meta, di samping Claude Code, Codex, dan Antigravity: tambahkan akun dari chat sebuah sesi, masuk di terminal dengan tautan dan kode yang ditampilkannya, lalu ia bekerja di browser sesi itu dan melanjutkan percakapan terakhirnya di folder sesi tersebut.",
+          "hi": "अब Claude Code, Codex और Antigravity के साथ Meta के Muse Code से भी चैट करें: किसी सेशन की चैट से अकाउंट जोड़ें, टर्मिनल में उसके दिखाए लिंक और कोड से साइन इन करें, और वह उसी सेशन के ब्राउज़र में काम करता है, सेशन के फ़ोल्डर में अपनी आखिरी बातचीत से आगे बढ़ते हुए।",
+          "ja": "Claude Code、Codex、Antigravity に加えて、Meta の Muse Code ともチャットできるようになりました。セッションのチャットからアカウントを追加し、表示されるリンクとコードでターミナル内でサインインすると、そのセッションのブラウザーで作業し、セッションのフォルダーでの前回の会話から続けます。",
+          "ko": "이제 Claude Code, Codex, Antigravity와 함께 Meta의 Muse Code와도 채팅할 수 있어요. 세션 채팅에서 계정을 추가하고 터미널에 표시되는 링크와 코드로 로그인하면, 그 세션의 브라우저에서 작업하며 세션 폴더에서 나눈 마지막 대화를 이어 가요.",
+          "ru": "Теперь можно общаться и с Muse Code от Meta, наряду с Claude Code, Codex и Antigravity: добавьте учётную запись в чате сеанса, войдите в терминале по показанной ссылке и коду, и он будет работать в браузере этого сеанса, продолжая последний разговор в папке сеанса.",
+          "zh-CN": "现在除了 Claude Code、Codex 和 Antigravity，还可以与 Meta 的 Muse Code 聊天：在会话的聊天中添加账户，在终端里用它显示的链接和代码登录，它就会在该会话的浏览器中工作，并接着它在会话文件夹中的上一次对话继续。"
+        },
+        {
+          "en": "When a newer release is out, a pill above the pages in the sidebar says so; it opens what changed and the command that updates, and hiding it lasts until the next release.",
+          "pt-BR": "Quando sai uma versão nova, um selo acima das páginas na barra lateral avisa; ele abre o que mudou e o comando que atualiza, e ocultá-lo vale até a próxima versão.",
+          "es": "Cuando sale una versión nueva, una etiqueta sobre las páginas en la barra lateral lo avisa; abre lo que cambió y el comando que actualiza, y ocultarla dura hasta la próxima versión.",
+          "fr": "Quand une nouvelle version sort, une pastille au-dessus des pages dans la barre latérale le signale ; elle ouvre ce qui a changé et la commande de mise à jour, et la masquer vaut jusqu'à la version suivante.",
+          "de": "Wenn eine neuere Version erscheint, zeigt ein Hinweis über den Seiten in der Seitenleiste es an; er öffnet, was sich geändert hat, und den Befehl zum Aktualisieren, und Ausblenden gilt bis zur nächsten Version.",
+          "id": "Saat rilis baru keluar, sebuah label di atas halaman-halaman di bilah samping memberi tahu; label itu membuka apa yang berubah dan perintah untuk memperbarui, dan menyembunyikannya berlaku sampai rilis berikutnya.",
+          "hi": "नया रिलीज़ आने पर साइडबार में पेजों के ऊपर एक पिल बताती है; वह खोलती है कि क्या बदला और अपडेट करने का कमांड, और उसे छिपाना अगले रिलीज़ तक रहता है।",
+          "ja": "新しいリリースが出ると、サイドバーのページ一覧の上に表示が出ます。変更内容と更新コマンドを開けて、非表示にすると次のリリースまで隠れたままです。",
+          "ko": "새 릴리스가 나오면 사이드바의 페이지 목록 위에 알림이 표시돼요. 바뀐 내용과 업데이트 명령을 열 수 있고, 숨기면 다음 릴리스까지 숨겨져요.",
+          "ru": "Когда выходит новая версия, об этом сообщает значок над страницами в боковой панели; он открывает список изменений и команду обновления, а скрытие действует до следующей версии.",
+          "zh-CN": "有新版本发布时，侧边栏页面列表上方的标签会提示；它会打开更新内容和更新命令，隐藏后直到下一个版本才会再次出现。"
+        },
+        {
+          "en": "Cua Driver 0.73.4, whose release now includes our fix for deep pages, and updated dependencies, among them serde_json's security fix (RUSTSEC-2026-0649 and 0650). The admin also drops the tool-call tags an agent leaves at the end of a typed text, as the driver does, unless asked to type it literally.",
+          "pt-BR": "Cua Driver 0.73.4, cuja versão agora inclui nossa correção para páginas profundas, e dependências atualizadas, entre elas a correção de segurança do serde_json (RUSTSEC-2026-0649 e 0650). O admin também descarta as tags de chamada de ferramenta que um agente deixa no fim de um texto digitado, como o driver faz, a menos que peçam para digitá-lo literalmente.",
+          "es": "Cua Driver 0.73.4, cuya versión ya incluye nuestra corrección para páginas profundas, y dependencias actualizadas, entre ellas la corrección de seguridad de serde_json (RUSTSEC-2026-0649 y 0650). El admin también descarta las etiquetas de llamada a herramienta que un agente deja al final de un texto escrito, como hace el driver, salvo que se pida escribirlo literalmente.",
+          "fr": "Cua Driver 0.73.4, dont la version inclut désormais notre correctif pour les pages profondes, et des dépendances à jour, dont le correctif de sécurité de serde_json (RUSTSEC-2026-0649 et 0650). L'admin retire aussi les balises d'appel d'outil qu'un agent laisse à la fin d'un texte tapé, comme le fait le driver, sauf s'il est demandé de le taper littéralement.",
+          "de": "Cua Driver 0.73.4, dessen Release jetzt unsere Korrektur für tiefe Seiten enthält, und aktualisierte Abhängigkeiten, darunter die Sicherheitskorrektur von serde_json (RUSTSEC-2026-0649 und 0650). Der Admin entfernt außerdem die Tool-Call-Tags, die ein Agent am Ende eines getippten Texts hinterlässt, wie der Driver es tut, außer der Text soll wörtlich getippt werden.",
+          "id": "Cua Driver 0.73.4, yang rilisnya kini memuat perbaikan kami untuk halaman yang dalam, serta dependensi yang diperbarui, di antaranya perbaikan keamanan serde_json (RUSTSEC-2026-0649 dan 0650). Admin juga membuang tag pemanggilan alat yang ditinggalkan agen di akhir teks yang diketik, seperti yang dilakukan driver, kecuali diminta mengetiknya apa adanya.",
+          "hi": "Cua Driver 0.73.4, जिसके रिलीज़ में अब गहरे पेजों के लिए हमारा सुधार शामिल है, और अपडेट की गई डिपेंडेंसी, जिनमें serde_json का सुरक्षा सुधार (RUSTSEC-2026-0649 और 0650) भी है। एडमिन अब टाइप किए गए टेक्स्ट के अंत में एजेंट के छोड़े टूल-कॉल टैग भी हटा देता है, जैसे ड्राइवर करता है, जब तक उसे ज्यों का त्यों टाइप करने को न कहा जाए।",
+          "ja": "Cua Driver 0.73.4 に更新しました。このリリースには深い構造のページ向けの私たちの修正が含まれています。依存関係も更新し、serde_json のセキュリティ修正 (RUSTSEC-2026-0649、0650) も入りました。また admin は、エージェントが入力テキストの末尾に残すツール呼び出しのタグを、ドライバーと同じく取り除きます (文字どおりの入力を指定した場合を除く)。",
+          "ko": "Cua Driver 0.73.4로 업데이트했어요. 이 릴리스에는 깊은 페이지에 대한 저희 수정이 포함돼 있어요. 의존성도 업데이트했고, 그중에는 serde_json의 보안 수정(RUSTSEC-2026-0649, 0650)도 있어요. 또한 admin은 에이전트가 입력한 텍스트 끝에 남긴 도구 호출 태그를 드라이버처럼 제거해요(문자 그대로 입력하라고 한 경우는 제외).",
+          "ru": "Cua Driver 0.73.4, в релиз которого теперь вошло наше исправление для глубоких страниц, и обновлённые зависимости, среди них исправление безопасности serde_json (RUSTSEC-2026-0649 и 0650). Админ также убирает теги вызова инструментов, которые агент оставляет в конце набранного текста, как это делает драйвер, если только текст не просили набрать буквально.",
+          "zh-CN": "升级到 Cua Driver 0.73.4，其发布版现已包含我们针对深层页面的修复；依赖项也已更新，其中包括 serde_json 的安全修复（RUSTSEC-2026-0649 和 0650）。admin 还会像驱动一样，去掉智能体在输入文本末尾留下的工具调用标签，除非要求按原样输入。"
+        },
+        {
+          "en": "A form that is busy, such as a session starting or a token being created, is no longer covered by what the sidebar opens, and a dialog keeps the keyboard inside it until it closes.",
+          "pt-BR": "Um formulário ocupado, como uma sessão iniciando ou um token sendo criado, não é mais coberto pelo que a barra lateral abre, e um diálogo mantém o teclado dentro dele até fechar.",
+          "es": "Un formulario ocupado, como una sesión que se inicia o un token que se crea, ya no queda tapado por lo que abre la barra lateral, y un diálogo mantiene el teclado dentro hasta que se cierra.",
+          "fr": "Un formulaire occupé, comme une session qui démarre ou un jeton en cours de création, n'est plus recouvert par ce qu'ouvre la barre latérale, et une boîte de dialogue garde le clavier jusqu'à sa fermeture.",
+          "de": "Ein beschäftigtes Formular, etwa eine startende Sitzung oder ein Token, das erstellt wird, wird nicht mehr von dem verdeckt, was die Seitenleiste öffnet, und ein Dialog behält die Tastatur, bis er sich schließt.",
+          "id": "Formulir yang sedang sibuk, seperti sesi yang sedang dimulai atau token yang sedang dibuat, tidak lagi tertutup oleh apa yang dibuka bilah samping, dan dialog menahan keyboard di dalamnya sampai ditutup.",
+          "hi": "व्यस्त फ़ॉर्म, जैसे शुरू होता सेशन या बनता टोकन, अब साइडबार से खुलने वाली चीज़ों से ढकता नहीं, और डायलॉग बंद होने तक कीबोर्ड को अपने अंदर रखता है।",
+          "ja": "処理中のフォーム (開始中のセッションや作成中のトークンなど) が、サイドバーから開いたものに隠れなくなりました。またダイアログは閉じるまでキーボードを内側に保ちます。",
+          "ko": "세션 시작이나 토큰 생성처럼 처리 중인 양식이 더 이상 사이드바에서 연 화면에 가려지지 않고, 대화 상자는 닫힐 때까지 키보드를 안에 유지해요.",
+          "ru": "Занятая форма, например запускающийся сеанс или создаваемый токен, больше не перекрывается тем, что открывает боковая панель, а диалог удерживает клавиатуру внутри себя, пока не закроется.",
+          "zh-CN": "正在处理的表单（如正在启动的会话或正在创建的令牌）不会再被侧边栏打开的内容遮住，对话框在关闭前会把键盘焦点留在其中。"
+        }
+      ]
+    },
+    {
       "commit": "1f18e8fb7c32e009b0f13f0ecdec2b021a7ff375",
       "date": "2026-12-07",
       "changes": [
