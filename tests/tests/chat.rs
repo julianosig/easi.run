@@ -552,6 +552,86 @@ mod exclusive {
         forget_folder(&session);
     }
 
+    /// Muse Code's chat: the program, already in the account's home, is told of this session's MCP server in its user
+    /// settings before it starts, the earlier one of that name gone first. With a conversation of the session's folder
+    /// in the home it resumes the last one, asking before no command or tool; one it says at once it cannot resume
+    /// (a sign-in cut short leaves such a record) starts a new conversation instead, as a folder with none does.
+    #[tokio::test]
+    #[ignore = "needs the bench stack: scripts/e2e.sh"]
+    async fn a_muse_code_chat_is_told_of_its_session_then_resumes_its_conversation_or_starts_one() {
+        let admin = Admin::login().await;
+        let session = admin.create(TYPING).await;
+        let account = account_of(&admin, "muse", "muse").await;
+        let here = format!("/home/runner/work/{session}");
+        let record = "/home/runner/.local/share/muse/sessions/2026/12/08/01";
+        // A stand-in that notes how it is called, where, and then stays as the program would; told of an MCP server,
+        // it writes it in its settings as Muse Code does, and while ~/resume-fails is there it resumes nothing. The
+        // vendor's installer then never runs. Beside it, the record of a conversation it had in this session's folder,
+        // as its own logs keep one.
+        let program = r#"#!/bin/sh
+printf '%s in %s\n' "$*" "$PWD" >> /home/runner/muse-called
+if [ "$1" = mcp ]; then
+  mkdir -p /home/runner/.config/muse
+  if [ "$2" = add ]; then
+    printf '%s\n' '{"mcpServers":{"easi":{"command":"/usr/local/bin/runner-mcp","type":"stdio"}},"schema_version":1}' \
+      > /home/runner/.config/muse/settings.json
+  fi
+  exit 0
+fi
+[ "$1" = resume ] && [ -e /home/runner/resume-fails ] && exit 1
+exec sleep infinity
+"#;
+        let stand_in = format!(
+            "mkdir -p /home/runner/.local/bin {record} && cat > /home/runner/.local/bin/muse <<'EOF'\n{program}EOF\n\
+             chmod 755 /home/runner/.local/bin/muse && printf '%s\\n' '{{\"workspace_root\":\"{here}\"}}' \
+             > {record}/session.jsonl && touch /home/runner/resume-fails"
+        );
+        let told =
+            format!("mcp remove easi --user in {here}\nmcp add easi --user -- /usr/local/bin/runner-mcp in {here}\n");
+        let resumed = format!("resume --last --disable-approval --disable-sandbox in {here}\n");
+        let started = format!("--disable-approval --disable-sandbox in {here}\n");
+        // Told of this session once: its settings have it from then on, and another start leaves them as they are.
+        let cases = [
+            // A record of the folder it cannot resume: a new conversation.
+            (stand_in, format!("{told}{resumed}{started}")),
+            // One it resumes.
+            ("rm /home/runner/resume-fails /home/runner/muse-called".to_owned(), resumed.clone()),
+            // None of the folder: a new conversation.
+            (format!("rm -r {record} /home/runner/muse-called"), started.clone()),
+        ];
+        let home_volume = format!("{INSTANCE}-account-{account}:/home/runner");
+        let chat = format!("/api/sessions/{session}/chat");
+        for (before, expected) in cases {
+            let (ok, said) = docker(&[
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--entrypoint",
+                "sh",
+                "-v",
+                &home_volume,
+                "easi-run-bench/runner:dev",
+                "-c",
+                &before,
+            ]);
+            assert!(ok, "{said}");
+            let opened = admin.call(Method::POST, &chat, Some(json!({"account": account}))).await.expect("a chat");
+            assert_eq!(opened["chat"]["product"], "muse");
+            let env = inspected(&runner(&session))["Config"]["Env"].to_string();
+            assert!(env.contains("RUNNER_PRODUCT=muse"), "{env}");
+            let called = common::until!(120, Duration::from_millis(500), {
+                let said = in_chat(&session, "cat ~/muse-called 2>/dev/null; true");
+                (said.lines().count() >= expected.lines().count()).then_some(said)
+            });
+            assert_eq!(called.as_deref(), Some(&expected[..]), "{}", in_chat(&session, "ls -la ~ ~/.local/bin; true"));
+            admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");
+        }
+        admin.stop(&session).await;
+        admin.call(Method::DELETE, &format!("/api/chat-accounts/{account}"), None).await.expect("the account goes");
+        forget_folder(&session);
+    }
+
     /// The pictures a tool showed Claude Code leave the conversations a session keeps of it, before a chat starts
     /// there: a line of text takes each one's place in the conversation, which keeps its name, and what a person
     /// attached and every other line stay; the file Claude Code kept of each goes too. Codex's conversations stay as

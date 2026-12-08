@@ -67,7 +67,7 @@ main, et l'agent continue.
 - 🧾 **Voyez ce qui s'est passé en votre absence.** Chaque session garde une chronologie des actions de son agent : qui
   a fait chacune et son résultat, la saisie comptée en caractères. Avec l'enregistrement activé, comme par défaut, vous
   revoyez aussi l'écran de l'agent ([comment](https://docs.easi.run/fr/#/sessions)). Les deux restent chiffrées sur votre serveur et survivent à un redémarrage.
-- 💬 **Discutez avec votre propre agent à côté de la page.** Ouvrez votre Claude Code, Codex ou Antigravity dans un terminal
+- 💬 **Discutez avec votre propre agent à côté de la page.** Ouvrez votre Claude Code, Codex, Antigravity ou Muse Code dans un terminal
   au-dessus d’une session, sur votre propre compte : en bas ou en barre latérale, redimensionnable et en partie
   transparent, retrouvé comme vous l’avez laissé. Un compte s’ouvre dans plusieurs sessions. Il n’atteint que ce
   navigateur et ne peut pas agir tant que vous avez le contrôle ([comment](https://docs.easi.run/#/sessions)).

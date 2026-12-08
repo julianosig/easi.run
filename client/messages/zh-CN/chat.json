@@ -5,6 +5,7 @@
   "add.email": "账户邮箱",
   "connect": "连接",
   "product.agy": "Antigravity",
+  "product.muse": "Muse Code",
   "here": "在此显示",
   "hide": "隐藏聊天",
   "inUse": "正被另一个会话使用",
@@ -23,6 +24,7 @@
   "reconnect": "重新连接",
   "remove": "删除 {name}",
   "remove.confirm": "删除 {name}？它在这台服务器上的登录信息和程序也会删除。它在会话中所做的内容保留在这些会话中。",
+  "remove.confirm.home": "删除 {name}？它在这台服务器上的登录信息、程序和对话也会删除。它在会话中留下的文件保留在这些会话中。",
   "replaced": "此聊天已在另一个窗口中打开。",
   "view.side": "显示为侧边栏",
   "view.bottom": "显示在底部",
@@ -37,7 +39,7 @@
   "folder.help": "这个会话的聊天在服务器上存放文件和对话所用的空间。聊天结束后它仍会保留，你在这里用任何账户聊天都能接着用。",
   "switch": "切换账户",
   "switch.title": "切换到哪个账户？",
-  "switch.help": "此聊天将结束，另一个账户会在这里、在这个会话的同一文件夹中打开，并带上此聊天的文件。Claude Code 和 Codex 的对话也会一并带过来；Antigravity 则把自己的对话保存在它的账户里。",
+  "switch.help": "此聊天将结束，另一个账户会在这里、在这个会话的同一文件夹中打开，并带上此聊天的文件。Claude Code 和 Codex 的对话也会一并带过来；Antigravity 和 Muse Code 则把自己的对话保存在各自的账户里。",
   "current": "当前已打开",
   "resize": "调整聊天大小"
 }

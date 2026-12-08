@@ -5,6 +5,7 @@
   "add.email": "Email akun",
   "connect": "Hubungkan",
   "product.agy": "Antigravity",
+  "product.muse": "Muse Code",
   "here": "Tampilkan di sini",
   "hide": "Sembunyikan chat",
   "inUse": "digunakan sesi lain",
@@ -23,6 +24,7 @@
   "reconnect": "Sambungkan lagi",
   "remove": "Hapus {name}",
   "remove.confirm": "Hapus {name}? Login dan programnya di server ini ikut terhapus. Yang dikerjakannya di sesi tetap bersama sesi itu.",
+  "remove.confirm.home": "Hapus {name}? Login, program, dan percakapannya di server ini ikut terhapus. File yang ditinggalkannya di sesi tetap bersama sesi itu.",
   "replaced": "Chat ini terbuka di jendela lain.",
   "view.side": "Tampilkan sebagai bilah samping",
   "view.bottom": "Tampilkan di bawah",
@@ -37,7 +39,7 @@
   "folder.help": "Ruang yang dipakai chat sesi ini di server, untuk file dan percakapannya. Ruang ini tetap ada saat chat berakhir, dan akun mana pun yang Anda pakai untuk chat di sini melanjutkan dari situ.",
   "switch": "Ganti akun",
   "switch.title": "Ganti ke akun mana?",
-  "switch.help": "Chat ini berakhir dan akun lain terbuka di sini, di folder yang sama dari sesi ini, dengan file chat ini. Percakapan Claude Code dan Codex ikut terbawa; Antigravity menyimpan percakapannya di akunnya sendiri.",
+  "switch.help": "Chat ini berakhir dan akun lain terbuka di sini, di folder yang sama dari sesi ini, dengan file chat ini. Percakapan Claude Code dan Codex ikut terbawa; Antigravity dan Muse Code menyimpan percakapannya di akunnya sendiri.",
   "current": "sedang terbuka",
   "resize": "Ubah ukuran chat"
 }

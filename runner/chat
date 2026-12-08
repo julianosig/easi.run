@@ -140,5 +140,49 @@ case "$RUNNER_PRODUCT" in
     }
     run Antigravity
     ;;
+  muse)
+    # Meta's Muse Code updates itself: its launcher, the command its installer puts here, fetches each release.
+    stale() { [ ! -x "$bin" ]; }
+    get 'Muse Code' https://dev.meta.ai/install.sh bash
+    # This session's MCP server is put in its user settings in this home before each start, unless they have it as
+    # muse mcp add writes it: another chat of this account may be starting from them. Adding one of a name it has is
+    # refused, so one that differs goes first, one chat of this account at a time. A folder it trusts may add others
+    # of its own, or one of that name in its place (docs/security.md, Chats).
+    listed() {
+      perl -MJSON::PP -e 'local $/; open(my $f, "<", shift) or exit 1; my $s = eval { decode_json(<$f>) } or exit 1;
+        my $e = ref $s eq "HASH" && ref $s->{mcpServers} eq "HASH" && $s->{mcpServers}{easi};
+        exit !(ref $e eq "HASH" && join(",", sort keys %$e) eq "command,type"
+          && $e->{command} eq "/usr/local/bin/runner-mcp" && $e->{type} eq "stdio")' "$HOME/.config/muse/settings.json"
+    }
+    { exec 7>"$HOME/.muse-mcp.lock" && flock 7; } || stop "Muse Code's settings are not available."
+    if ! listed; then
+      muse mcp remove easi --user >/dev/null 2>&1 7>&-
+      muse mcp add easi --user -- /usr/local/bin/runner-mcp >/dev/null 7>&-
+    fi
+    listed
+    told=$?
+    exec 7>&-
+    [ "$told" -eq 0 ] || stop "Muse Code could not be told of this session."
+    once() {
+      local began status
+      # As Claude Code above, it asks before no command or tool, and this container is what bounds it; its own sandbox
+      # needs user namespaces, which this container refuses, as Codex's does. Its first screens (a folder it asks to
+      # trust, signing in) wait for a person.
+      set -- --disable-approval --disable-sandbox
+      # It keeps its conversations in the home, each recording the folder it had: resume --last with none of this
+      # folder's would only fail. A sign-in cut short leaves a record it does not resume either, and fails at once:
+      # then it starts a new one (as it does after any other failure that quick; the conversation stays to resume).
+      # Each log says its folder in its first few kilobytes: only those are read.
+      if find "${XDG_DATA_HOME:-$HOME/.local/share}/muse/sessions" -name session.jsonl -type f \
+        -exec head -qc 65536 {} + 2>/dev/null | grep -qE "\"workspace_root\\\\?\":\\\\?\"$PWD\\\\?\""; then
+        began=$SECONDS
+        muse resume --last "$@"
+        status=$?
+        [ "$status" -eq 1 ] && [ $((SECONDS - began)) -lt 5 ] || return "$status"
+      fi
+      muse "$@"
+    }
+    run 'Muse Code'
+    ;;
   *) stop "Unknown program: $RUNNER_PRODUCT" ;;
 esac

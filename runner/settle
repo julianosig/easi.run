@@ -81,6 +81,8 @@ free() {
     tag=claude
   elif real "$home/.gemini"; then
     tag=agy
+  elif real "$home/.config" && real "$home/.config/muse"; then
+    tag=muse
   fi
   if [ ! -e "$folder/$1" ] && [ ! -L "$folder/$1" ]; then
     printf '%s' "$folder/$1"

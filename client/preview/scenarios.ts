@@ -69,7 +69,7 @@ export interface World {
   /** The administrator's webhook (admin/src/notify.rs), if set. */
   webhook: string | null;
   /** The accounts chats run with (admin/src/chat.rs). */
-  chatAccounts: { id: string; name: string; product: 'claude' | 'codex' | 'agy' }[];
+  chatAccounts: { id: string; name: string; product: 'claude' | 'codex' | 'agy' | 'muse' }[];
   /** What the session's agent asks the administrator now, oldest first (one list for every session here). */
   asks: { id: number; kind: 'download' | 'transfer'; name: string; size: number | null }[];
   stream: StreamPlan;
@@ -303,6 +303,7 @@ export const SCENARIOS: Scenario[] = [
         { id: 'c0de000000000002', name: 'xyz', product: 'codex' },
         { id: 'c0de000000000003', name: 'work', product: 'claude' },
         { id: 'c0de000000000004', name: 'labs', product: 'agy' },
+        { id: 'c0de000000000005', name: 'meta', product: 'muse' },
       ];
     },
   },

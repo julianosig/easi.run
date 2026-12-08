@@ -1,8 +1,8 @@
 //! Chats: a person's own coding agent beside one of their sessions, on a terminal over the screen. A chat runs one
-//! program, Claude Code, Codex or Antigravity (`agy`), as its vendor's own installer puts it, unmodified, in the home of an account the
-//! administrator named; signing in happens there, by the program's own flow, and what it keeps of that stays in that
-//! home, which the admin never reads. Several accounts of each program may exist, and a person picks one for a session.
-//! Never in the demo.
+//! program, Claude Code, Codex, Antigravity (`agy`) or Muse Code (`muse`), as its vendor's own installer puts it,
+//! unmodified, in the home of an account the administrator named; signing in happens there, by the program's own flow,
+//! and what it keeps of that stays in that home, which the admin never reads. Several accounts of each program may
+//! exist, and a person picks one for a session. Never in the demo.
 //!
 //! What the program gets of the session is the MCP socket the admin serves for that chat alone (see `local`): the
 //! principal [`Owner::Chat`] reaches that one session, needing no token and no saved session's allow-list, and starts,
@@ -66,6 +66,8 @@ pub enum Product {
     Codex,
     /// Google's Antigravity CLI, by its command's name.
     Agy,
+    /// Meta's Muse Code, by its command's name.
+    Muse,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -619,14 +621,16 @@ mod tests {
         let second = accounts.create("xpto", Product::Claude).unwrap();
         assert_ne!(first.id, second.id, "the same name twice is two accounts");
         let third = accounts.create("xpto", Product::Agy).unwrap();
+        let fourth = accounts.create("xpto", Product::Muse).unwrap();
         assert_eq!(accounts.create(" ", Product::Codex), Err(Refused::BadName));
         assert_eq!(accounts.create(&"x".repeat(crate::tokens::MAX_NAME + 1), Product::Codex), Err(Refused::BadName));
 
         accounts.remove(&first.id).unwrap();
         let restarted = Accounts::load(&dir).unwrap();
-        assert_eq!(restarted.list().len(), 2);
+        assert_eq!(restarted.list().len(), 3);
         assert_eq!(restarted.get(&second.id).unwrap().product, Product::Claude);
         assert_eq!(restarted.get(&third.id).unwrap().product, Product::Agy);
+        assert_eq!(restarted.get(&fourth.id).unwrap().product, Product::Muse);
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(dir.join(FILE)).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);

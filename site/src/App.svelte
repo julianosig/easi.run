@@ -18,7 +18,7 @@
   /** Each page's title and description, for the tab, search engines and link previews, and the headline its preview's
    * card shows (its image's text alternative). */
   const HEAD: Record<Page, { title: string; description: string; card: string }> = {
-    home: { title: t('page.meta.title'), description: t('page.meta.description'), card: `${t('page.hero.title')} ${t('page.hero.accent', { agent: new Intl.ListFormat(locale(), { type: 'conjunction' }).format(['Claude Code', 'Codex', 'Antigravity']) })}` },
+    home: { title: t('page.meta.title'), description: t('page.meta.description'), card: `${t('page.hero.title')} ${t('page.hero.accent', { agent: new Intl.ListFormat(locale(), { type: 'conjunction' }).format(['Claude Code', 'Codex', 'Antigravity', 'Muse Code']) })}` },
     compare: { title: t('compare.meta.title'), description: t('compare.meta.description'), card: t('compare.meta.title') },
   };
   const head = $derived(HEAD[page]);

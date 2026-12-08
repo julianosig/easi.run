@@ -284,6 +284,8 @@ pub enum Product {
     Codex,
     /// Google's Antigravity CLI, by its command's name.
     Agy,
+    /// Meta's Muse Code, by its command's name.
+    Muse,
 }
 
 impl Product {
@@ -292,6 +294,7 @@ impl Product {
             Product::Claude => "claude",
             Product::Codex => "codex",
             Product::Agy => "agy",
+            Product::Muse => "muse",
         }
     }
 }
@@ -1830,6 +1833,12 @@ pub(crate) mod tests {
         assert!(agy.env.iter().flatten().any(|v| v == "RUNNER_PRODUCT=agy"));
         assert_eq!(check_container(&fixed, &antigravity, Role::Runner, None, &agy), Ok(()));
         assert!(check_container(&fixed, &spec, Role::Runner, None, &agy).is_err());
+        let mut muse = spec.clone();
+        muse.chat.as_mut().unwrap().product = Product::Muse;
+        let meta = container_body(&fixed, &muse, Role::Runner, None).unwrap();
+        assert!(meta.env.iter().flatten().any(|v| v == "RUNNER_PRODUCT=muse"));
+        assert_eq!(check_container(&fixed, &muse, Role::Runner, None, &meta), Ok(()));
+        assert!(check_container(&fixed, &antigravity, Role::Runner, None, &meta).is_err());
         assert_eq!(check_container(&fixed, &spec, Role::Runner, None, &body), Ok(()));
         let mut other = spec.clone();
         other.chat.as_mut().unwrap().place = "ba9876543210".into();

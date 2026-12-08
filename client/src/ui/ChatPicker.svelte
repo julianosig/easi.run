@@ -48,6 +48,7 @@
     { id: 'codex', maker: 'OpenAI', service: 'ChatGPT' },
     { id: 'claude', maker: 'Anthropic', service: 'Claude' },
     { id: 'agy', maker: 'Google', service: 'Google' },
+    { id: 'muse', maker: 'Meta', service: 'Meta' },
   ] as const;
   const picked = $derived(PROVIDERS.find((each) => each.id === product));
   /** Whether there is a choice to show: not under another dialog, where it would come back on top as accounts change. */
@@ -125,7 +126,9 @@
   }
 
   async function remove(account: ChatAccount) {
-    if (!confirm(t('chat.remove.confirm', { name: account.name }))) return;
+    // Antigravity and Muse Code keep their conversations in the account's home, which goes with it.
+    const home = account.product === 'agy' || account.product === 'muse';
+    if (!confirm(t(home ? 'chat.remove.confirm.home' : 'chat.remove.confirm', { name: account.name }))) return;
     error = null;
     try {
       await api('DELETE', `/api/chat-accounts/${account.id}`);

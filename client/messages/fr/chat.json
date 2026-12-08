@@ -5,6 +5,7 @@
   "add.email": "E-mail du compte",
   "connect": "Connecter",
   "product.agy": "Antigravity",
+  "product.muse": "Muse Code",
   "here": "L’afficher ici",
   "hide": "Masquer le chat",
   "inUse": "utilisé par une autre session",
@@ -23,6 +24,7 @@
   "reconnect": "Reconnecter",
   "remove": "Supprimer {name}",
   "remove.confirm": "Supprimer {name} ? Sa connexion et son programme sur ce serveur disparaissent aussi. Ce qu’il a fait dans les sessions reste avec elles.",
+  "remove.confirm.home": "Supprimer {name} ? Sa connexion, son programme et ses conversations sur ce serveur disparaissent aussi. Les fichiers qu’il a laissés dans les sessions restent avec elles.",
   "replaced": "Ce chat est ouvert dans une autre fenêtre.",
   "view.side": "Afficher en barre latérale",
   "view.bottom": "Afficher en bas",
@@ -37,7 +39,7 @@
   "folder.help": "L’espace qu’utilisent les chats de cette session sur le serveur, pour leurs fichiers et leurs conversations. Il reste quand le chat se termine, et tout compte avec lequel vous discutez ici reprend à partir de là.",
   "switch": "Changer de compte",
   "switch.title": "Passer à quel compte ?",
-  "switch.help": "Ce chat se termine et l’autre compte s’ouvre ici, dans le même dossier de cette session, avec les fichiers de celui-ci. Les conversations de Claude Code et de Codex suivent ; Antigravity garde les siennes dans son compte.",
+  "switch.help": "Ce chat se termine et l’autre compte s’ouvre ici, dans le même dossier de cette session, avec les fichiers de celui-ci. Les conversations de Claude Code et de Codex suivent ; Antigravity et Muse Code gardent les leurs dans leur compte.",
   "current": "ouvert maintenant",
   "resize": "Redimensionner le chat"
 }

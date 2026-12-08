@@ -600,7 +600,7 @@ function routes(host: () => string): [string, RegExp, Route][] {
       'POST',
       /^\/api\/chat-accounts$/,
       needsAdministrator((i, body) => {
-        const { name, product } = body as { name: string; product: 'claude' | 'codex' | 'agy' };
+        const { name, product } = body as { name: string; product: 'claude' | 'codex' | 'agy' | 'muse' };
         const account = { id: Math.random().toString(16).slice(2, 18).padEnd(16, '0'), name, product };
         i.world.chatAccounts.push(account);
         return [200, { ...account, sessions: [] }];

@@ -14,10 +14,12 @@
   "inUse": "in use by another session",
   "remove": "Remove {name}",
   "remove.confirm": "Remove {name}? Its login and its program on this server go too. What it did in sessions stays with them.",
+  "remove.confirm.home": "Remove {name}? Its login, its program and its conversations on this server go too. The files it left in sessions stay with them.",
   "add": "Add account",
   "add.email": "Account email",
   "connect": "Connect",
   "product.agy": "Antigravity",
+  "product.muse": "Muse Code",
   "product.claude": "Claude Code",
   "product.codex": "Codex",
   "replaced": "This chat is open in another window.",
@@ -37,7 +39,7 @@
   "folder.help": "The space this session’s chats use on the server, for their files and conversations. It stays when the chat ends, and any account you chat with here picks up from it.",
   "switch": "Switch account",
   "switch.title": "Switch to which account?",
-  "switch.help": "This chat ends and the other account opens here, in this session’s same folder, with this one’s files. Claude Code’s and Codex’s conversations come along; Antigravity keeps its own in its account.",
+  "switch.help": "This chat ends and the other account opens here, in this session’s same folder, with this one’s files. Claude Code’s and Codex’s conversations come along; Antigravity and Muse Code keep their own in their account.",
   "current": "open now",
   "resize": "Resize the chat"
 }

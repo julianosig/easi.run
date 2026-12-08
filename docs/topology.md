@@ -129,7 +129,7 @@ and labels as the session's, so that its stop or a cleanup removes them too:
   into the folder (over nothing: a name the folder has goes under `from-<program>`), and its conversations into the
   keep, `<program>-<account>` there, each whole or not at all, with a link where the program looks for it (Claude
   Code's directory for the folder's path, with what it noted; each Codex conversation that says it was had in the
-  folder; Antigravity's stay in the home, in its own database, where it finds them by the folder's path). So a
+  folder; Antigravity's and Muse Code's stay in the home, in their own keeping, where each finds them by the folder's path). So a
   conversation is there once, written by its program where every account's reads it. A Codex
   conversation begun while the chat runs is a file of the home until its program ends or the place is next settled,
   and `runner-history` copies it to the keep meanwhile. As the place is settled before a chat starts, the pictures

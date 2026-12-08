@@ -29,7 +29,9 @@ const words = async (locale, file) => JSON.parse(await readFile(join(site, 'mess
 /** Each page's card: a small label over its headline, the headline's second part in blue. */
 async function card(locale, page) {
   const [home, compare] = await Promise.all(['page', 'compare'].map((f) => words(locale, f)));
-  if (page === 'home') return { label: '', lines: [home['hero.title'], home['hero.accent'].replace('{agent}', new Intl.ListFormat(locale, { type: 'conjunction' }).format(['Claude Code', 'Codex', 'Antigravity']))] };
+  // Each agent's name stays on one line.
+  const agents = ['Claude Code', 'Codex', 'Antigravity', 'Muse Code'].map((name) => name.replaceAll(' ', '\u00a0'));
+  if (page === 'home') return { label: '', lines: [home['hero.title'], home['hero.accent'].replace('{agent}', new Intl.ListFormat(locale, { type: 'conjunction' }).format(agents))] };
   // The label is the page's heading, without the full stop it ends with there.
   const label = (heading) => heading.replace(/[.。।]$/u, '');
   return { label: label(compare['title']), lines: [compare['meta.title']] };
@@ -58,7 +60,7 @@ function html(locale, { label, lines }) {
   .label { align-self: flex-start; margin-bottom: 28px; padding: 8px 20px; border-radius: 999px; background: #eaf0ff;
     color: #2457f5; font-size: 28px; font-weight: 700; }
   h1 { font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
-  h1 span { display: block; }
+  h1 span { display: block; text-wrap: pretty; word-break: keep-all; }
   h1 .accent { color: #2457f5; }
   .art { position: absolute; right: 64px; bottom: 48px; width: 170px; height: 170px; }
   .art svg { width: 100%; height: 100%; }

@@ -185,11 +185,13 @@ export interface MessageParams {
   "chat.product.agy": Record<string, never>;
   "chat.product.claude": Record<string, never>;
   "chat.product.codex": Record<string, never>;
+  "chat.product.muse": Record<string, never>;
   "chat.provider.subtitle": Record<string, never>;
   "chat.provider.title": Record<string, never>;
   "chat.reconnect": Record<string, never>;
   "chat.remove": { name: string | number };
   "chat.remove.confirm": { name: string | number };
+  "chat.remove.confirm.home": { name: string | number };
   "chat.replaced": Record<string, never>;
   "chat.resize": Record<string, never>;
   "chat.switch": Record<string, never>;

@@ -5,6 +5,7 @@
   "add.email": "E-Mail des Kontos",
   "connect": "Verbinden",
   "product.agy": "Antigravity",
+  "product.muse": "Muse Code",
   "here": "Hier anzeigen",
   "hide": "Chat ausblenden",
   "inUse": "von einer anderen Sitzung verwendet",
@@ -23,6 +24,7 @@
   "reconnect": "Neu verbinden",
   "remove": "{name} entfernen",
   "remove.confirm": "{name} entfernen? Auch seine Anmeldung und sein Programm auf diesem Server gehen. Was es in Sitzungen getan hat, bleibt bei ihnen.",
+  "remove.confirm.home": "{name} entfernen? Auch seine Anmeldung, sein Programm und seine Unterhaltungen auf diesem Server gehen. Die Dateien, die es in Sitzungen hinterlassen hat, bleiben bei ihnen.",
   "replaced": "Dieser Chat ist in einem anderen Fenster geöffnet.",
   "view.side": "Als Seitenleiste anzeigen",
   "view.bottom": "Unten anzeigen",
@@ -37,7 +39,7 @@
   "folder.help": "Der Platz, den die Chats dieser Sitzung auf dem Server für ihre Dateien und Unterhaltungen nutzen. Er bleibt, wenn der Chat endet, und jedes Konto, mit dem du hier chattest, macht dort weiter.",
   "switch": "Konto wechseln",
   "switch.title": "Zu welchem Konto wechseln?",
-  "switch.help": "Dieser Chat endet und das andere Konto öffnet sich hier, im selben Ordner dieser Sitzung, mit den Dateien dieses Chats. Die Unterhaltungen von Claude Code und Codex kommen mit; Antigravity behält seine im eigenen Konto.",
+  "switch.help": "Dieser Chat endet und das andere Konto öffnet sich hier, im selben Ordner dieser Sitzung, mit den Dateien dieses Chats. Die Unterhaltungen von Claude Code und Codex kommen mit; Antigravity und Muse Code behalten ihre im eigenen Konto.",
   "current": "jetzt geöffnet",
   "resize": "Chat-Größe ändern"
 }

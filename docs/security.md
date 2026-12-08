@@ -675,7 +675,8 @@ agent API and MCP call it a saved session. What keeps it:
   admin that is killed, or loses power, stops no session and keeps none. A session that had a chat open opens it again:
   its record holds that chat's account by its id, and the chat starts as the administrator's own would, with that
   account and in the place of its home the session kept (its saved session's, or the id it first had), where the
-  program opens the conversation it last had (`codex resume --last`, `claude --continue`, `agy --continue`); an account removed since, or
+  program opens the conversation it last had (`codex resume --last`, `claude --continue`, `agy --continue`,
+  `muse resume --last`); an account removed since, or
   a chat that does not start, leaves the session running without one, and the sidebar says so (`resume` unit
   tests; `profiles::exclusive` and `chat::exclusive` end to end).
 
@@ -710,7 +711,8 @@ through that service.
 
 ## Chats
 
-A session's chat (`admin/src/chat.rs`, [topology](topology.md)) runs a person's own Claude Code, Codex or Antigravity (`agy`) beside the session.
+A session's chat (`admin/src/chat.rs`, [topology](topology.md)) runs a person's own Claude Code, Codex, Antigravity (`agy`) or Muse
+Code (`muse`) beside the session.
 The program is the vendor's, unmodified, from the vendor's own installer, in the account's home; it signs in there by its own
 flow and the admin never reads that home (what an account has of a session is moved to the session's own keeping by
 the chat's own image, see below). The home is not sealed by the saved sessions' key: it is what the program would
@@ -723,9 +725,10 @@ keep on any server, readable by whoever can run Docker here.
   the browser's default proxy rules (public addresses, port 443; never the private network allowlist), and two read-only socket directories. Every program is
   started to run its commands and change its files without asking first (`runner/chat`): Codex with its
   approvals off and its own sandbox off, which needs user namespaces this container refuses; Claude Code and
-  Antigravity with their permission prompts off, as the container's own user, never root. Antigravity is told of
-  this chat's MCP server in its own settings in the home (`agy mcp add`) before each start; a folder it trusts can add
-  more of its own (below). A chat that comes back with its session is started
+  Antigravity with their permission prompts off, as the container's own user, never root; Muse Code with its approvals
+  and its own sandbox off, for the same reason as Codex's. Antigravity and Muse Code are told of this chat's MCP server
+  in their own settings in the home (`agy mcp add`, `muse mcp add`) before each start; a folder they trust can add
+  more of its own, or one of the same name in this chat's place (below). A chat that comes back with its session is started
   the same way, with nobody at its terminal: for that, Codex also looks for no update as it starts (it would stop to
   offer one; its installer, run when the chat starts, is how it updates here). A screen of the program's own that
   waits for an answer still waits for a person: a sign-in that ended, a newer model it offers to move to, a folder it
@@ -745,11 +748,13 @@ keep on any server, readable by whoever can run Docker here.
   vendor moves what each has of the place there; nothing else of a home is touched, and logins stay in each
   account's home, which no other account's chat ever mounts. The pictures a tool showed Claude Code are taken
   out of its conversations kept there (`runner/lean`), which is the one change made to what a vendor's program
-  keeps. Antigravity's conversations are not moved there: it keeps them in a database of its own in the home, by the
-  folder's path, so they stay with the account that had them. A page that steers one chat can leave files there for
+  keeps. Antigravity's and Muse Code's conversations are not moved there: each keeps them in the home, Antigravity
+  in a database of its own and Muse Code in its own logs, by the folder's path, so they stay with the account that had
+  them, and go with it when it is removed. A page that steers one chat can leave files there for
   the next chat to read, and can change the conversations kept there. Each program also reads a folder's own settings
-  once its account has trusted that folder (the screen that asks waits for a person): Claude Code's, Codex's and
-  Antigravity's project settings, hooks and MCP servers among them. So settings a steered chat wrote into the session's
+  once its account has trusted that folder (the screen that asks waits for a person): Claude Code's, Codex's,
+  Antigravity's and Muse Code's project settings, hooks and MCP servers among them (Muse Code reads Claude Code's
+  project instructions and MCP servers too). So settings a steered chat wrote into the session's
   folder can run commands or reach MCP servers in the next account's chat there, in that account's container and with
   its home, once that account trusts the folder. Trusting a session's folder is trusting every chat that worked in it. As the home, they are not sealed by the saved
   sessions' key; they outlive the chat, the session and the accounts, and only the uninstall removes them.
