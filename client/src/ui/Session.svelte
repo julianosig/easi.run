@@ -18,7 +18,8 @@
   import { mountViewer, type RecordingState, type Transfer as Batch, type Viewer, type ViewerStats, viewerToken } from '../viewer.ts';
   import SessionBar from './SessionBar.svelte';
   import SessionList from './SessionList.svelte';
-  import { hostOf, known, nameOf } from './listed.ts';
+  import { everListed, hostOf, known, lastListedAt, nameOf } from './listed.ts';
+  import { forgetPicture, keepPicture, lastPicture, PICTURE_EVERY_MS, PICTURE_WIDTH, pictureEra, watchPictures } from './pictures.ts';
   import { covering } from './covering.svelte.ts';
   import RecordMenu from './RecordMenu.svelte';
   import { awaitAtMost } from '../deadline.ts';
@@ -335,6 +336,16 @@
   // The screen has a picture: until then the page shimmers where it will be, never an empty dark box (the screen stays
   // there, transparent, so its keyboard can take focus).
   let pictured = $state(false);
+  /** The screen is whole: every part of it drawn since it connected (see the viewer's `onWhole`). */
+  let whole = $state(false);
+  /** Which login a picture of the screen taken now is of (pictures.ts). */
+  const era = pictureEra();
+  /** Draws `picture` on `canvas`, its size. */
+  function paint(canvas: HTMLCanvasElement, picture: HTMLCanvasElement) {
+    canvas.width = picture.width;
+    canvas.height = picture.height;
+    canvas.getContext('2d', { alpha: false })?.drawImage(picture, 0, 0);
+  }
   // No picture came within SLOW_MS of a connection.
   let slow = $state(false);
   let slowTimer: ReturnType<typeof setTimeout> | undefined;
@@ -349,7 +360,23 @@
   // listing on this page (the sessions page, the sidebar), it starts from what that said, its screen and its chat at
   // once, while it is listed again; the features the screen mounted with stay (the admin enforces the session's own).
   const listed = demo ? null : untrack(() => known(id));
+  /** The picture this page last showed of the session, unless it is listed as failed (the pictures of sessions no
+   * longer running go as the page lists them): shown dimmed, with what it is said over it, until its screen is whole
+   * again, and the screen meanwhile takes no input. */
+  const before = demo || listed?.failed ? null : untrack(() => lastPicture(id));
   let info: SessionInfo | null = $state(listed);
+  /** Whether this view closed its session: then it keeps no picture of it. */
+  let closedHere = false;
+  /** When this view's own lookup that last said what `info` is was asked (`performance.now`; 0 before it answered):
+   * what was asked later says what is later, whichever answer came first. */
+  let infoAt = 0;
+  /** Whether the older picture shows: not once the session is listed again as failed, nor once the page forgets it
+   * (another listing said the session no longer runs, or the login ended). */
+  let beforeGone = $state(false);
+  $effect(() => (before ? watchPictures(() => (beforeGone ||= lastPicture(id) !== before)) : undefined));
+  const showsBefore = $derived(before !== null && !beforeGone && !info?.failed);
+  /** Whether the page waits for the screen: its first picture, or with an older one shown, its whole screen. */
+  const waiting = $derived(showsBefore ? !whole : !pictured);
   if (listed) {
     features = listed.features;
     foundChat(listed.chat ?? null);
@@ -367,9 +394,11 @@
 
   async function locateSession(): Promise<void> {
     try {
+      const asked = performance.now();
       const list = await api<{ sessions: SessionInfo[]; watch_waiting?: ResumeWait }>('GET', `/api/sessions?watch=${encodeURIComponent(id)}`);
       if (gone) return;
       info = list.sessions.find((session) => session.id === id) ?? null;
+      infoAt = asked;
       if (info) {
         waitingForResume = undefined;
         features ??= info.features;
@@ -484,6 +513,26 @@
     // Mounted once per screen: nothing read while it is set up (a prop a switch in place updates, say) remounts it.
     return untrack(() => {
       let done = false;
+      // Its screen, copied as it becomes whole, every so often while it shows, and as a press begins that may take the
+      // page elsewhere (a session or a page in the sidebar): what this page shows of it when it is opened here again
+      // (pictures.ts). Copied while its canvas is on the page, which this view's teardown comes too late for.
+      const picture = document.createElement('canvas');
+      let taken = false;
+      const copy = () => {
+        if (!demo && document.visibilityState === 'visible' && viewer?.snapshot(picture, PICTURE_WIDTH)) taken = true;
+      };
+      const picturing = demo ? undefined : setInterval(copy, PICTURE_EVERY_MS);
+      // The browser's Back and Forward too: heard before the page's own routing, which follows the address.
+      // A press on the screen itself, or a key typed into it, goes to the session: only a press elsewhere may leave.
+      const leaving = (e: Event) => {
+        if (!(e instanceof KeyboardEvent && e.repeat) && !(e.target instanceof Node && target.contains(e.target))) copy();
+      };
+      if (!demo) {
+        document.addEventListener('pointerdown', leaving, true);
+        document.addEventListener('keydown', leaving, true);
+        addEventListener('hashchange', copy, true);
+        addEventListener('popstate', copy, true);
+      }
       const leave = (to: Exit) => {
         if (done) return;
         done = true;
@@ -500,6 +549,7 @@
       const connect = () => {
         upSince = null;
         pictured = false;
+        whole = false;
         slow = false;
         clearTimeout(slowTimer);
         slowTimer = setTimeout(() => (slow = true), SLOW_MS);
@@ -583,6 +633,11 @@
             slow = false;
             clearTimeout(slowTimer);
           },
+          onWhole: () => {
+            whole = true;
+            copy();
+          },
+          holdInputUntilWhole: () => showsBefore,
           onError: (e, fatal) => {
             // A dead stream holds nothing (no "You hold control", no Give back) and measures nothing, and a recording
             // went with it: the connection carried its camera, its microphone and its download.
@@ -686,6 +741,16 @@
       camStream = null;
       clearTimeout(poll);
       clearInterval(clock);
+      // What it showed last, for the next time it is opened here.
+      clearInterval(picturing);
+      document.removeEventListener('pointerdown', leaving, true);
+      document.removeEventListener('keydown', leaving, true);
+      removeEventListener('hashchange', copy, true);
+      removeEventListener('popstate', copy, true);
+      // Only of a session still listed as running, by the latest of the page's listings and this view's own lookup: one
+      // that stopped or failed meanwhile keeps none.
+      const still = !everListed() || infoAt > lastListedAt() ? info : known(id);
+      if (taken && !closedHere && still && !still.failed) keepPicture(id, picture, era);
       viewer?.close();
       viewer = null;
     };
@@ -994,6 +1059,9 @@
     } catch (e) {
       return fail(e);
     }
+    // Closed: its picture goes, and this view keeps none as it ends.
+    closedHere = true;
+    forgetPicture(id);
     if (!gone) onExit('closed');
   }
 </script>
@@ -1084,7 +1152,8 @@
       </div>
     </div>
   {/if}
-  {#if fileRequest && !(demo && viewOnly)}
+  <!-- Offered once the screen shows: while its older picture stands in, nothing can be chosen. -->
+  {#if fileRequest && !(demo && viewOnly) && !(showsBefore && waiting)}
     <div class="flex flex-wrap items-center gap-2">
       <Button variant="primary" icon={ICONS.upload} onclick={() => fileRequest?.choose()}>{t('session.files.choose')}</Button>
       <Button onclick={() => fileRequest?.cancel()}>{t('session.files.cancel')}</Button>
@@ -1152,11 +1221,17 @@
 <!-- The screen fills the window under the bar, edge to edge (an administrator's session takes the window's shape, see
      Sessions); in the demo it sits in a ring that says who holds control, and framed by a page it fills the frame: that
      page draws the frame's edge, only the ring shows. -->
+{#snippet lastSeen(picture: HTMLCanvasElement)}
+  <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
+    <canvas class="h-auto opacity-75" style:width="min(100%, calc(100vh * {picture.width / picture.height}))" use:paint={picture}></canvas>
+  </div>
+{/snippet}
+
 {#if !demo && !waitingForResume}<SessionList {id} bind:side onLogin={() => onExit('login')} onLogout={() => void signOut()} onCloseOpen={close} />{/if}
 <main class="fixed inset-0 grid place-items-center bg-wash {framer ? 'p-[3px]' : demo ? 'p-2' : ''}" style:left="{waitingForResume ? 0 : side}px" inert={covering.count > 0} data-follows-covering>
   <div class="relative" bind:clientWidth={screenWidth} bind:clientHeight={screenHeight}>
     <div
-      class="relative overflow-hidden bg-void {pictured ? '' : 'opacity-0'} {!demo
+      class="relative overflow-hidden bg-void {waiting ? 'opacity-0' : ''} {!demo
         ? '[&_canvas[data-screen]]:w-[min(calc(100vw-var(--side)),calc(100vh*var(--screen-ratio,1.6)))]! [&_canvas[data-screen]]:max-w-none!'
         : `rounded-xl transition ${mine ? (viewOnly ? 'ring-2 ring-bad' : 'ring-2 ring-accent') : 'ring-1 ring-line'} ${framer
             ? '[&_canvas]:max-h-[calc(100vh-6px)]! [&_canvas]:max-w-[calc(100vw-6px)]!'
@@ -1187,8 +1262,12 @@
       {/if}
     </div>
   {:else if problem}
-    <div class="absolute inset-0 grid place-items-center bg-wash p-4" role="alert">
+    <!-- A slow first picture: the older one stays behind what to do about it. -->
+    {@const behind = problem === 'slow' && before !== null && showsBefore}
+    {#if behind && before}{@render lastSeen(before)}{/if}
+    <div class="absolute inset-0 grid place-items-center p-4 {behind ? 'bg-wash/60' : 'bg-wash'}" role="alert">
       <div class="w-full max-w-sm rounded-2xl bg-paper p-7 text-center shadow-[0_24px_60px_-24px_rgb(20_40_75/0.45)]">
+        {#if behind}<p class="mb-4 text-xs font-semibold text-muted">{t('session.lastPicture')}</p>{/if}
         <span class="mx-auto grid size-12 place-items-center rounded-full bg-accent-soft text-accent">
           <Icon d={problem === 'lost' ? ICONS.offline : ICONS.slow} class="size-6" />
         </span>
@@ -1200,8 +1279,16 @@
         </div>
       </div>
     </div>
-  {:else if !pictured}
+  {:else if waiting}
     <div class="shimmer absolute inset-0" role="status"><span class="sr-only">{t('session.opening')}</span></div>
+    <!-- Its last picture here, over the shimmer, which shows through it while the live one comes; said to be the last
+         one, since what is typed waits for the live one. -->
+    {#if before && showsBefore}
+      {@render lastSeen(before)}
+      <p class="pointer-events-none absolute left-1/2 top-1/2 -translate-1/2 rounded-full bg-paper px-3.5 py-2 text-xs font-semibold text-muted shadow-md ring-1 ring-line">
+        {t('session.lastPicture')}
+      </p>
+    {/if}
   {/if}
   {#if switching !== null}
     <div class="absolute inset-0 grid place-items-center bg-wash/80 backdrop-blur-sm" role="status">

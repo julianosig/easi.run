@@ -31,6 +31,7 @@
   import Resumes from './Resumes.svelte';
   import Unlock from './Unlock.svelte';
   import { initials, lastListing, nameOf, rememberListing } from './listed.ts';
+  import { forgetPicture } from './pictures.ts';
 
   let {
     id = null,
@@ -97,10 +98,15 @@
   });
 
   const page = requests(() => onLogin());
+  /** Whether this sidebar is on the page: an answer that comes after it went (to another session) changes nothing,
+   * the listing the next one reads included. */
+  let mounted = true;
+  $effect(() => () => (mounted = false));
   const failed = (e: unknown) => page.fail(e, (said) => (error = said));
   /** As the sessions page asks for them: what runs, the saved sessions, and what their dialog needs. */
   async function load(): Promise<void> {
     try {
+      const asked = performance.now();
       const answers = await page.latest(() =>
         Promise.all([
           api<{ sessions: SessionInfo[] }>('GET', '/api/sessions'),
@@ -109,10 +115,10 @@
           api<ProxyList>('GET', '/api/egresses'),
         ]),
       );
-      if (!answers) return;
+      if (!answers || !mounted) return;
       const [listed, saved, agents, proxies] = answers;
       [sessions, profiles, tokens, egresses] = [listed.sessions, saved, agents.tokens, proxies.egresses];
-      rememberListing({ sessions: listed.sessions, profiles: saved, tokens: agents.tokens, egresses: proxies.egresses });
+      rememberListing({ sessions: listed.sessions, profiles: saved, tokens: agents.tokens, egresses: proxies.egresses }, asked);
       fresh = true;
       error = null;
     } catch (e) {
@@ -184,7 +190,8 @@
     if (!s.profile && !confirm(t('sessions.discard.confirm', { name: s.url }))) return;
     // The one beside it stops as its bar stops it, and the view leaves it as it does then.
     if (s.id === id && onCloseOpen) return onCloseOpen();
-    await api('DELETE', `/api/sessions/${s.id}`).catch(failed);
+    // Closed, its picture goes at once, whenever the list is read again.
+    await api('DELETE', `/api/sessions/${s.id}`).then(() => forgetPicture(s.id), failed);
     void load();
   }
   /** Forgets a replay for good, once asked: the player goes to the session's one before it, or closes with none. */

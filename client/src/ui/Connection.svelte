@@ -41,6 +41,14 @@
     return [
       [t('session.connection.latency'), ms === null ? '—' : t('session.connection.ms', { ms })],
       [t('session.connection.delay'), lastDelay === null ? '—' : t('session.connection.ms', { ms: Math.round(lastDelay / 1000) })],
+      // How long this view waited for its first picture, and over what: where the time goes when opening one is slow.
+      [
+        t('session.connection.first'),
+        s?.firstPicture == null
+          ? '—'
+          : t('session.connection.first.value', { ms: s.firstPicture.ms, path: t(`session.connection.path.${s.firstPicture.transport}`) }),
+      ],
+      [t('session.connection.path'), s ? t(`session.connection.path.${s.transport}`) : '—'],
       [t('session.connection.frames'), s ? t('session.connection.fps', { fps: s.presented }) : '—'],
       [
         t('session.connection.traffic'),

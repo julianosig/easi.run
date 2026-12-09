@@ -4,6 +4,7 @@
 import { AgentCursor } from './agent.ts';
 import { Sound, type SoundState } from './audio.ts';
 import { Copies, type CopyOffer } from './copy.ts';
+import { type Area, Coverage } from './coverage.ts';
 import { type Download, Downloads } from './files.ts';
 import { type BatchProgress, type Upload, Uploads } from './uploads.ts';
 import { probeCodecs, type Probe, VideoStream } from './decoder.ts';
@@ -48,6 +49,12 @@ export function viewerToken(): string {
 
 const PING_MS = 2000;
 const STATS_MS = 1000;
+/** How long after its first picture a screen is shown however much of it was drawn (see `onWhole`). */
+const WHOLE_WITHIN_MS = 10_000;
+/** How long the screen's refresh may pause, at least, before it is taken as over: no tile or move for this long, nor
+ * for two round trips (the display sends what its acknowledgements allow), nor for twice what its largest message took
+ * at the rate the refresh has come so far (one message arrives whole or not at all), and what was to come has come. */
+const REFRESH_QUIET_MS = 300;
 /** Clock samples kept; the offset comes from the one with the shortest round trip. */
 const CLOCK_SAMPLES = 8;
 /** Round trips the current latency is the median of. */
@@ -103,6 +110,9 @@ export interface ViewerStats {
   server: MessageOf<'server-stats'> | null;
   /** What carries the media: the WebSocket, or the direct path (UDP). */
   transport: 'websocket' | 'udp';
+  /** How long the first whole screen took from the viewer's mounting, in milliseconds, and what carried its parts (both
+   * paths when the media moved meanwhile); null before. */
+  firstPicture: { ms: number; transport: 'websocket' | 'udp' | 'both' } | null;
 }
 
 /** The control lease, as the display announces it. */
@@ -169,6 +179,15 @@ export interface ViewerOptions {
   /** The screen has a picture again: the first tiles or video frame drawn after each new configuration (until then the
    * canvas is blank). */
   onPicture?: () => void;
+  /** The screen is whole again: every part of it drawn since its configuration (see coverage.ts), or its refresh over,
+   * nothing of it having come for a while (the server sends no word for either, and sends nothing of what is black, as
+   * the screen starts); or, so that a part that never comes holds nothing up, WHOLE_WITHIN_MS after its first picture:
+   * shown then all the same, though not copied (`snapshot`). */
+  onWhole?: () => void;
+  /** While this says so, no input of any kind goes to the session until its screen is whole: a page that shows an older
+   * picture of it meanwhile must not have what is typed or pointed at land on a screen the person does not see. Asked
+   * each time, since the page may stop showing that picture first. */
+  holdInputUntilWhole?: () => boolean;
   /** Measurement only: called after each drawn frame with a reader of its pixels (output coordinates). */
   onPresent?: (read: (x: number, y: number, w: number, h: number) => Uint8Array) => void;
   /** The label of the automation agent's cursor, drawn where the agent acts; "Agent" when left out. */
@@ -213,6 +232,8 @@ export interface Viewer {
   /** The camera of recording `id` moved or changed its look. */
   recordLayout(id: number, layout: CameraLayout): void;
   stopRecording(id: number): void;
+  /** Copies the screen as drawn now onto `into`, at most `width` pixels wide; false before its first picture. */
+  snapshot(into: HTMLCanvasElement, width: number): boolean;
   close(): void;
 }
 
@@ -236,6 +257,7 @@ const EDIT_KEYS: Partial<Record<string, number>> = {
 };
 
 export function mountViewer(container: HTMLElement, options: ViewerOptions): Viewer {
+  const mounted = performance.now();
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'display:block;max-width:100%;height:auto;touch-action:none';
   // The screen itself, as a page styles it apart from the pointer's overlay.
@@ -297,7 +319,14 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
   const on: Features = { ...(options.features ?? ALL_FEATURES) };
   on.recording &&= on.downloads;
   /** Whether the person steers the page: control held, and keyboard and pointer on. */
-  const steers = (): boolean => on.keyboard_pointer && holdsLease();
+  const steers = (): boolean => on.keyboard_pointer && holdsLease() && !waitsForScreen();
+  /** Whether input waits for the screen (`holdInputUntilWhole`): nothing typed, pointed, pasted or dropped goes before. */
+  const waitsForScreen = (): boolean => firstPicture === null && !shownAnyway && options.holdInputUntilWhole?.() === true;
+  /** Whether key `e` would write into the text area (a character, or an edit of what is there). */
+  const writes = (e: KeyboardEvent): boolean =>
+    !e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace' || e.key === 'Delete');
+  /** Keys pressed while input waited: neither they nor their repeats go, until they are released. */
+  const pressedWhileWaiting = new Set<string>();
 
   const renderer = createRenderer(canvas, () => fail(new Error('the WebGL context was lost'), CLOSE_CLIENT));
   renderer.onPresent = options.onPresent ?? null;
@@ -340,7 +369,10 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
   }
 
   function requestKeyframe(epoch: number | null): void {
-    if (epoch !== null) sendMedia({ type: 'keyframe-request', epoch });
+    if (epoch === null) return;
+    // What the lost decoder had of the screen comes again with the keyframe: the screen is not whole before.
+    keyframeOwed = true;
+    sendMedia({ type: 'keyframe-request', epoch });
   }
 
   /** Asks for the direct path, when this browser can open one and has none; again later unless an offer comes. */
@@ -371,7 +403,11 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
         const now = handover.fromPath(m, size);
         // Too much waited for the WebSocket's word: the session is given up, and the server falls back.
         if (now === null) endAttempt(mine);
-        else for (const message of now) take(message);
+        else
+          for (const message of now) {
+            over = 'udp';
+            take(message);
+          }
       },
       sound: (m, size) => {
         if (attempt !== mine) return;
@@ -411,7 +447,11 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
       case 'udp-offer':
         return onOffer(m);
       case 'media-moved':
-        for (const waiting of handover.movedTo(m.generation)) take(waiting);
+        // What waited came over the direct path.
+        for (const waiting of handover.movedTo(m.generation)) {
+          over = 'udp';
+          take(waiting);
+        }
         return;
       case 'media-fallback':
         if (attempt !== null) endAttempt(attempt);
@@ -435,6 +475,7 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     if (retry !== null) clearTimeout(retry);
     if (attempt !== null) endAttempt(attempt);
     video?.reset();
+    overOf.clear();
     video = null;
     sound?.close();
     copies.withdraw();
@@ -481,7 +522,7 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
   }
 
   function sendInput(build: (leaseEpoch: number) => ClientMessage): void {
-    if (!holdsLease() || lease === null) return;
+    if (!holdsLease() || lease === null || waitsForScreen()) return;
     send(build(lease.leaseEpoch));
   }
 
@@ -530,6 +571,8 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
         }
       }
       const button = kind === PointerKind.Move ? 0 : e.button;
+      // A release whose press never went (input waited for the screen then) goes nowhere either.
+      if (kind === PointerKind.Up && !buttons.has(button)) return;
       if (kind === PointerKind.Down) buttons.add(button);
       if (kind === PointerKind.Up) buttons.delete(button);
       sendInput((leaseEpoch) => ({ type: 'pointer', leaseEpoch, kind, button, x, y }));
@@ -570,7 +613,7 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
   // otherwise the browser would open the dropped file or link in place of this page.
   canvas.addEventListener('dragover', (e) => {
     e.preventDefault();
-    if (!on.uploads || !holdsLease() || lease === null || !e.dataTransfer?.types.includes('Files')) {
+    if (!on.uploads || !holdsLease() || lease === null || waitsForScreen() || !e.dataTransfer?.types.includes('Files')) {
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
       return;
     }
@@ -590,7 +633,7 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
   });
   canvas.addEventListener('drop', (e) => {
     e.preventDefault();
-    if (!on.uploads || !holdsLease() || lease === null || e.dataTransfer === null) return;
+    if (!on.uploads || !holdsLease() || lease === null || waitsForScreen() || e.dataTransfer === null) return;
     dragAt = null;
     const files = [...e.dataTransfer.files];
     const { x, y } = position(e);
@@ -645,6 +688,16 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
   );
 
   keyboard.addEventListener('keydown', (e) => {
+    // Nor into the text area, whose input would go once the screen is whole: a key that would write there does not;
+    // the others (Tab, Escape) do what they do on the page, which moves focus away as ever.
+    if (waitsForScreen()) {
+      pressedWhileWaiting.add(e.code);
+      return writes(e) ? e.preventDefault() : undefined;
+    }
+    if (pressedWhileWaiting.has(e.code)) {
+      if (e.repeat) return writes(e) ? e.preventDefault() : undefined;
+      pressedWhileWaiting.delete(e.code);
+    }
     // With the clipboard on, the paste shortcut is left to the browser, whose paste event sends the person's clipboard;
     // with it off, the shortcut travels as keys, so the remote page pastes its own clipboard.
     if (!steers() || feedsComposition(e) || (on.clipboard && isPasteShortcut(e, apple))) return;
@@ -699,8 +752,14 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     sendKey(KeyKind.Down, code);
   });
   keyboard.addEventListener('keyup', (e) => {
+    // One pressed while input waited sends nothing of its own below: the remote side has it down only if a click took
+    // it there as a modifier (see syncModifiers), and then it goes up.
+    pressedWhileWaiting.delete(e.code);
     // Released as it was pressed: a keypad key's Num Lock may have changed meanwhile.
     const code = sentAs.get(e.code) ?? evdevCode(remoteKey(travelsAs(e), apple));
+    // The release of a key the session never had pressed (pressed elsewhere, or while input waited) presses no
+    // modifier there: it only lets go of those a click took down.
+    const sent = code !== undefined && pressed.has(code);
     sentAs.delete(e.code);
     if (code !== undefined) lifted.delete(code);
     if (code !== undefined && pressed.delete(code)) {
@@ -708,14 +767,21 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
       sendKey(KeyKind.Up, code);
     }
     // A modifier pressed for a click (see syncModifiers) goes with the release of either side.
-    if (steers()) syncModifiers(e);
+    if (steers()) syncModifiers(e, !sent);
   });
   keyboard.addEventListener('blur', () => {
     releaseKeys();
     lifted.clear();
   });
+  // A composition begun while input waits for the screen goes nowhere, however late it ends.
+  let heldComposition = false;
+  keyboard.addEventListener('compositionstart', () => {
+    heldComposition = waitsForScreen();
+  });
   keyboard.addEventListener('compositionend', (e) => {
-    if (steers() && e.data) sendText(e.data);
+    const wasHeld = heldComposition;
+    heldComposition = false;
+    if (!wasHeld && steers() && e.data) sendText(e.data);
     keyboard.value = '';
   });
   // A virtual keyboard's Backspace or Return may come only as an editing intent (its key events say keyCode 229): it
@@ -735,7 +801,7 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     if (!(e instanceof InputEvent && e.isComposing)) keyboard.value = '';
   });
   keyboard.addEventListener('paste', (e) => {
-    if (!on.clipboard || !holdsLease()) return;
+    if (!on.clipboard || !holdsLease() || waitsForScreen()) return;
     e.preventDefault();
     const text = e.clipboardData?.getData('text/plain') ?? '';
     if (text === '') return;
@@ -752,7 +818,7 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
   /** Makes the remote side's modifiers what an event reports held: one held but never pressed here (held while another
    * control had the focus) is pressed, so Control-click is one, unless lifted for a Mac's Option navigation; one released,
    * either side, is released, whichever side was pressed for it. */
-  function syncModifiers(e: MouseEvent | KeyboardEvent): void {
+  function syncModifiers(e: MouseEvent | KeyboardEvent, releaseOnly = false): void {
     const held: [boolean, ReadonlySet<number>, string][] = [
       [e.ctrlKey || (apple && e.metaKey), CONTROL_KEYS, 'ControlLeft'],
       [e.shiftKey, SHIFT_KEYS, 'ShiftLeft'],
@@ -765,7 +831,7 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
           pressed.delete(code);
           sendKey(KeyKind.Up, code);
         }
-      } else if (down.length === 0 && ![...codes].some((code) => lifted.has(code))) {
+      } else if (!releaseOnly && down.length === 0 && ![...codes].some((code) => lifted.has(code))) {
         const code = evdevCode(key)!;
         pressed.add(code);
         sendKey(KeyKind.Down, code);
@@ -813,25 +879,44 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     if (result.verdict !== 'reset') return;
     renderer.resize(m.width, m.height);
     pictured = false;
+    coverage.reset(m.width, m.height);
+    complete = false;
+    keyframeOwed = false;
+    [refreshFrom, refreshBytes, refreshLargest] = [performance.now(), 0, 0];
+    drawnOver.clear();
+    clearTimeout(wholeAnyway);
+    clearTimeout(quiet);
     // For a page that sizes the screen by its shape (`--screen-ratio`), larger than its pixels included.
     canvas.style.setProperty('--screen-ratio', String(m.width / m.height));
     agentCursor.configured();
     cursor.reset();
     video?.reset();
+    overOf.clear();
     video = m.codec === Codec.None ? null : new VideoStream(m.codec, { output: onFrame, error: onDecodeError });
   }
 
   function onFrame(frame: VideoFrame, seq: number): void {
+    const by = overOf.get(seq) ?? 'websocket';
+    overOf.delete(seq);
+    let parts: readonly Area[] = [];
+    // Out of the decoder, a frame may still take a while to be drawn (Canvas 2D converts it first).
+    framesOwed++;
     renderer.drawVideo(
       frame,
-      () => order.videoOutput(seq),
+      () => {
+        const placement = order.videoOutput(seq);
+        parts = placement?.parts ?? [];
+        return placement;
+      },
       (placed) => {
+        framesOwed--;
         const at = composedAt.get(seq);
         composedAt.delete(seq);
         const offset = bestClock()?.offset;
         if (placed) {
           videoDrawn++;
-          picture();
+          picture(by);
+          drawn(parts, by, false);
         }
         if (placed && at !== undefined && offset !== undefined && composeToDraw.length < 1024) {
           composeToDraw.push(nowUs() + offset - at);
@@ -855,8 +940,11 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     if (video === null) return;
     if (composedAt.size >= 256) composedAt.clear();
     composedAt.set(verdict.seq, Number(m.timestampUs));
+    if (overOf.size >= 256) overOf.clear();
+    overOf.set(verdict.seq, over);
     const offset = bestClock()?.offset;
     if (offset !== undefined && composeToArrive.length < 1024) composeToArrive.push(nowUs() + offset - Number(m.timestampUs));
+    if (verdict.keyframe) keyframeOwed = false;
     video.decode(m.payload, verdict.keyframe, verdict.seq);
     unstick();
   }
@@ -866,6 +954,7 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     const now = performance.now();
     if (video === null || !video.stuck(now)) return;
     video.reset();
+    overOf.clear();
     requestKeyframe(order.decoderLost(now));
   }
 
@@ -874,7 +963,9 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     if (order.tiles(m) !== 'apply') return;
     const images = decodeTiles(m.rects, m.rawLen, m.data);
     m.rects.forEach((rect, i) => renderer.drawTile(rect, images[i]!));
-    if (m.rects.length > 0) picture();
+    refreshed(m.data.length);
+    if (m.rects.length > 0) picture(over);
+    drawn(m.rects, over, true);
   }
 
   /** Parts of the picture move, then the tiles of what the moves left wrong: all drawn before anything is shown. */
@@ -883,18 +974,101 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     if (order.moved(m) !== 'apply') return;
     // The tiles are decoded before any move is made: a message that cannot be drawn whole draws nothing.
     const images = m.rects.length > 0 ? decodeTiles(m.rects, m.rawLen, m.data) : [];
+    // What a move puts where it lands is drawn there when what it moved was.
+    const landed = m.moves.filter(({ rect }) => coverage.covers(rect)).map(({ rect, dx, dy }) => ({ ...rect, x: rect.x + dx, y: rect.y + dy }));
     for (const { rect, dx, dy } of m.moves) renderer.move(rect, dx, dy);
     m.rects.forEach((rect, i) => renderer.drawTile(rect, images[i]!));
-    picture();
+    refreshed(m.data.length);
+    picture(over);
+    drawn([...landed, ...m.rects], over, true);
   }
 
   /** Whether the canvas has drawn anything since its configuration (see `onPicture`). */
   let pictured = false;
-  function picture(): void {
+  /** The first whole screen since mounting: how long it took and what carried its last part. */
+  let firstPicture: ViewerStats['firstPicture'] = null;
+  /** What the screen has drawn since its configuration (see `onWhole`). */
+  const coverage = new Coverage();
+  let wholeAnyway: ReturnType<typeof setTimeout> | undefined;
+  /** The path of the message being taken, and of each video frame on its way through the decoder, by sequence. */
+  let over: 'websocket' | 'udp' = 'websocket';
+  const overOf = new Map<number, 'websocket' | 'udp'>();
+  function picture(by: 'websocket' | 'udp'): void {
     if (pictured) return;
     pictured = true;
     options.onPicture?.();
+    wholeAnyway = setTimeout(showAnyway, WHOLE_WITHIN_MS);
+    waitQuiet(by);
   }
+
+  /** The refresh since the configuration: when it began, the bytes of its tiles and moves, and its largest message. */
+  let refreshFrom = 0;
+  let refreshBytes = 0;
+  let refreshLargest = 0;
+  function refreshed(bytes: number): void {
+    refreshBytes += bytes;
+    refreshLargest = Math.max(refreshLargest, bytes);
+  }
+
+  /** Whether the screen was shown before it was whole (see `onWhole`): input then goes as it does to a screen shown
+   * from its first picture, which is how every screen shows without an older picture of it. */
+  let shownAnyway = false;
+  function showAnyway(): void {
+    if (ended || unmounted) return;
+    shownAnyway = true;
+    options.onWhole?.();
+  }
+
+  /** Frames out of the decoder whose drawing has yet to be done, and whether a keyframe asked for has yet to come. */
+  let framesOwed = 0;
+  let keyframeOwed = false;
+  /** The paths that carried what was drawn since the configuration. */
+  const drawnOver = new Set<'websocket' | 'udp'>();
+  /** Whether the screen is whole since its configuration (only such a screen is copied), and the wait for its refresh
+   * to be over. */
+  let complete = false;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  /** `areas` were drawn, carried by `by`: the screen may be whole now, or, after tiles or moves (not a video's frames,
+   * which go on as long as it plays), once nothing more of them comes for a while. */
+  function drawn(areas: readonly Area[], by: 'websocket' | 'udp', refresh: boolean): void {
+    if (complete || areas.length === 0) return;
+    drawnOver.add(by);
+    let now = false;
+    for (const area of areas) now = coverage.mark(area) || now;
+    if (now) return whole(drawnOver.size > 1 ? 'both' : by);
+    if (refresh) waitQuiet(by);
+  }
+
+  /** Takes the refresh as over once nothing of it has come for a while (see REFRESH_QUIET_MS), carried by what was
+   * drawn of it. */
+  function waitQuiet(by: 'websocket' | 'udp'): void {
+    clearTimeout(quiet);
+    // Frames of it in the decoder, or out of it and still to be drawn: it waits for them.
+    // A keyframe asked for after a decoder was lost is still to come. A viewer gone waits for nothing.
+    const drawing = (): boolean => (video?.waiting ?? 0) > 0 || framesOwed > 0 || keyframeOwed;
+    const over = (): void => {
+      if (ended || unmounted) return;
+      if (drawing()) waitQuiet(by);
+      else whole(drawnOver.size > 1 ? 'both' : ([...drawnOver][0] ?? by));
+    };
+    // Bytes per millisecond so far, idle time included: a low guess, so a longer wait.
+    const rate = refreshBytes / Math.max(1, performance.now() - refreshFrom);
+    const largest = rate > 0 ? refreshLargest / rate : 0;
+    quiet = setTimeout(over, Math.max(REFRESH_QUIET_MS, (2 * (roundTrip() ?? 0)) / 1000, 2 * largest));
+  }
+
+  /** The screen is whole: its first time says how long that took, and over what. */
+  function whole(by: 'websocket' | 'udp' | 'both'): void {
+    clearTimeout(wholeAnyway);
+    clearTimeout(quiet);
+    if (ended || unmounted || complete) return;
+    complete = true;
+    firstPicture ??= { ms: Math.round(performance.now() - mounted), transport: by };
+    options.onWhole?.();
+  }
+
+  /** What carries the media now. */
+  const carrier = (): 'websocket' | 'udp' => (attempt?.session != null && handover.moved ? 'udp' : 'websocket');
 
   function onPong(m: MessageOf<'time-pong'>): void {
     const now = nowUs();
@@ -959,12 +1133,13 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     });
     picker.addEventListener('cancel', cancel);
     // The person's click on the page opened the chooser a moment ago; that click lets this page open its picker too.
-    if (navigator.userActivation?.isActive) {
+    // While input waits for the screen, nothing is chosen: the request is offered, and opens once it is shown.
+    if (navigator.userActivation?.isActive && !waitsForScreen()) {
       picker.click();
     } else {
       options.onFileRequest?.({
         choose: () => {
-          if (!answered) picker.click();
+          if (!answered && !waitsForScreen()) picker.click();
         },
         cancel,
       });
@@ -1079,7 +1254,8 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
       clockErrorUs: best === null ? null : Math.round(best.rtt / 2),
       roundTripUs: roundTrip(),
       server: lastServer,
-      transport: attempt?.session != null && handover.moved ? 'udp' : 'websocket',
+      transport: carrier(),
+      firstPicture,
     });
     bytes = 0;
     mediaBytes = 0;
@@ -1107,6 +1283,7 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
       try {
         if (!(event.data instanceof ArrayBuffer)) throw new Error('a text message on a binary stream');
         bytes += event.data.byteLength;
+        over = 'websocket';
         take(decode(new Uint8Array(event.data)));
       } catch (e) {
         fail(e instanceof Error ? e : new Error(String(e)), CLOSE_PROTOCOL);
@@ -1128,6 +1305,9 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     .catch((e: unknown) => fail(e instanceof Error ? e : new Error(String(e)), CLOSE_CLIENT));
 
   return {
+    snapshot(into: HTMLCanvasElement, width: number): boolean {
+      return complete && !ended && !unmounted && renderer.snapshot(into, width);
+    },
     writeCopied(): Promise<void> {
       return copies.writeOffered();
     },
@@ -1190,6 +1370,8 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     close(): void {
       if (unmounted) return;
       unmounted = true;
+      clearTimeout(quiet);
+      clearTimeout(wholeAnyway);
       if (!ended) {
         teardown();
         socket?.close(1000);

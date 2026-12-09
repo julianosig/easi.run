@@ -93,6 +93,11 @@ export class VideoStream {
     private readonly handlers: VideoHandlers,
   ) {}
 
+  /** How many chunks are in the decoder, their frames still to come. */
+  get waiting(): number {
+    return this.submitted.size;
+  }
+
   /** Whether the decoder is stuck at `now` (see `STUCK_MS`). */
   stuck(now: number): boolean {
     const oldest = this.submitted.values().next();

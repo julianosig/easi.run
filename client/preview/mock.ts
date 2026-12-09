@@ -799,7 +799,9 @@ function watch(i: Instance, session: SessionPreview, token: string, socket: Sock
   let stats: ReturnType<typeof setInterval> | undefined;
   let usage: ReturnType<typeof setInterval> | undefined;
   let recording: { id: number; file: number; started: number; epoch: number } | null = null;
+  let gone = false;
   socket.onClose = () => {
+    gone = true;
     clearInterval(stats);
     clearInterval(usage);
     i.viewers.get(session.id)?.delete(v);
@@ -822,9 +824,15 @@ function watch(i: Instance, session: SessionPreview, token: string, socket: Sock
       tellState(i, session.id);
       const codec = m.codecs & CODEC_AV1 ? Codec.Av1 : m.codecs & CODEC_H264 ? Codec.H264 : Codec.None;
       socket.send(message.config(epoch, pic.width, pic.height, codec));
-      for (const t of tiles(pic, epoch)) socket.send(t);
-      // After the tiles' revisions (one per band of the picture).
-      socket.send(message.cursor(epoch, 100n, 640, 420));
+      // The picture itself, at once or as late as a slow network would bring it.
+      const picture = () => {
+        if (gone) return;
+        for (const t of tiles(pic, epoch)) socket.send(t);
+        // After the tiles' revisions (one per band of the picture).
+        socket.send(message.cursor(epoch, 100n, 640, 420));
+      };
+      if (plan.firstPictureMs) setTimeout(picture, plan.firstPictureMs);
+      else picture();
       const now = leaseFor(i, session.id);
       socket.send(message.lease(now.epoch, holderFor(now, token)));
       if (holderFor(now, token) === LeaseHolder.You) offers(i, v, now.epoch);

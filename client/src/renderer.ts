@@ -44,6 +44,12 @@ interface Renderer {
   drawVideo(frame: VideoFrame, place: () => Placement | null, drawn: (placed: boolean) => void): void;
   /** Frames presented since the last call. */
   takePresented(): number;
+  /**
+   * Copies the screen as it is drawn now onto `into`, at most `width` pixels wide: what a page shows of the session
+   * while it waits for its next picture. False before there is a screen. Only while the canvas is on the page: a
+   * WebGL canvas taken off it does not give its pixels back whole.
+   */
+  snapshot(into: HTMLCanvasElement, width: number): boolean;
   destroy(): void;
 }
 
@@ -112,6 +118,24 @@ abstract class Presenter {
     this.presented = 0;
     return n;
   }
+
+  snapshot(into: HTMLCanvasElement, width: number): boolean {
+    if (this.width === 0 || !this.surface().isConnected || !this.redraw()) return false;
+    const scale = Math.min(1, width / this.width);
+    const [w, h] = [Math.max(1, Math.round(this.width * scale)), Math.max(1, Math.round(this.height * scale))];
+    if (into.width !== w || into.height !== h) [into.width, into.height] = [w, h];
+    const context = into.getContext('2d', { alpha: false });
+    if (context === null) return false;
+    context.imageSmoothingQuality = 'medium';
+    context.drawImage(this.surface(), 0, 0, w, h);
+    return true;
+  }
+
+  /** Puts the whole screen on the canvas again, to be read in this same task; false when there is none. */
+  protected abstract redraw(): boolean;
+
+  /** The canvas it draws on. */
+  protected abstract surface(): HTMLCanvasElement;
 
   protected stop(): void {
     if (this.frame !== 0) cancelAnimationFrame(this.frame);
@@ -268,6 +292,15 @@ class CanvasRenderer extends Presenter implements Renderer {
   /** Animation frames in a row that ended with frames still waiting. */
   private backlog = 0;
 
+  // A 2D canvas keeps what was drawn on it.
+  protected redraw(): boolean {
+    return this.width > 0;
+  }
+
+  protected surface(): HTMLCanvasElement {
+    return this.canvas;
+  }
+
   protected read(x: number, y: number, w: number, h: number): Uint8Array {
     const data = this.context.getImageData(x, y, w, h).data;
     return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
@@ -392,6 +425,17 @@ class GlRenderer extends Presenter implements Renderer {
     gl.uniform1i(this.flip, 1);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return true;
+  }
+
+  // The drawing buffer is the browser's to clear once it has been shown: the screen's texture is drawn on it again.
+  protected redraw(): boolean {
+    if (this.gl.isContextLost()) return false;
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    return this.show();
+  }
+
+  protected surface(): HTMLCanvasElement {
+    return this.canvas;
   }
 
   protected read(x: number, y: number, w: number, h: number): Uint8Array {

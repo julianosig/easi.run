@@ -484,6 +484,8 @@ export interface MessageParams {
   "session.connection.delay": Record<string, never>;
   "session.connection.excellent": Record<string, never>;
   "session.connection.fair": Record<string, never>;
+  "session.connection.first": Record<string, never>;
+  "session.connection.first.value": { ms: string | number; path: string | number };
   "session.connection.fps": { fps: string | number };
   "session.connection.frames": Record<string, never>;
   "session.connection.good": Record<string, never>;
@@ -495,6 +497,10 @@ export interface MessageParams {
   "session.connection.mbits": { rate: string | number };
   "session.connection.measuring": Record<string, never>;
   "session.connection.ms": { ms: string | number };
+  "session.connection.path": Record<string, never>;
+  "session.connection.path.both": Record<string, never>;
+  "session.connection.path.udp": Record<string, never>;
+  "session.connection.path.websocket": Record<string, never>;
   "session.connection.poor": Record<string, never>;
   "session.connection.traffic": Record<string, never>;
   "session.connection.video": Record<string, never>;
@@ -546,6 +552,7 @@ export interface MessageParams {
   "session.help.take": Record<string, never>;
   "session.help.yours.text": Record<string, never>;
   "session.help.yours.title": Record<string, never>;
+  "session.lastPicture": Record<string, never>;
   "session.leave": Record<string, never>;
   "session.list.hide": Record<string, never>;
   "session.list.label": Record<string, never>;
