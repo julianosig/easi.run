@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "commit": "084259d47a9debaa20036f8786c6bee99033a004",
+      "date": "2026-12-08",
+      "changes": [
+        {
+          "en": "Switching back to a session shows the last picture you saw of it at once, dimmed, until its live screen is complete; typing and clicks wait for it instead of landing on a screen you cannot see yet. The connection details now tell how long the first full picture took and which path brought it.",
+          "pt-BR": "Voltar a uma sessão mostra na hora a última imagem que você viu dela, esmaecida, até a tela ao vivo ficar completa; digitação e cliques esperam por ela em vez de cair numa tela que você ainda não vê. Os detalhes da conexão agora dizem quanto tempo a primeira imagem completa levou e por qual caminho chegou.",
+          "es": "Volver a una sesión muestra al instante la última imagen que viste de ella, atenuada, hasta que su pantalla en vivo está completa; lo que escribes y tus clics esperan a ella en lugar de caer en una pantalla que aún no ves. Los detalles de la conexión ahora dicen cuánto tardó la primera imagen completa y por qué camino llegó.",
+          "fr": "Revenir à une session affiche aussitôt la dernière image que vous en avez vue, atténuée, jusqu'à ce que son écran en direct soit complet ; la saisie et les clics l'attendent au lieu d'atterrir sur un écran que vous ne voyez pas encore. Les détails de la connexion indiquent désormais le temps de la première image complète et le chemin qui l'a apportée.",
+          "de": "Beim Zurückwechseln zu einer Sitzung erscheint sofort das letzte Bild, das du von ihr gesehen hast, abgedunkelt, bis ihr Live-Bildschirm vollständig ist; Tippen und Klicks warten darauf, statt auf einem Bildschirm zu landen, den du noch nicht siehst. Die Verbindungsdetails zeigen jetzt, wie lange das erste vollständige Bild gedauert hat und über welchen Weg es kam.",
+          "id": "Kembali ke sebuah sesi langsung menampilkan gambar terakhir yang Anda lihat darinya, diredupkan, sampai layar langsungnya lengkap; ketikan dan klik menunggunya alih-alih mendarat di layar yang belum terlihat. Detail koneksi kini menunjukkan berapa lama gambar lengkap pertama dan lewat jalur mana ia datang.",
+          "hi": "किसी सेशन पर वापस जाने पर उसकी आपकी देखी आखिरी तस्वीर तुरंत, धुंधली होकर, दिखती है जब तक उसकी लाइव स्क्रीन पूरी न हो जाए; टाइपिंग और क्लिक उसका इंतज़ार करते हैं, बजाय ऐसी स्क्रीन पर पड़ने के जो अभी दिख नहीं रही। कनेक्शन विवरण अब बताते हैं कि पहली पूरी तस्वीर में कितना समय लगा और वह किस रास्ते से आई।",
+          "ja": "セッションに戻ると、最後に見た画面がすぐに薄く表示され、ライブ画面が揃うまでそのままになります。入力やクリックは、まだ見えていない画面に届くのではなく、揃うのを待ちます。接続の詳細には、最初の完全な画面までの時間と、それを届けた経路が表示されるようになりました。",
+          "ko": "세션으로 돌아가면 마지막으로 본 화면이 바로 흐리게 표시되고, 실시간 화면이 완성될 때까지 유지돼요. 입력과 클릭은 아직 보이지 않는 화면에 가지 않고 완성될 때까지 기다려요. 연결 정보에서 첫 전체 화면까지 걸린 시간과 그 경로도 볼 수 있어요.",
+          "ru": "При возврате к сеансу сразу показывается последний увиденный вами кадр, приглушённо, пока живой экран не станет полным; ввод и щелчки ждут его, а не попадают на экран, которого вы ещё не видите. В сведениях о подключении теперь видно, сколько занял первый полный кадр и каким путём он пришёл.",
+          "zh-CN": "切回某个会话时，会立即以淡化方式显示你上次看到的画面，直到实时画面完整；输入和点击会等待它完成，而不是落在你还看不到的画面上。连接详情现在会显示首个完整画面用了多久，以及它经由哪条路径到达。"
+        }
+      ]
+    },
+    {
       "commit": "d68be5208b12d2928b18b4792e8061c79d9c2b5a",
       "date": "2026-12-08",
       "changes": [
