@@ -1,6 +1,51 @@
 {
   "releases": [
     {
+      "commit": "f1b4498162cf40d74659eac3c79d4f684593607c",
+      "date": "2026-12-10",
+      "changes": [
+        {
+          "en": "Paste a picture into a chat, a screenshot or one copied from a page, and it reaches the agent: Claude Code and Codex take it as a picture, and Antigravity and Muse Code get its path to open it. A larger one is made smaller first, up to 5 MB.",
+          "pt-BR": "Cole uma imagem num chat, uma captura de tela ou uma copiada de uma página, e ela chega ao agente: o Claude Code e o Codex a recebem como imagem, e o Antigravity e o Muse Code recebem o caminho para abri-la. Uma maior é reduzida antes, até 5 MB.",
+          "es": "Pega una imagen en un chat, una captura de pantalla o una copiada de una página, y llega al agente: Claude Code y Codex la reciben como imagen, y Antigravity y Muse Code reciben su ruta para abrirla. Una más grande se reduce antes, hasta 5 MB.",
+          "fr": "Collez une image dans un chat, une capture d’écran ou une image copiée d’une page, et elle parvient à l’agent : Claude Code et Codex la reçoivent comme image, Antigravity et Muse Code reçoivent son chemin pour l’ouvrir. Une plus grande est d’abord réduite, jusqu’à 5 Mo.",
+          "de": "Füge ein Bild in einen Chat ein, einen Screenshot oder ein von einer Seite kopiertes Bild, und es erreicht den Agenten: Claude Code und Codex nehmen es als Bild, Antigravity und Muse Code bekommen seinen Pfad, um es zu öffnen. Ein größeres wird vorher verkleinert, auf höchstens 5 MB.",
+          "id": "Tempel gambar ke chat, tangkapan layar atau gambar yang disalin dari halaman, dan gambar itu sampai ke agen: Claude Code dan Codex menerimanya sebagai gambar, sedangkan Antigravity dan Muse Code menerima path-nya untuk membukanya. Gambar yang lebih besar diperkecil dulu, hingga 5 MB.",
+          "hi": "किसी चैट में तस्वीर पेस्ट करें, कोई स्क्रीनशॉट या किसी पेज से कॉपी की गई तस्वीर, और वह एजेंट तक पहुँचती है: Claude Code और Codex उसे तस्वीर के रूप में लेते हैं, और Antigravity और Muse Code को उसे खोलने के लिए उसका पाथ मिलता है। बड़ी तस्वीर पहले 5 MB तक छोटी की जाती है।",
+          "ja": "チャットに画像 (スクリーンショットやページからコピーした画像) を貼り付けると、エージェントに届きます。Claude Code と Codex は画像として受け取り、Antigravity と Muse Code は開くためのパスを受け取ります。大きい画像は先に 5 MB 以下に縮小されます。",
+          "ko": "채팅에 이미지(스크린샷이나 페이지에서 복사한 이미지)를 붙여 넣으면 에이전트에게 전달돼요. Claude Code와 Codex는 이미지로 받고, Antigravity와 Muse Code는 이미지를 열 수 있는 경로를 받아요. 큰 이미지는 먼저 5 MB 이하로 줄여요.",
+          "ru": "Вставьте в чат изображение — снимок экрана или картинку, скопированную со страницы, — и оно дойдёт до агента: Claude Code и Codex получают его как изображение, а Antigravity и Muse Code — путь, чтобы его открыть. Более крупное сначала уменьшается, до 5 МБ.",
+          "zh-CN": "把图片粘贴到聊天里（截图或从页面复制的图片），它会送达智能体：Claude Code 和 Codex 会把它当作图片接收，Antigravity 和 Muse Code 会收到它的路径以便打开。较大的图片会先缩小到 5 MB 以内。"
+        },
+        {
+          "en": "A running session you are about to open, even one you never opened in this browser, shows its screen as it is now at once, dimmed under the loading shimmer until its live screen is ready; the “Last picture seen” label is gone.",
+          "pt-BR": "Uma sessão em execução que você está prestes a abrir, mesmo uma que nunca abriu neste navegador, mostra na hora a tela como está agora, esmaecida sob o brilho de carregamento até a tela ao vivo ficar pronta; o rótulo “Última imagem vista” saiu.",
+          "es": "Una sesión en ejecución que estás a punto de abrir, incluso una que nunca abriste en este navegador, muestra al instante su pantalla tal como está ahora, atenuada bajo el brillo de carga hasta que la pantalla en vivo está lista; la etiqueta “Última imagen vista” ya no está.",
+          "fr": "Une session en cours que vous êtes sur le point d’ouvrir, même une que vous n’avez jamais ouverte dans ce navigateur, montre aussitôt son écran tel qu’il est, atténué sous le reflet de chargement jusqu’à ce que l’écran en direct soit prêt ; l’étiquette « Dernière image vue » a disparu.",
+          "de": "Eine laufende Sitzung, die du gleich öffnest, auch eine, die du in diesem Browser nie geöffnet hast, zeigt sofort ihren Bildschirm, wie er jetzt ist, abgedunkelt unter dem Ladeschimmer, bis der Live-Bildschirm bereit ist; die Beschriftung „Zuletzt gesehenes Bild“ ist weg.",
+          "id": "Sesi berjalan yang akan Anda buka, bahkan yang belum pernah dibuka di browser ini, langsung menampilkan layarnya seperti sekarang, diredupkan di bawah kilau pemuatan sampai layar langsungnya siap; label “Gambar terakhir dilihat” sudah dihapus.",
+          "hi": "कोई चल रहा सेशन जिसे आप खोलने वाले हैं, वह भी जिसे आपने इस ब्राउज़र में कभी नहीं खोला, तुरंत अपनी स्क्रीन जैसी अभी है वैसी दिखाता है, लोडिंग की चमक के नीचे धुंधली, जब तक लाइव स्क्रीन तैयार न हो; “आख़िरी देखी गई तस्वीर” लेबल हटा दिया गया है।",
+          "ja": "開こうとしている実行中のセッションは、このブラウザーで一度も開いたことがなくても、今の画面をすぐに表示します。ライブ画面の準備ができるまで、読み込み中の光沢の下で暗く表示されます。「最後に見た画像」のラベルはなくなりました。",
+          "ko": "열려고 하는 실행 중인 세션은 이 브라우저에서 한 번도 열지 않았더라도 지금 화면을 바로 보여 줘요. 실시간 화면이 준비될 때까지 로딩 반짝임 아래에 흐리게 표시돼요. “마지막으로 본 이미지” 라벨은 없어졌어요.",
+          "ru": "Запущенная сессия, которую вы собираетесь открыть, даже та, что ни разу не открывалась в этом браузере, сразу показывает свой экран таким, какой он сейчас, приглушённым под мерцанием загрузки, пока живой экран не будет готов; подписи «Последнее увиденное изображение» больше нет.",
+          "zh-CN": "你即将打开的运行中会话，即使从未在这个浏览器里打开过，也会立即显示它当前的屏幕，在加载微光下变暗，直到实时画面就绪；“上次看到的画面”标签已移除。"
+        },
+        {
+          "en": "Cua Driver 0.73.7 and updated dependencies, among them webauthn-rs 0.6.3, with the base images’ security updates (glibc, OpenSSL 3.5.10, D-Bus 1.16.6).",
+          "pt-BR": "Cua Driver 0.73.7 e dependências atualizadas, entre elas o webauthn-rs 0.6.3, com as atualizações de segurança das imagens base (glibc, OpenSSL 3.5.10, D-Bus 1.16.6).",
+          "es": "Cua Driver 0.73.7 y dependencias actualizadas, entre ellas webauthn-rs 0.6.3, con las actualizaciones de seguridad de las imágenes base (glibc, OpenSSL 3.5.10, D-Bus 1.16.6).",
+          "fr": "Cua Driver 0.73.7 et des dépendances à jour, dont webauthn-rs 0.6.3, avec les mises à jour de sécurité des images de base (glibc, OpenSSL 3.5.10, D-Bus 1.16.6).",
+          "de": "Cua Driver 0.73.7 und aktualisierte Abhängigkeiten, darunter webauthn-rs 0.6.3, mit den Sicherheitsupdates der Basis-Images (glibc, OpenSSL 3.5.10, D-Bus 1.16.6).",
+          "id": "Cua Driver 0.73.7 dan dependensi yang diperbarui, di antaranya webauthn-rs 0.6.3, dengan pembaruan keamanan image dasar (glibc, OpenSSL 3.5.10, D-Bus 1.16.6).",
+          "hi": "Cua Driver 0.73.7 और अपडेट की गई डिपेंडेंसी, जिनमें webauthn-rs 0.6.3 भी है, बेस इमेज के सुरक्षा अपडेट के साथ (glibc, OpenSSL 3.5.10, D-Bus 1.16.6)।",
+          "ja": "Cua Driver 0.73.7 に更新し、webauthn-rs 0.6.3 をはじめ依存関係も更新しました。ベースイメージのセキュリティ更新 (glibc、OpenSSL 3.5.10、D-Bus 1.16.6) も入っています。",
+          "ko": "Cua Driver 0.73.7로 업데이트했고, webauthn-rs 0.6.3을 비롯한 의존성도 업데이트했어요. 베이스 이미지의 보안 업데이트(glibc, OpenSSL 3.5.10, D-Bus 1.16.6)도 포함돼요.",
+          "ru": "Cua Driver 0.73.7 и обновлённые зависимости, среди них webauthn-rs 0.6.3, с обновлениями безопасности базовых образов (glibc, OpenSSL 3.5.10, D-Bus 1.16.6).",
+          "zh-CN": "Cua Driver 0.73.7 和更新的依赖项，其中包括 webauthn-rs 0.6.3，以及基础镜像的安全更新（glibc、OpenSSL 3.5.10、D-Bus 1.16.6）。"
+        }
+      ]
+    },
+    {
       "commit": "084259d47a9debaa20036f8786c6bee99033a004",
       "date": "2026-12-08",
       "changes": [
