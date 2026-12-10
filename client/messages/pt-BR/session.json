@@ -90,7 +90,6 @@
   "leave": "Sair",
   "microphone.failed": "Não foi possível abrir o microfone: {error}",
   "opening": "Abrindo o navegador…",
-  "lastPicture": "Última imagem vista · conectando…",
   "percent": "{percent}%",
   "persistent": "Persistente",
   "problem.lost": "A conexão caiu",

@@ -310,6 +310,8 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
   // Command travels as Control from a Mac (see remoteKey).
   const apple = isApple(navigator.platform);
   let pointer = { x: 0, y: 0 };
+  /** Where the remote pointer was last sent (a move held back for a full socket is not; see `send`). */
+  let sentPointer = { x: 0, y: 0 };
   /** Buttons pressed on the remote side and not released yet (an OS gesture can take a press with no `pointerup`). */
   const buttons = new Set<number>();
   /** The wheel's fractions of a pixel not sent yet. */
@@ -359,6 +361,8 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
       return;
     }
     socket.send(encode(m));
+    // What puts the remote pointer somewhere: where a release while input waits lets go.
+    if (m.type === 'pointer' || m.type === 'wheel' || m.type === 'file-drag' || m.type === 'file-drop') sentPointer = { x: m.x, y: m.y };
   }
 
   /** Media acknowledgements and keyframe requests: over the direct path's session while one is open. */
@@ -521,14 +525,16 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     return control && lease?.leaseEpoch === leaseEpoch;
   }
 
-  function sendInput(build: (leaseEpoch: number) => ClientMessage): void {
-    if (!holdsLease() || lease === null || waitsForScreen()) return;
+  /** Sends input built for the lease held; a `release` of what the remote side has down goes even while input waits for
+   * the screen, so nothing pressed before the wait began stays held there. */
+  function sendInput(build: (leaseEpoch: number) => ClientMessage, release = false): void {
+    if (!holdsLease() || lease === null || (!release && waitsForScreen())) return;
     send(build(lease.leaseEpoch));
   }
 
   /** Sends a press or release of the physical key `code`. */
   function sendKey(kind: typeof KeyKind.Down | typeof KeyKind.Up, code: number): void {
-    sendInput((leaseEpoch) => ({ type: 'key', leaseEpoch, kind, code, text: '' }));
+    sendInput((leaseEpoch) => ({ type: 'key', leaseEpoch, kind, code, text: '' }), kind === KeyKind.Up);
   }
 
   function sendText(text: string): void {
@@ -546,7 +552,18 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
 
   function onPointer(event: PointerKind) {
     return (e: PointerEvent): void => {
-      if (!steers() || e.button > 2) return;
+      if (e.button > 2) return;
+      if (!steers()) {
+        // A button the remote side has down (pressed before input began to wait) is still let go of there, released
+        // alone or while another is held (a chord's release comes as a move).
+        const released = event === PointerKind.Up || (event === PointerKind.Move && e.button >= 0 && (e.buttons & BUTTON_BITS[e.button]!) === 0);
+        if (released && on.keyboard_pointer && buttons.delete(e.button)) {
+          // Where the remote pointer is: it does not move over a screen not shown yet.
+          const { x, y } = sentPointer;
+          sendInput((leaseEpoch) => ({ type: 'pointer', leaseEpoch, kind: PointerKind.Up, button: e.button, x, y }), true);
+        }
+        return;
+      }
       const { x, y } = position(e);
       // A button pressed or released while another is held comes as a move (a chord): it travels as its press or release.
       const chord = event === PointerKind.Move && e.button >= 0 ? (e.buttons & BUTTON_BITS[e.button]!) !== 0 : null;
@@ -581,8 +598,8 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
 
   /** Releases, where the pointer last was, the buttons a cancelled press or a lost capture left held. */
   function releaseButtons(): void {
-    const { x, y } = pointer;
-    for (const button of buttons) sendInput((leaseEpoch) => ({ type: 'pointer', leaseEpoch, kind: PointerKind.Up, button, x, y }));
+    const { x, y } = sentPointer;
+    for (const button of buttons) sendInput((leaseEpoch) => ({ type: 'pointer', leaseEpoch, kind: PointerKind.Up, button, x, y }), true);
     buttons.clear();
   }
 
@@ -691,7 +708,8 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     // Nor into the text area, whose input would go once the screen is whole: a key that would write there does not;
     // the others (Tab, Escape) do what they do on the page, which moves focus away as ever.
     if (waitsForScreen()) {
-      pressedWhileWaiting.add(e.code);
+      // A key the remote side has down from before (its repeats now) repeats again once input goes.
+      if (!sentAs.has(e.code)) pressedWhileWaiting.add(e.code);
       return writes(e) ? e.preventDefault() : undefined;
     }
     if (pressedWhileWaiting.has(e.code)) {
@@ -752,11 +770,12 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
     sendKey(KeyKind.Down, code);
   });
   keyboard.addEventListener('keyup', (e) => {
-    // One pressed while input waited sends nothing of its own below: the remote side has it down only if a click took
-    // it there as a modifier (see syncModifiers), and then it goes up.
-    pressedWhileWaiting.delete(e.code);
+    // One pressed while input waited sends nothing of its own below (its code may be another key's, held from before:
+    // a keypad key's arrow, a Mac's Command as Control): the remote side has it down only if a click took it there as a
+    // modifier (see syncModifiers), which lets go of it below.
+    const heldBack = pressedWhileWaiting.delete(e.code) && !sentAs.has(e.code);
     // Released as it was pressed: a keypad key's Num Lock may have changed meanwhile.
-    const code = sentAs.get(e.code) ?? evdevCode(remoteKey(travelsAs(e), apple));
+    const code = heldBack ? undefined : (sentAs.get(e.code) ?? evdevCode(remoteKey(travelsAs(e), apple)));
     // The release of a key the session never had pressed (pressed elsewhere, or while input waited) presses no
     // modifier there: it only lets go of those a click took down.
     const sent = code !== undefined && pressed.has(code);
@@ -766,11 +785,13 @@ export function mountViewer(container: HTMLElement, options: ViewerOptions): Vie
       e.preventDefault();
       sendKey(KeyKind.Up, code);
     }
-    // A modifier pressed for a click (see syncModifiers) goes with the release of either side.
-    if (steers()) syncModifiers(e, !sent);
+    // A modifier pressed for a click (see syncModifiers) goes with the release of either side; while input waits, it is
+    // only let go of.
+    if (on.keyboard_pointer && holdsLease()) syncModifiers(e, !sent || waitsForScreen());
   });
   keyboard.addEventListener('blur', () => {
     releaseKeys();
+    sentAs.clear();
     lifted.clear();
   });
   // A composition begun while input waits for the screen goes nowhere, however late it ends.

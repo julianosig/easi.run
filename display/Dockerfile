@@ -73,7 +73,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
          && dpkg-query -s $p > /out/var/lib/dpkg/status.d/$p; done
 
 # Distroless: glibc and libgcc, no shell, no package manager.
-FROM gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a
 COPY --from=runtime-files /out/ /
 COPY --from=build /display /usr/local/bin/display
 COPY --from=build /notices/ /usr/share/doc/easi.run/

@@ -54,6 +54,20 @@ const PROGRAM_END_LOOKS: u32 = 10;
 const REAP_EVERY: Duration = Duration::from_secs(30);
 /// How long a write to a viewer or to the terminal may wait: past it, that viewer is gone.
 const WRITE_WITHIN: Duration = crate::deadline::WRITE;
+/// Where the pictures pasted into a terminal go (see [`picture`]): in the chat's directory, which its program reads at
+/// `/run/chat/mcp` (the controller's `RUNNER_MCP_DIR`).
+const PICTURES: &str = "pictures";
+const PICTURES_IN_RUNNER: &str = "/run/chat/mcp/pictures";
+/// The largest picture pasted (the page makes a larger one smaller first), how many each chat keeps, and what every
+/// chat's together may take of the streams volume, which is 16 MiB for every session's sockets too: the oldest of a
+/// chat's own go to make room for its next, and the chat's directory goes when the chat ends.
+pub const MAX_PICTURE: usize = 5_000_000;
+const KEPT_PICTURES: usize = 32;
+const PICTURES_ROOM: u64 = 8 * 1024 * 1024;
+/// Pictures read at once: each is held whole in memory until it is written.
+static PICTURE_TURN: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+/// Orders the pictures of one millisecond.
+static PICTURE_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// How a terminal ends, as its socket's close code says: the program ended, or another terminal took its place.
 const CLOSE_ENDED: u16 = 4000;
 const CLOSE_REPLACED: u16 = 4001;
@@ -171,9 +185,19 @@ pub struct Chat {
 }
 
 impl Chat {
+    /// Which chat of the session this is, as the page names it when it pastes a picture into it (see [`picture`]).
+    fn opened(&self) -> String {
+        format!("{:016x}", self.generation)
+    }
+
     /// As the page reads it.
     pub fn shown(&self) -> Value {
-        json!({"account": self.account.id, "name": self.account.name, "product": self.account.product})
+        json!({
+            "account": self.account.id,
+            "name": self.account.name,
+            "product": self.account.product,
+            "opened": self.opened(),
+        })
     }
 }
 
@@ -292,10 +316,7 @@ pub async fn start(
     Json(body): Json<StartChat>,
 ) -> Response {
     match open(&app, &id, &body.account).await {
-        Ok(account) => {
-            let chat = json!({"account": account.id, "name": account.name, "product": account.product});
-            Json(json!({"chat": chat})).into_response()
-        }
+        Ok(chat) => Json(json!({"chat": chat})).into_response(),
         Err((status, why)) => coded(status, why),
     }
 }
@@ -303,7 +324,7 @@ pub async fn start(
 /// Starts a chat beside `session` with the account `account`: what the administrator's page asks for, and what a
 /// session that starts again does for the chat it had when the admin was stopped (see `resume`). Its program opens the
 /// conversation it last had in the session's place (see `Session::place`).
-pub async fn open(app: &Shared, session: &str, account: &str) -> Result<Account, (StatusCode, Coded)> {
+pub async fn open(app: &Shared, session: &str, account: &str) -> Result<Value, (StatusCode, Coded)> {
     let _changing = app.chat_changes.lock().await;
     let refused = |status: StatusCode, code: Code, why: &str| (status, Coded::new(code, why));
     let gone = || refused(StatusCode::NOT_FOUND, Code::NoSession, "no such session");
@@ -322,7 +343,8 @@ pub async fn open(app: &Shared, session: &str, account: &str) -> Result<Account,
         }
     }
     let product = account.product;
-    {
+    // The chat as the page reads it, as it was made here: what the start answers.
+    let shown = {
         let mut chat = session.chat.lock().unwrap();
         if chat.is_some() {
             return Err(busy());
@@ -337,8 +359,11 @@ pub async fn open(app: &Shared, session: &str, account: &str) -> Result<Account,
                 "a passkey is in this session's page; start the chat once it is out",
             ));
         }
-        *chat = Some(Chat { account: account.clone(), generation: rand::random(), terminal: 0, serving: None });
-    }
+        let made = Chat { account: account.clone(), generation: rand::random(), terminal: 0, serving: None };
+        let shown = made.shown();
+        *chat = Some(made);
+        shown
+    };
     let dir = directory(app, &session.id);
     let (listener, files) = match bind(&dir) {
         Ok(listeners) => listeners,
@@ -382,7 +407,7 @@ pub async fn open(app: &Shared, session: &str, account: &str) -> Result<Account,
     }
     tracing::info!(session = %session.id, account = account.id, "chat started");
     session.agent.timeline.touch();
-    Ok(account)
+    Ok(shown)
 }
 
 pub async fn stop(State(app): State<Shared>, _: Administrator, UrlPath(id): UrlPath<String>) -> Response {
@@ -410,6 +435,146 @@ pub async fn folder(State(app): State<Shared>, _: Administrator, UrlPath(id): Ur
         }
         Err(why) => error(StatusCode::BAD_GATEWAY, Code::ChatFailed, why),
     }
+}
+
+/// Which chat a picture was pasted into: the one the page named (`opened`, see `Chat::shown`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pasted {
+    chat: String,
+}
+
+/// A picture pasted into the session's chat's terminal (PNG, JPEG, GIF or WebP, by its bytes): kept in the chat's
+/// directory, readable by its program alone (`0640`, the streams group's), and its path there in the answer, for the
+/// page to paste as text: Claude Code and Codex take a picture's path pasted as the picture itself, and any program can
+/// read it. Only into the chat it was pasted into (`account`), while no chat starts or ends; until that chat ends, the
+/// latest [`KEPT_PICTURES`] of them within [`PICTURES_ROOM`].
+pub async fn picture(
+    State(app): State<Shared>,
+    _: Administrator,
+    UrlPath(id): UrlPath<String>,
+    axum::extract::Query(Pasted { chat: opened }): axum::extract::Query<Pasted>,
+    body: axum::body::Body,
+) -> Response {
+    let Some(session) = app.session_for(Owner::Admin, &id) else { return no_session() };
+    // The chat it was pasted into, the one the page named: once it ended, even the same account's next gets nothing.
+    let chat_of = move |session: &Session| {
+        session.chat.lock().unwrap().as_ref().filter(|chat| chat.opened() == opened).map(|chat| chat.generation)
+    };
+    let Some(generation) = chat_of(&session) else {
+        return error(StatusCode::NOT_FOUND, Code::NoChat, "the chat it was pasted into is not open");
+    };
+    let Ok(turn) = PICTURE_TURN.acquire().await else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, Code::ChatFailed, "no turn for a picture");
+    };
+    let bytes = match http_body_util::BodyExt::collect(http_body_util::Limited::new(body, MAX_PICTURE)).await {
+        Ok(collected) => collected.to_bytes(),
+        Err(why) if why.downcast_ref::<http_body_util::LengthLimitError>().is_some() => {
+            return error(StatusCode::PAYLOAD_TOO_LARGE, Code::BadRequest, "a picture is 5 MB at most");
+        }
+        Err(why) => return error(StatusCode::BAD_REQUEST, Code::BadRequest, why),
+    };
+    let Some(kind) = picture_kind(&bytes) else {
+        return error(StatusCode::BAD_REQUEST, Code::BadRequest, "not a PNG, JPEG, GIF or WebP picture");
+    };
+    // Written in a task of its own, which keeps its turn and the chats' lock to its end even when the request goes.
+    let writing = tokio::spawn(async move {
+        let _turn = turn;
+        let _changing = app.chat_changes.lock().await;
+        if chat_of(&session) != Some(generation) {
+            return Err((StatusCode::NOT_FOUND, Code::NoChat, "the chat it was pasted into ended".to_owned()));
+        }
+        let (streams, dir) = (app.config.streams_dir.clone(), directory(&app, &session.id).join(PICTURES));
+        match tokio::task::spawn_blocking(move || keep_picture(&streams, &dir, kind, &bytes)).await {
+            Ok(Ok(Some(name))) => Ok(name),
+            Ok(Ok(None)) => Err((
+                StatusCode::INSUFFICIENT_STORAGE,
+                Code::ChatFailed,
+                "the other chats' pictures take the room".to_owned(),
+            )),
+            Ok(Err(why)) => Err((StatusCode::INTERNAL_SERVER_ERROR, Code::ChatFailed, why)),
+            Err(why) => Err((StatusCode::INTERNAL_SERVER_ERROR, Code::ChatFailed, why.to_string())),
+        }
+    });
+    match writing.await {
+        Ok(Ok(name)) => Json(json!({"path": format!("{PICTURES_IN_RUNNER}/{name}")})).into_response(),
+        Ok(Err((status, code, why))) => error(status, code, why),
+        Err(why) => error(StatusCode::INTERNAL_SERVER_ERROR, Code::ChatFailed, why),
+    }
+}
+
+/// The file name extension of a picture, by its first bytes.
+fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("jpg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// The pictures in `dir`, oldest first, with their sizes.
+fn pictures_in(dir: &Path) -> Vec<(String, u64)> {
+    let mut pictures: Vec<(String, u64)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            Some((entry.file_name().into_string().ok()?, entry.metadata().ok()?.len()))
+        })
+        .collect();
+    pictures.sort();
+    pictures
+}
+
+/// Writes a picture in `dir` (made once, in the chat's directory under `streams`: never again once the chat ended and
+/// took it), then lets the oldest others there go, beyond [`KEPT_PICTURES`] or past [`PICTURES_ROOM`] with every
+/// chat's; its name, or none (and it goes too) when the other chats' alone leave no room for it.
+fn keep_picture(streams: &Path, dir: &Path, kind: &str, bytes: &[u8]) -> Result<Option<String>, String> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    match std::fs::create_dir(dir) {
+        Ok(()) => std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750)).map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(format!("the chat's directory: {e}")),
+    }
+    // Named by the order it came in, so the oldest sort first (the directory goes with the admin's chats when it stops).
+    let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let sequence = PICTURE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!("{sequence:010}-{millis:013}.{kind}");
+    let path = dir.join(&name);
+    let mut file =
+        std::fs::OpenOptions::new().write(true).create_new(true).mode(0o640).open(&path).map_err(|e| e.to_string())?;
+    if let Err(why) = file.write_all(bytes) {
+        let _ = std::fs::remove_file(&path);
+        return Err(why.to_string());
+    }
+    let elsewhere: u64 = std::fs::read_dir(streams)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path().join(PICTURES))
+        .filter(|other| other != dir)
+        .map(|other| pictures_in(&other).iter().map(|(_, size)| size).sum::<u64>())
+        .sum();
+    // One the other chats' leave no room for goes alone, before any of this chat's goes for it.
+    if elsewhere + bytes.len() as u64 > PICTURES_ROOM {
+        let _ = std::fs::remove_file(&path);
+        return Ok(None);
+    }
+    let mut kept = pictures_in(dir);
+    let mut used: u64 = kept.iter().map(|(_, size)| size).sum();
+    while kept.len() > 1 && (kept.len() > KEPT_PICTURES || elsewhere + used > PICTURES_ROOM) {
+        let (old, size) = kept.remove(0);
+        let _ = std::fs::remove_file(dir.join(old));
+        used -= size;
+    }
+    Ok(Some(name))
 }
 
 /// Whether the chat's program is running, if the controller could say.
@@ -472,11 +637,20 @@ pub fn forget(app: &App, session: &Session) {
     session.agent.timeline.touch();
 }
 
+/// Which chat a terminal is for, when the page says (`opened`, see `Chat::shown`): another is refused, so what the page
+/// pastes through that terminal, a picture's too, goes to the chat it shows.
+#[derive(Deserialize)]
+pub struct TerminalFor {
+    #[serde(default)]
+    chat: Option<String>,
+}
+
 /// A terminal on the session's chat: the latest one stays, an earlier one is told it was replaced.
 pub async fn terminal(
     State(app): State<Shared>,
     headers: HeaderMap,
     UrlPath(id): UrlPath<String>,
+    axum::extract::Query(TerminalFor { chat: asked }): axum::extract::Query<TerminalFor>,
     stream: Option<axum::Extension<crate::server::Stream>>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
@@ -488,10 +662,13 @@ pub async fn terminal(
         return crate::api::not_in_the_demo();
     }
     let Some(session) = app.session_for(app.principal(login), &id) else { return no_session() };
-    let opened = session.chat.lock().unwrap().as_mut().map(|chat| {
-        chat.terminal += 1;
-        (chat.generation, chat.terminal)
-    });
+    let opened =
+        session.chat.lock().unwrap().as_mut().filter(|chat| asked.as_ref().is_none_or(|a| *a == chat.opened())).map(
+            |chat| {
+                chat.terminal += 1;
+                (chat.generation, chat.terminal)
+            },
+        );
     let Some(opened) = opened else {
         return error(StatusCode::NOT_FOUND, Code::NoChat, "this session has no chat");
     };
@@ -539,6 +716,13 @@ async fn run(app: Shared, session: Arc<Session>, login: LoginKey, opened: (u64, 
             return;
         }
     };
+    // Its chat may have been replaced while it attached, and the attachment be the next one's (whose generation is set
+    // before its program starts): then it lets go, before anything typed or pasted through it is sent.
+    if session.chat.lock().unwrap().as_ref().is_none_or(|chat| chat.generation != generation) {
+        drop(stream);
+        close(&mut socket, CLOSE_REPLACED, "").await;
+        return;
+    }
     let (mut output, mut input) = tokio::io::split(stream);
     let mut ended = session.ended.subscribe();
     let mut login_check = tokio::time::interval(LOGIN_EVERY);
@@ -610,6 +794,62 @@ async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pasted_picture_is_known_by_its_bytes_and_nothing_else_is_taken() {
+        assert_eq!(picture_kind(b"\x89PNG\r\n\x1a\n...."), Some("png"));
+        assert_eq!(picture_kind(&[0xff, 0xd8, 0xff, 0xe0]), Some("jpg"));
+        assert_eq!(picture_kind(b"GIF89a.."), Some("gif"));
+        assert_eq!(picture_kind(b"RIFF\0\0\0\0WEBPVP8 "), Some("webp"));
+        assert_eq!(picture_kind(b"RIFF\0\0\0\0WAVE"), None);
+        assert_eq!(picture_kind(b"<svg xmlns='http://www.w3.org/2000/svg'/>"), None);
+        assert_eq!(picture_kind(b""), None);
+    }
+
+    #[test]
+    fn pasted_pictures_are_readable_by_the_group_alone_and_the_oldest_go() {
+        use std::os::unix::fs::PermissionsExt;
+        let streams = crate::private::test_dir("chat-pictures");
+        let dir = streams.join("chat-one").join(PICTURES);
+        std::fs::create_dir(streams.join("chat-one")).unwrap();
+        let first = keep_picture(&streams, &dir, "png", b"one").unwrap().unwrap();
+        assert!(first.ends_with(".png"));
+        assert_eq!(std::fs::read(dir.join(&first)).unwrap(), b"one");
+        assert_eq!(std::fs::metadata(dir.join(&first)).unwrap().permissions().mode() & 0o777, 0o640);
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o750);
+        let mut last = first.clone();
+        for _ in 1..KEPT_PICTURES + 3 {
+            last = keep_picture(&streams, &dir, "png", b"more").unwrap().unwrap();
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), KEPT_PICTURES);
+        assert!(!dir.join(&first).exists(), "the oldest went");
+        assert!(dir.join(&last).exists(), "the newest stays");
+        // A chat that ended took its directory: nothing makes it again.
+        let ended = streams.join("chat-ended").join(PICTURES);
+        assert!(keep_picture(&streams, &ended, "png", b"late").is_err());
+        assert!(!streams.join("chat-ended").exists());
+    }
+
+    #[test]
+    fn pasted_pictures_keep_to_their_room_the_chat_s_own_oldest_going_first() {
+        let streams = crate::private::test_dir("chat-pictures-room");
+        let (one, other) = (streams.join("chat-one").join(PICTURES), streams.join("chat-other").join(PICTURES));
+        std::fs::create_dir(streams.join("chat-one")).unwrap();
+        std::fs::create_dir(streams.join("chat-other")).unwrap();
+        let third = vec![0u8; (PICTURES_ROOM / 3) as usize];
+        let others = keep_picture(&streams, &other, "png", &third).unwrap().unwrap();
+        let older = keep_picture(&streams, &one, "png", &third).unwrap().unwrap();
+        let newer = keep_picture(&streams, &one, "png", &third).unwrap().unwrap();
+        assert!(one.join(&older).exists() && one.join(&newer).exists(), "three thirds fit");
+        let newest = keep_picture(&streams, &one, "png", &third).unwrap().unwrap();
+        assert!(!one.join(&older).exists(), "this chat's oldest made room");
+        assert!(one.join(&newer).exists() && one.join(&newest).exists() && other.join(&others).exists());
+        // Another chat's pictures alone leave no room: the picture goes, and the chat's own stay.
+        let most = vec![0u8; PICTURES_ROOM as usize - 1];
+        assert_eq!(keep_picture(&streams, &other, "png", &most).unwrap(), None);
+        assert!(other.join(&others).exists(), "{others}");
+        assert_eq!(pictures_in(&other).len(), 1);
+    }
 
     #[test]
     fn accounts_are_kept_with_a_name_and_a_program_and_survive_a_restart() {

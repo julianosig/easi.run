@@ -182,6 +182,8 @@ export interface MessageParams {
   "chat.open": Record<string, never>;
   "chat.opening": Record<string, never>;
   "chat.picker.title": Record<string, never>;
+  "chat.picture.failed": Record<string, never>;
+  "chat.picture.tooLarge": { size: string | number };
   "chat.product.agy": Record<string, never>;
   "chat.product.claude": Record<string, never>;
   "chat.product.codex": Record<string, never>;
@@ -552,7 +554,6 @@ export interface MessageParams {
   "session.help.take": Record<string, never>;
   "session.help.yours.text": Record<string, never>;
   "session.help.yours.title": Record<string, never>;
-  "session.lastPicture": Record<string, never>;
   "session.leave": Record<string, never>;
   "session.list.hide": Record<string, never>;
   "session.list.label": Record<string, never>;

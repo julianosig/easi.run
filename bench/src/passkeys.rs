@@ -78,7 +78,10 @@ async fn register_start(State(site): State<Shared>, Json(Named { name }): Json<N
         (*user, passkeys.iter().map(|p| p.cred_id().clone()).collect())
     });
     match webauthn().start_passkey_registration(user, &name, &name, Some(known)) {
-        Ok((options, state)) => {
+        Ok((mut options, state)) => {
+            // ES256 first, as most sites ask (webauthn-rs 0.6.3 puts it last): a browser's authenticator makes the
+            // first kind it can, and the vault takes ES256 alone.
+            options.public_key.pub_key_cred_params.sort_by_key(|param| param.alg != COSEAlgorithm::ES256 as i64);
             site.registering.insert(name.clone(), state);
             site.passkeys.entry(name).or_insert((user, Vec::new()));
             Json(options).into_response()

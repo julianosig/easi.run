@@ -12,7 +12,7 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 root=$(cd "${1:-$here}" && pwd)
 [ -f "$root/client/preview/vite.config.ts" ] || { echo "preview: $root has no client/preview/" >&2; exit 1; }
 # The same Node as the image builds (Dockerfile, client stage).
-image=docker.io/library/node:26@sha256:7cac8c49096be811e6fd4b965ace0998580f863837b09ad882cc236c461ac48a
+image=docker.io/library/node:26@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff
 docker rm -f easi-run-preview >/dev/null 2>&1 || true
 docker run -d --name easi-run-preview --restart unless-stopped --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$root/client:/client" -v "$root/i18n:/i18n:ro" -w /client -p 127.0.0.1:5181:5181 "$image" \

@@ -31,12 +31,15 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  // A file goes as its bytes (a picture pasted into a chat); anything else as JSON.
+  const file = body instanceof Blob;
+  if (file) headers['content-type'] = body.type || 'application/octet-stream';
+  else if (body !== undefined) headers['content-type'] = 'application/json';
   if (method !== 'GET') headers['x-csrf-token'] = csrf;
   const response = await fetch(path, {
     method,
     headers,
-    body: body === undefined ? null : JSON.stringify(body),
+    body: body === undefined ? null : file ? body : JSON.stringify(body),
     credentials: 'same-origin',
   });
   const data: unknown = await response.json().catch(() => ({}));
@@ -178,6 +181,8 @@ export interface ChatInfo {
   account: string;
   name: string;
   product: 'claude' | 'codex' | 'agy' | 'muse';
+  /** Which chat of the session this is (admin/src/chat.rs, `Chat::shown`): a picture pasted names it. */
+  opened: string;
 }
 /** An account chats run with; `session` is the one using it, if any. */
 export interface ChatAccount {

@@ -622,7 +622,7 @@ function routes(host: () => string): [string, RegExp, Route][] {
         const account = i.world.chatAccounts.find((a) => a.id === (body as { account: string }).account);
         const s = i.world.sessions.find((x) => x.id === m[1]);
         if (!account || !s) return [404, { code: 'no-chat-account', error: 'no such account' }];
-        s.chat = { account: account.id, name: account.name, product: account.product };
+        s.chat = { account: account.id, name: account.name, product: account.product, opened: Math.random().toString(16).slice(2, 18).padStart(16, '0') };
         return [200, { chat: s.chat }];
       }),
     ],

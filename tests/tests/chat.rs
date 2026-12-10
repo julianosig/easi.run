@@ -812,6 +812,67 @@ exec sleep infinity
         forget_folder(&session);
     }
 
+    /// A picture pasted into a chat's terminal reaches its program as a file it reads by the path the admin answers,
+    /// and cannot change; anything but a picture is refused, and the pictures go with the chat.
+    #[tokio::test]
+    #[ignore = "needs the bench stack: scripts/e2e.sh"]
+    async fn a_pasted_picture_reaches_the_chat_s_program_as_a_file_and_goes_with_the_chat() {
+        let admin = Admin::login().await;
+        let session = admin.create(TYPING).await;
+        let id = account(&admin, "pictures").await;
+        let post = |opened: &str, bytes: Vec<u8>| {
+            admin
+                .http
+                .post(format!("{}/api/sessions/{session}/chat/pictures?chat={opened}", admin.origin))
+                .header("origin", &admin.origin)
+                .header("cookie", &admin.cookie)
+                .header("x-csrf-token", &admin.csrf)
+                .header("content-type", "image/png")
+                .body(bytes)
+                .send()
+        };
+        let png = b"\x89PNG\r\n\x1a\n and the rest of a picture".to_vec();
+        assert_eq!(post("0000000000000000", png.clone()).await.unwrap().status(), 404, "no chat yet");
+
+        let chat = format!("/api/sessions/{session}/chat");
+        let started = admin.call(Method::POST, &chat, Some(json!({"account": id}))).await.expect("a chat");
+        let opened = started["chat"]["opened"].as_str().expect("which chat it is").to_owned();
+        let answer: Value = post(&opened, png.clone()).await.unwrap().json().await.unwrap();
+        let path = answer["path"].as_str().unwrap_or_default().to_owned();
+        assert!(path.starts_with("/run/chat/mcp/pictures/") && path.ends_with(".png"), "{answer}");
+        let hex: String = png.iter().map(|b| format!("{b:02x}")).collect();
+        let read = in_chat(&session, &format!("od -An -v -tx1 {} | tr -d ' \\n'", shell_quoted(&path)));
+        assert_eq!(read.trim(), hex, "the program reads the picture as it was pasted");
+        let changed =
+            in_chat(&session, &format!("(echo x >> {}) 2>/dev/null && echo changed || echo kept", shell_quoted(&path)));
+        assert_eq!(changed.trim(), "kept");
+
+        assert_eq!(post("0123456789abcdef", png.clone()).await.unwrap().status(), 404, "another chat");
+        assert_eq!(post(&opened, b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec()).await.unwrap().status(), 400);
+        assert_eq!(post(&opened, vec![0; 5_000_001]).await.unwrap().status(), 413, "past the largest");
+
+        // The same account's next chat is another: what was pasted into the first never reaches it.
+        admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");
+        let again = admin.call(Method::POST, &chat, Some(json!({"account": id}))).await.expect("a chat again");
+        assert_ne!(again["chat"]["opened"].as_str(), Some(opened.as_str()));
+        assert_eq!(post(&opened, png).await.unwrap().status(), 404, "the first chat's");
+        // Its terminal, which the page pastes through, opens on the chat it names alone.
+        let refused = admin.try_socket(&format!("/ws/sessions/{session}/chat?chat={opened}")).await;
+        assert!(
+            matches!(&refused, Err(tokio_tungstenite::tungstenite::Error::Http(r)) if r.status() == 404),
+            "{:?}",
+            refused.err()
+        );
+        let now = again["chat"]["opened"].as_str().unwrap();
+        drop(admin.socket(&format!("/ws/sessions/{session}/chat?chat={now}")).await);
+        let left = in_chat(&session, "ls -A /run/chat/mcp/pictures 2>/dev/null | wc -l");
+        assert_eq!(left.trim(), "0", "its pictures went with it");
+        admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");
+        admin.call(Method::DELETE, &format!("/api/chat-accounts/{id}"), None).await.expect("the account goes");
+        admin.clear().await;
+        forget_folder(&session);
+    }
+
     /// What changes reaches the page as it changes, with no asking.
     #[tokio::test]
     #[ignore = "needs the bench stack: scripts/e2e.sh"]

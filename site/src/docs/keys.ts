@@ -138,6 +138,7 @@ export interface MessageParams {
   "api.route.get-api-sessions-id-asks": Record<string, never>;
   "api.route.get-api-sessions-id-chat-folder": Record<string, never>;
   "api.route.get-api-sessions-id-files-ticket": Record<string, never>;
+  "api.route.get-api-sessions-id-picture": Record<string, never>;
   "api.route.get-api-sessions-id-replay": Record<string, never>;
   "api.route.get-api-sessions-id-replay-n": Record<string, never>;
   "api.route.get-api-sessions-id-stats": Record<string, never>;
@@ -173,6 +174,7 @@ export interface MessageParams {
   "api.route.post-api-sessions-id-agent": Record<string, never>;
   "api.route.post-api-sessions-id-asks-ask": Record<string, never>;
   "api.route.post-api-sessions-id-chat": Record<string, never>;
+  "api.route.post-api-sessions-id-chat-pictures": Record<string, never>;
   "api.route.post-api-sessions-id-control": Record<string, never>;
   "api.route.post-api-sessions-id-release": Record<string, never>;
   "api.route.post-api-tokens": Record<string, never>;
@@ -564,6 +566,7 @@ export interface MessageParams {
   "sessions.chat.5": Record<string, never>;
   "sessions.chat.6": Record<string, never>;
   "sessions.chat.7": Record<string, never>;
+  "sessions.chat.8": Record<string, never>;
   "sessions.chat.title": Record<string, never>;
   "sessions.closing-chrome.1": Record<string, never>;
   "sessions.closing-chrome.title": Record<string, never>;

@@ -41,5 +41,7 @@
   "switch.title": "Trocar para qual conta?",
   "switch.help": "Este chat termina e a outra conta abre aqui, na mesma pasta desta sessão, com os arquivos deste. As conversas do Claude Code e do Codex vêm junto; o Antigravity e o Muse Code guardam as deles na própria conta.",
   "current": "aberta agora",
-  "resize": "Redimensionar o chat"
+  "resize": "Redimensionar o chat",
+  "picture.tooLarge": "Só imagens de até {size}.",
+  "picture.failed": "A imagem não chegou ao chat. Tente colar de novo."
 }

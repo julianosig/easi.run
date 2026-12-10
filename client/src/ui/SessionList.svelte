@@ -32,6 +32,7 @@
   import Unlock from './Unlock.svelte';
   import { initials, lastListing, nameOf, rememberListing } from './listed.ts';
   import { forgetPicture } from './pictures.ts';
+  import { prefetchOn } from './prefetch.ts';
 
   let {
     id = null,
@@ -329,6 +330,7 @@
             }}
             aria-current={current ? 'page' : undefined}
             {@attach tip(expanded ? '' : nameOf(s))}
+            {@attach prefetchOn(open || s.failed ? null : s.id)}
           >
             {@render entry(nameOf(s), s.failed ? 'bg-bad' : s.help ? 'bg-you' : 'bg-good', s.failed ? t('sessions.status.failed') : s.help ? t('sessions.status.needsYou') : '', current)}
           </a>

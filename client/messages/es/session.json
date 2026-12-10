@@ -90,7 +90,6 @@
   "leave": "Salir",
   "microphone.failed": "No se pudo abrir el micrófono: {error}",
   "opening": "Abriendo el navegador…",
-  "lastPicture": "Última imagen vista · conectando…",
   "percent": "{percent} %",
   "persistent": "Persistente",
   "problem.lost": "Se perdió la conexión",

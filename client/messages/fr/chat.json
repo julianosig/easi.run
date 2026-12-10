@@ -41,5 +41,7 @@
   "switch.title": "Passer à quel compte ?",
   "switch.help": "Ce chat se termine et l’autre compte s’ouvre ici, dans le même dossier de cette session, avec les fichiers de celui-ci. Les conversations de Claude Code et de Codex suivent ; Antigravity et Muse Code gardent les leurs dans leur compte.",
   "current": "ouvert maintenant",
-  "resize": "Redimensionner le chat"
+  "resize": "Redimensionner le chat",
+  "picture.tooLarge": "Images de {size} au plus.",
+  "picture.failed": "L’image n’est pas arrivée dans le chat. Collez-la à nouveau."
 }

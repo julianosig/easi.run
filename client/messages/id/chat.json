@@ -41,5 +41,7 @@
   "switch.title": "Ganti ke akun mana?",
   "switch.help": "Chat ini berakhir dan akun lain terbuka di sini, di folder yang sama dari sesi ini, dengan file chat ini. Percakapan Claude Code dan Codex ikut terbawa; Antigravity dan Muse Code menyimpan percakapannya di akunnya sendiri.",
   "current": "sedang terbuka",
-  "resize": "Ubah ukuran chat"
+  "resize": "Ubah ukuran chat",
+  "picture.tooLarge": "Hanya gambar hingga {size}.",
+  "picture.failed": "Gambar tidak sampai ke chat. Coba tempel lagi."
 }

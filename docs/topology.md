@@ -121,7 +121,8 @@ and labels as the session's, so that its stop or a cleanup removes them too:
   conversations, a volume as the folder (`<instance>-chats-<place>`), at `/run/chat/chats`: beside the folder and not
   in it, so that whatever empties the folder leaves them, with a link to it in the folder (`.chats`); `/run/chat/proxy` read-only, that proxy's socket; `/run/chat/mcp`
   read-only, the `streams` volume at `subpath=chat-<id>`, a directory the admin makes `0750 10004:10014` with the MCP
-  socket and the file socket it serves for this chat (`0660`, only uid 10007 answered). Its command, `runner-start`,
+  socket and the file socket it serves for this chat (`0660`, only uid 10007 answered), and in `pictures/` the pictures pasted into its
+  terminal (`0640`, the latest 32 within 8 MiB for every chat's). Its command, `runner-start`,
   forwards `127.0.0.1:3128` to the proxy's socket and `127.0.0.1:3129` to the file socket, and keeps one program running on a `tmux` terminal, as the vendor's installer put
   it in the home, in `work/<place>` there (`RUNNER_PLACE`: the saved session's id, or else the session's), where it opens the
   conversation it last had; one the memory limit ends opens it again. Before it starts, `runner-settle` brings what the

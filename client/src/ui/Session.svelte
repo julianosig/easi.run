@@ -19,7 +19,7 @@
   import SessionBar from './SessionBar.svelte';
   import SessionList from './SessionList.svelte';
   import { everListed, hostOf, known, lastListedAt, nameOf } from './listed.ts';
-  import { forgetPicture, keepPicture, lastPicture, PICTURE_EVERY_MS, PICTURE_WIDTH, pictureEra, watchPictures } from './pictures.ts';
+  import { forgetPicture, holdPicture, keepPicture, lastPicture, PICTURE_EVERY_MS, PICTURE_WIDTH, pictureEra, watchPictures } from './pictures.ts';
   import { covering } from './covering.svelte.ts';
   import RecordMenu from './RecordMenu.svelte';
   import { awaitAtMost } from '../deadline.ts';
@@ -360,10 +360,11 @@
   // listing on this page (the sessions page, the sidebar), it starts from what that said, its screen and its chat at
   // once, while it is listed again; the features the screen mounted with stay (the admin enforces the session's own).
   const listed = demo ? null : untrack(() => known(id));
-  /** The picture this page last showed of the session, unless it is listed as failed (the pictures of sessions no
-   * longer running go as the page lists them): shown dimmed, with what it is said over it, until its screen is whole
-   * again, and the screen meanwhile takes no input. */
-  const before = demo || listed?.failed ? null : untrack(() => lastPicture(id));
+  /** The page's last picture of the session (pictures.ts), unless it is listed as failed (the pictures of sessions no
+   * longer running go as the page lists them): shown dimmed under the shimmer until its screen is whole again, and the
+   * screen meanwhile takes no input. One that comes while nothing of the screen shows yet (the admin's, asked for as
+   * the session was about to open) takes its place. */
+  let before: HTMLCanvasElement | null = $state.raw(demo || listed?.failed ? null : untrack(() => lastPicture(id)));
   let info: SessionInfo | null = $state(listed);
   /** Whether this view closed its session: then it keeps no picture of it. */
   let closedHere = false;
@@ -373,7 +374,24 @@
   /** Whether the older picture shows: not once the session is listed again as failed, nor once the page forgets it
    * (another listing said the session no longer runs, or the login ended). */
   let beforeGone = $state(false);
-  $effect(() => (before ? watchPictures(() => (beforeGone ||= lastPicture(id) !== before)) : undefined));
+  // Its picture is not made room for while this view may show it: only the session's end, its close, or the login's end
+  // takes it away.
+  $effect(() => (demo ? undefined : holdPicture(id)));
+  $effect(() => {
+    if (demo) return;
+    return watchPictures(() => {
+      const now = lastPicture(id);
+      if (now === before && !beforeGone) return;
+      if (now === null) {
+        beforeGone = before !== null;
+        return;
+      }
+      // A newer one, while the screen is not whole and shows nothing of its own yet (none shows instead of it).
+      if (whole || (pictured && (before === null || beforeGone))) return;
+      before = now;
+      beforeGone = false;
+    });
+  });
   const showsBefore = $derived(before !== null && !beforeGone && !info?.failed);
   /** Whether the page waits for the screen: its first picture, or with an older one shown, its whole screen. */
   const waiting = $derived(showsBefore ? !whole : !pictured);
@@ -517,9 +535,10 @@
       // page elsewhere (a session or a page in the sidebar): what this page shows of it when it is opened here again
       // (pictures.ts). Copied while its canvas is on the page, which this view's teardown comes too late for.
       const picture = document.createElement('canvas');
-      let taken = false;
+      /** When the copy was last made (`performance.now`), if it was. */
+      let taken: number | null = null;
       const copy = () => {
-        if (!demo && document.visibilityState === 'visible' && viewer?.snapshot(picture, PICTURE_WIDTH)) taken = true;
+        if (!demo && document.visibilityState === 'visible' && viewer?.snapshot(picture, PICTURE_WIDTH)) taken = performance.now();
       };
       const picturing = demo ? undefined : setInterval(copy, PICTURE_EVERY_MS);
       // The browser's Back and Forward too: heard before the page's own routing, which follows the address.
@@ -750,7 +769,7 @@
       // Only of a session still listed as running, by the latest of the page's listings and this view's own lookup: one
       // that stopped or failed meanwhile keeps none.
       const still = !everListed() || infoAt > lastListedAt() ? info : known(id);
-      if (taken && !closedHere && still && !still.failed) keepPicture(id, picture, era);
+      if (taken !== null && !closedHere && still && !still.failed) keepPicture(id, picture, era, taken);
       viewer?.close();
       viewer = null;
     };
@@ -1264,10 +1283,9 @@
   {:else if problem}
     <!-- A slow first picture: the older one stays behind what to do about it. -->
     {@const behind = problem === 'slow' && before !== null && showsBefore}
-    {#if behind && before}{@render lastSeen(before)}{/if}
+    {#if behind && before}{#key before}{@render lastSeen(before)}{/key}{/if}
     <div class="absolute inset-0 grid place-items-center p-4 {behind ? 'bg-wash/60' : 'bg-wash'}" role="alert">
       <div class="w-full max-w-sm rounded-2xl bg-paper p-7 text-center shadow-[0_24px_60px_-24px_rgb(20_40_75/0.45)]">
-        {#if behind}<p class="mb-4 text-xs font-semibold text-muted">{t('session.lastPicture')}</p>{/if}
         <span class="mx-auto grid size-12 place-items-center rounded-full bg-accent-soft text-accent">
           <Icon d={problem === 'lost' ? ICONS.offline : ICONS.slow} class="size-6" />
         </span>
@@ -1281,14 +1299,8 @@
     </div>
   {:else if waiting}
     <div class="shimmer absolute inset-0" role="status"><span class="sr-only">{t('session.opening')}</span></div>
-    <!-- Its last picture here, over the shimmer, which shows through it while the live one comes; said to be the last
-         one, since what is typed waits for the live one. -->
-    {#if before && showsBefore}
-      {@render lastSeen(before)}
-      <p class="pointer-events-none absolute left-1/2 top-1/2 -translate-1/2 rounded-full bg-paper px-3.5 py-2 text-xs font-semibold text-muted shadow-md ring-1 ring-line">
-        {t('session.lastPicture')}
-      </p>
-    {/if}
+    <!-- Its last picture here, over the shimmer, which shows through it while the live one comes. -->
+    {#if before && showsBefore}{#key before}{@render lastSeen(before)}{/key}{/if}
   {/if}
   {#if switching !== null}
     <div class="absolute inset-0 grid place-items-center bg-wash/80 backdrop-blur-sm" role="status">

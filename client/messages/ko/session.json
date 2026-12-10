@@ -86,7 +86,6 @@
   "leave": "나가기",
   "microphone.failed": "마이크를 열지 못했어요: {error}",
   "opening": "브라우저를 여는 중…",
-  "lastPicture": "마지막으로 본 화면 · 연결 중…",
   "percent": "{percent}%",
   "persistent": "지속",
   "problem.lost": "연결이 끊어졌습니다",

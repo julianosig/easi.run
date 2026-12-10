@@ -160,12 +160,74 @@
     savePanel(panel);
   };
 
+  /** The pictures a paste may bring (a screenshot, a picture copied from a page), and the largest the admin takes
+   *  (admin/src/chat.rs, `MAX_PICTURE`). One past SHRINK_FROM goes as a JPEG at most SHRUNK_SIDE pixels on its longer
+   *  side, larger than what the programs look at: the chats' pictures share a few megabytes on the server. */
+  const PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+  const MAX_PICTURE = 5_000_000;
+  const SHRINK_FROM = 2_000_000;
+  const SHRUNK_SIDE = 2560;
+  /** What became of the last picture pasted, when it did not reach the chat: shown a moment. */
+  let pictureNote = $state('');
+  let pictureNoteTimer = 0;
+  const notePicture = (text: string) => {
+    pictureNote = text;
+    window.clearTimeout(pictureNoteTimer);
+    pictureNoteTimer = window.setTimeout(() => (pictureNote = ''), 6000);
+  };
+  /** `picture`, smaller when it is large (not an animation, which a still would cut short). */
+  async function smaller(picture: File): Promise<Blob> {
+    if (picture.size <= SHRINK_FROM || picture.type === 'image/gif') return picture;
+    try {
+      const bitmap = await createImageBitmap(picture);
+      const scale = Math.min(1, SHRUNK_SIDE / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const drawn = canvas.getContext('2d');
+      if (!drawn) return picture;
+      // A JPEG has no transparency: what is clear in the picture is white.
+      drawn.fillStyle = '#ffffff';
+      drawn.fillRect(0, 0, canvas.width, canvas.height);
+      drawn.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const shrunk = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
+      return shrunk && shrunk.size < picture.size ? shrunk : picture;
+    } catch {
+      return picture;
+    }
+  }
+  /** Sends a pasted picture to the folder of the chat it was pasted into (`opened`, the one its terminal is for: another
+   *  opened in its place meanwhile gets nothing), then pastes its path there (`paste`, which says whether the terminal
+   *  the picture was pasted into is still the one open, and pastes nothing given none): Claude Code and Codex take a
+   *  picture's path pasted as the picture itself, and any program can open it. */
+  async function sendPicture(picture: File, opened: string, paste: (path: string | null) => boolean) {
+    const sent = await smaller(picture);
+    if (sent.size > MAX_PICTURE) {
+      notePicture(t('chat.picture.tooLarge', { size: formatSize(MAX_PICTURE, i18n.locale) }));
+      return;
+    }
+    if (!paste(null)) {
+      notePicture(t('chat.picture.failed'));
+      return;
+    }
+    try {
+      const into = `/api/sessions/${id}/chat/pictures?chat=${encodeURIComponent(opened)}`;
+      const { path } = await api<{ path: string }>('POST', into, sent);
+      if (!paste(path)) notePicture(t('chat.picture.failed'));
+    } catch {
+      notePicture(t('chat.picture.failed'));
+    }
+  }
+
   /** How the admin ends a terminal (admin/src/chat.rs). */
   const CLOSE_ENDED = 4000;
   const CLOSE_REPLACED = 4001;
 
   let host: HTMLDivElement | undefined = $state();
   let status: 'opening' | 'open' | 'replaced' | 'lost' = $state('opening');
+  /** The chat the open terminal is for (`ChatInfo.opened`), which the admin checked as it opened. */
+  let socketChat = '';
   let connect = () => {};
   let fit = () => {};
   /** Draws the terminal's cells again. */
@@ -222,6 +284,29 @@
         }),
       );
       terminal.open(element);
+      // A picture pasted has no text the terminal could send: it goes to the chat as a file, and its path is pasted.
+      // Text, when the clipboard has some too, goes as text, as before.
+      const pasted = (e: ClipboardEvent) => {
+        const data = e.clipboardData;
+        if (!data || data.getData('text/plain') !== '') return;
+        const picture = [...data.files].find((file) => PICTURE_TYPES.has(file.type));
+        if (!picture) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        // Into the terminal it was pasted into alone, open then: one that closed or was opened again meanwhile gets
+        // nothing.
+        const into = socket;
+        if (into?.readyState !== WebSocket.OPEN) {
+          notePicture(t('chat.picture.failed'));
+          return;
+        }
+        void sendPicture(picture, socketChat, (path) => {
+          if (gone || socket !== into || into.readyState !== WebSocket.OPEN) return false;
+          if (path !== null) terminal.paste(path);
+          return true;
+        });
+      };
+      element.addEventListener('paste', pasted, true);
       // The page's style rules allow no <style> element, which the terminal's other renderer writes: without WebGL it
       // still shows its text, plainer.
       try {
@@ -284,7 +369,8 @@
         status = 'opening';
         terminal.reset();
         const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-        const opened = new WebSocket(`${scheme}://${location.host}/ws/sessions/${id}/chat`);
+        socketChat = chat.opened;
+        const opened = new WebSocket(`${scheme}://${location.host}/ws/sessions/${id}/chat?chat=${encodeURIComponent(socketChat)}`);
         opened.binaryType = 'arraybuffer';
         socket = opened;
         opened.onopen = () => {
@@ -310,6 +396,8 @@
       fit();
       connect();
       cleanup = () => {
+        element.removeEventListener('paste', pasted, true);
+        window.clearTimeout(pictureNoteTimer);
         looks();
         observer.disconnect();
         typed.dispose();
@@ -501,6 +589,9 @@
   </header>
   <div class="relative mx-2 mb-2 min-h-0 flex-1 overflow-hidden rounded-xl p-3 ring-1 ring-(--chat-line)">
     <div bind:this={host} class="size-full"></div>
+    {#if pictureNote}
+      <p class="absolute bottom-3 right-3 z-20 rounded-lg bg-paper px-3 py-1.5 text-xs text-ink shadow-md ring-1 ring-line" role="status">{pictureNote}</p>
+    {/if}
     {#if status === 'opening'}
       <p class="absolute inset-0 grid place-items-center text-sm text-muted" role="status">{t('chat.opening')}</p>
     {:else if status === 'replaced' || status === 'lost'}

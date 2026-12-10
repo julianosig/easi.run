@@ -86,7 +86,6 @@
   "leave": "离开",
   "microphone.failed": "无法打开麦克风：{error}",
   "opening": "正在打开浏览器…",
-  "lastPicture": "上次看到的画面 · 正在连接…",
   "percent": "{percent}%",
   "persistent": "持久",
   "problem.lost": "连接已断开",

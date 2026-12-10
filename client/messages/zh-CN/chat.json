@@ -41,5 +41,7 @@
   "switch.title": "切换到哪个账户？",
   "switch.help": "此聊天将结束，另一个账户会在这里、在这个会话的同一文件夹中打开，并带上此聊天的文件。Claude Code 和 Codex 的对话也会一并带过来；Antigravity 和 Muse Code 则把自己的对话保存在各自的账户里。",
   "current": "当前已打开",
-  "resize": "调整聊天大小"
+  "resize": "调整聊天大小",
+  "picture.tooLarge": "图片最大 {size}。",
+  "picture.failed": "图片没有发送到聊天。请再粘贴一次。"
 }

@@ -41,5 +41,7 @@
   "switch.title": "Switch to which account?",
   "switch.help": "This chat ends and the other account opens here, in this session’s same folder, with this one’s files. Claude Code’s and Codex’s conversations come along; Antigravity and Muse Code keep their own in their account.",
   "current": "open now",
-  "resize": "Resize the chat"
+  "resize": "Resize the chat",
+  "picture.tooLarge": "Pictures up to {size} only.",
+  "picture.failed": "The picture didn’t reach the chat. Try pasting it again."
 }

@@ -249,7 +249,7 @@ median minus its median from composition to the client's draw.
 
 What the agent's page read (`get_browser_state` with `snapshot_format: "semantic_v2"`, the read through Chrome's
 debugging endpoint that a session with Developer tools opens, on the administrator's route) takes on a dense page, with
-the driver the agent image carries (Cua Driver 0.73.4 built with the patches in [`scripts/patches`](../scripts/patches),
+the driver the agent image carries (Cua Driver 0.73.7 built with the patches in [`scripts/patches`](../scripts/patches),
 [`scripts/patches/cua-driver-occlusion.patch`](../scripts/patches/cua-driver-occlusion.patch) the one that changes this
 read) and with that version's release binary, unchanged. [`bench/runner/agent_read.py`](../bench/runner/agent_read.py) opens a session with Developer
 tools on [`bench/fixtures/feed.html`](../bench/fixtures/feed.html), a social feed of `n` posts (an avatar, names and a
@@ -270,7 +270,8 @@ ADMIN_PASSWORD=... python3 bench/runner/agent_read.py --out bench/results/<date>
 ```
 
 Measured on 2026-12-08 on the host above, 4 turns of 3 timed reads for each driver and page, with Cua Driver 0.73.4
-([`bench/results/2026-12-08-agent-read/`](../bench/results/2026-12-08-agent-read/)):
+([`bench/results/2026-12-08-agent-read/`](../bench/results/2026-12-08-agent-read/)); 0.73.5 to 0.73.7 change none of
+the code this read runs on Linux:
 
 | Posts | Elements | First piece: release, median (p95) | Patched | Through the admin | Speedup | Whole page: release, patched | Whole page |
 |---|---|---|---|---|---|---|---|

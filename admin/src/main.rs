@@ -44,6 +44,7 @@ mod mcp;
 mod notify;
 mod passkeys;
 mod person;
+mod picture;
 mod private;
 mod profiles;
 mod redact;

@@ -327,7 +327,7 @@ export const SCENARIOS: Scenario[] = [
         { id: 'c0de000000000001', name: 'xpto', product: 'codex' },
         { id: 'c0de000000000003', name: 'work', product: 'claude' },
       ];
-      for (const session of w.sessions) session.chat = { account: 'c0de000000000001', name: 'xpto', product: 'codex' };
+      for (const session of w.sessions) session.chat = { account: 'c0de000000000001', name: 'xpto', product: 'codex', opened: '00000000000000c1' };
     },
   },
   {

@@ -53,6 +53,7 @@
 <p><Rich message="sessions.chat.4" /></p>
 <p><Rich message="sessions.chat.5" /></p>
 <p><Rich message="sessions.chat.6" /></p>
+<p><Rich message="sessions.chat.8" /></p>
 
 <h2><Rich message="sessions.keyboard-and-clipboard.title" /></h2>
 <ul>

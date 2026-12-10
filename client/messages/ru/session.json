@@ -92,7 +92,6 @@
   "leave": "Выйти",
   "microphone.failed": "Не удалось включить микрофон: {error}",
   "opening": "Открываем браузер…",
-  "lastPicture": "Последнее изображение · подключение…",
   "percent": "{percent}%",
   "persistent": "Постоянный",
   "problem.lost": "Соединение прервалось",

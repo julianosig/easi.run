@@ -41,5 +41,7 @@
   "switch.title": "Zu welchem Konto wechseln?",
   "switch.help": "Dieser Chat endet und das andere Konto öffnet sich hier, im selben Ordner dieser Sitzung, mit den Dateien dieses Chats. Die Unterhaltungen von Claude Code und Codex kommen mit; Antigravity und Muse Code behalten ihre im eigenen Konto.",
   "current": "jetzt geöffnet",
-  "resize": "Chat-Größe ändern"
+  "resize": "Chat-Größe ändern",
+  "picture.tooLarge": "Nur Bilder bis {size}.",
+  "picture.failed": "Das Bild ist nicht im Chat angekommen. Füge es noch einmal ein."
 }

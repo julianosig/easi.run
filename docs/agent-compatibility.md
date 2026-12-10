@@ -4,8 +4,8 @@ Measured 2026-10-18 on one x86-64 host (Linux 6.12, Docker 29.9, Yama `ptrace_sc
 `cua-driver-rs` 0.36.0, Debian Chromium 155.0.8059.79 (Wayland, kiosk, software rendering), and this repository's
 compositor. The probes ran in throwaway containers; the hardened topology is proven again by the security tests
 (`tests/tests/security.rs`). The browser image has since moved to Google Chrome in an ordinary window (kiosk only
-with `BROWSER_KIOSK=1`), and the pinned driver to `cua-driver-rs` 0.73.4, built from its source (commit
-`418b74ee9f6664507666da503f5be497d2f6e6a5`) with three changes, below: the probes were not run again with them, and the
+with `BROWSER_KIOSK=1`), and the pinned driver to `cua-driver-rs` 0.73.7, built from its source (commit
+`fb3fb6b9a05ac64c9a3775e226814aab2718a0c9`) with three changes, below: the probes were not run again with them, and the
 agents end-to-end tests (`tests/tests/agents.rs`) drive that browser through that driver's desktop tools.
 
 That driver is compiled once for each version, commit and set of patches (the root Dockerfile's `driver` target) and

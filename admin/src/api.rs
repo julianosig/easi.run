@@ -70,6 +70,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sessions/{id}/timeline", get(timeline))
         .route("/api/sessions/{id}/replay", get(replay_index))
         .route("/api/sessions/{id}/replay/{segment}", get(replay_segment))
+        .route("/api/sessions/{id}/picture", get(picture).head(no_head))
         .route("/api/runs", get(list_runs))
         .route("/api/runs/{id}", axum::routing::delete(forget_run))
         .route("/api/sessions/{id}/help", axum::routing::delete(dismiss_help))
@@ -99,6 +100,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/chat-accounts/{id}", axum::routing::delete(crate::chat::remove))
         .route("/api/sessions/{id}/chat", post(crate::chat::start).delete(crate::chat::stop))
         .route("/api/sessions/{id}/chat/folder", get(crate::chat::folder))
+        .route("/api/sessions/{id}/chat/pictures", post(crate::chat::picture))
         .route("/ws/sessions/{id}/chat", any(crate::chat::terminal))
         .route("/ws/updates", any(crate::updates::updates))
         .merge(crate::agent_api::routes())
@@ -1510,6 +1512,44 @@ async fn replay_segment(
         )
             .into_response(),
         None => error(StatusCode::NOT_FOUND, Code::NoSession, "no such segment"),
+    }
+}
+
+/// A running session's screen as it is now, small (see `picture`): one AV1 keyframe, never stored by a cache; no
+/// content when none came in time. Only to a login still live once it is taken, of a session not ending: the picture
+/// is the screen's when it answers, not when it was asked.
+async fn picture(
+    State(app): State<Shared>,
+    Administrator(login): Administrator,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    // The admin page's own; a page of another origin (even of the same site) starts no encoder.
+    if headers.get("sec-fetch-site").is_some_and(|v| v.as_bytes() != b"same-origin") {
+        return Refusal::Forbidden.into_response();
+    }
+    let Some(session) = app.session_for(app.principal(login), &id) else { return no_session() };
+    let ending = || *session.ended.borrow();
+    if ending() {
+        return no_session();
+    }
+    let path = app.config.streams_dir.join(&session.id).join("display.sock");
+    let viewer = app.next_viewer.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let taken = crate::picture::take(&path, viewer, ending).await;
+    if !app.auth.lock().unwrap().is_live(&login) {
+        return Refusal::Unauthenticated.into_response();
+    }
+    if ending() {
+        return no_session();
+    }
+    match taken {
+        Some(keyframe) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/octet-stream"), (header::CACHE_CONTROL, "no-store")],
+            keyframe,
+        )
+            .into_response(),
+        None => (StatusCode::NO_CONTENT, [(header::CACHE_CONTROL, "no-store")]).into_response(),
     }
 }
 

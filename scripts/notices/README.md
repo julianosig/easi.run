@@ -4,8 +4,8 @@ The license files of crates whose published package ships none, taken from their
 `scripts/notices.py` adds for the version each directory names (`<crate>-<version>`): a new version
 has no fallback until its files are checked and copied here again.
 
-- `webauthn-attestation-ca`, `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto` 0.6.2: `LICENSE.md` of
-  https://github.com/kanidm/webauthn-rs at ed367d0316a946c86dd402404a9abbafbcc2165d.
+- `webauthn-attestation-ca`, `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto` 0.6.3: `LICENSE.md` of
+  https://github.com/kanidm/webauthn-rs at 39b46e4a632bccd29b45b12e3aaa28cecbd85c01.
 - `crypto-glue` 0.2.3 (https://github.com/kanidm/crypto-glue at d2fdb84f5cc13812eb4265d0582e25b21fd8375c): its
   repository holds no license file and its `Cargo.toml` declares MPL-2.0, so the file here is the Mozilla Public
   License 2.0 as the same project's webauthn-rs carries it (the text names no copyright holder).
@@ -46,7 +46,7 @@ here is the MIT License with that author as the copyright holder.
   08bc0b7674e53239083988c961057fe59f6265e2).
 
 The Cua Driver's own texts, in `cua-driver-rs-<version>/`, are its repository's (https://github.com/trycua/cua at the
-release's tag `cua-driver-rs-v<version>`, 418b74ee9f6664507666da503f5be497d2f6e6a5 for 0.73.4):
+release's tag `cua-driver-rs-v<version>`, fb3fb6b9a05ac64c9a3775e226814aab2718a0c9 for 0.73.7):
 `LICENSE.md` (MIT, the root license, which LICENSING.md says covers Cua Driver) and
 `libs/cua-driver/rust/THIRD_PARTY_NOTICES.md`, and `Inter-OFL.txt`, from
 `libs/cua-driver/rust/crates/cursor-overlay/assets/`, the license of the Inter font the binary embeds there. Its `rust-crates.md` is written from that tag's

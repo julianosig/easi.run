@@ -569,15 +569,25 @@ impl Admin {
         &self,
         path: &str,
     ) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+        self.try_socket(path).await.expect("a WebSocket")
+    }
+
+    /// A WebSocket at `path`, or why it did not open (a refusal's status among others).
+    pub async fn try_socket(
+        &self,
+        path: &str,
+    ) -> Result<
+        tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+        tokio_tungstenite::tungstenite::Error,
+    > {
         let url = format!("{}{path}", self.origin.replacen("https", "wss", 1));
         let mut request = url.into_client_request().expect("a request");
         request.headers_mut().insert("origin", self.origin.parse().expect("origin"));
         request.headers_mut().insert("cookie", self.cookie.parse().expect("cookie"));
         let connector = tokio_tungstenite::Connector::Rustls(Arc::new(tls()));
-        let (socket, _) = tokio_tungstenite::connect_async_tls_with_config(request, None, false, Some(connector))
-            .await
-            .expect("a WebSocket");
-        socket
+        let (socket, _) =
+            tokio_tungstenite::connect_async_tls_with_config(request, None, false, Some(connector)).await?;
+        Ok(socket)
     }
 
     pub async fn watch(&self, session: &str, codecs: u8) -> Viewer {

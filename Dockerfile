@@ -15,9 +15,9 @@ ARG BROWSER_BASE=browser-base
 # (scripts/driver.sh), so that no other build compiles it again. CUA_DRIVER names what the agent image takes it from:
 # that image by digest, or the `driver` stage, which builds it here (`--build-arg CUA_DRIVER=driver`). Its recipe is
 # the version and commit below and the patches in scripts/patches; the agent image refuses a driver built from another.
-ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.73.4-418b74ee9f66-c0f9729f7112@sha256:bd6186ad087687befed9cfc4c6f4505670278d76cd0fcdb57ec12b53ae077565
-ARG CUA_DRIVER_VERSION=0.73.4
-ARG CUA_DRIVER_COMMIT=418b74ee9f6664507666da503f5be497d2f6e6a5
+ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.73.7-fb3fb6b9a05a-c0f9729f7112@sha256:4e4af26f6028b90b37a063904a5ec10e430e8b780e36cd0c4822ac3c987f5e68
+ARG CUA_DRIVER_VERSION=0.73.7
+ARG CUA_DRIVER_COMMIT=fb3fb6b9a05ac64c9a3775e226814aab2718a0c9
 
 # The workspace as cargo reads it: its manifest and lock file, every member's manifest, sources and build script (cargo
 # loads each member, built or not), the patched dependencies, and the Wayland protocol the crates generate code from;
@@ -95,7 +95,7 @@ RUN set -eu; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y -
     mv google-chrome-stable_*_amd64.deb google-chrome-stable.deb
 
 # The admin web application and its client.
-FROM docker.io/library/node:26@sha256:7cac8c49096be811e6fd4b965ace0998580f863837b09ad882cc236c461ac48a AS client
+FROM docker.io/library/node:26@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS client
 WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -114,7 +114,7 @@ COPY scripts/notices /src/scripts/notices
 RUN python3 /src/scripts/notices.py npm /src/notices/npm-packages.md /src/client
 
 # The base of every Rust server's image: the C runtime its binaries link, no shell, no package manager.
-FROM gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0 AS runtime
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a AS runtime
 
 FROM runtime AS admin
 COPY --from=build /out/admin /usr/local/bin/admin
@@ -172,7 +172,7 @@ RUN for patch in /tmp/patches/cua-driver-*.patch; do git apply "$patch" || exit 
 FROM scratch AS driver
 COPY --from=driver-build /cua/ /cua/
 COPY scripts/patches/ /cua/patches/
-COPY scripts/notices/cua-driver-rs-0.73.4/ /usr/share/doc/easi.run/cua-driver/
+COPY scripts/notices/cua-driver-rs-0.73.7/ /usr/share/doc/easi.run/cua-driver/
 
 # The driver the agent image takes (CUA_DRIVER, above), only if it was built from this file's recipe: a version, a
 # commit or a patch changed here without the image published of them fails the build, and names the way out.
@@ -217,7 +217,7 @@ COPY --from=build --chmod=0111 /out/agent-mcp /usr/local/bin/agent-mcp
 COPY --from=build --chmod=0111 /out/agent-idle /usr/local/bin/agent-idle
 # The Cua Driver's own license and third-party notices, and those of the crates it links (scripts/notices/README.md).
 COPY --from=build /out/notices/agent/ /usr/share/doc/easi.run/
-COPY scripts/notices/cua-driver-rs-0.73.4/ /usr/share/doc/easi.run/cua-driver/
+COPY scripts/notices/cua-driver-rs-0.73.7/ /usr/share/doc/easi.run/cua-driver/
 USER 10005:10005
 ENTRYPOINT ["/usr/local/bin/agent-idle"]
 

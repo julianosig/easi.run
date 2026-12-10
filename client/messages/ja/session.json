@@ -86,7 +86,6 @@
   "leave": "退出",
   "microphone.failed": "マイクを開けませんでした: {error}",
   "opening": "ブラウザーを開いています…",
-  "lastPicture": "前回の画面 · 接続中…",
   "percent": "{percent}%",
   "persistent": "永続",
   "problem.lost": "接続が切れました",
