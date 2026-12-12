@@ -1,6 +1,51 @@
 {
   "releases": [
     {
+      "commit": "0a57842eb369a6d2e7248f478202a529724a8eaf",
+      "date": "2026-12-11",
+      "changes": [
+        {
+          "en": "Pasting a large picture into a chat works on a slow connection too: one over 400 KB is sent at most 1568 pixels wide, as much as the agents look at, and one that is too large is refused at once instead of waiting.",
+          "pt-BR": "Colar uma imagem grande num chat funciona também numa conexão lenta: uma acima de 400 KB é enviada com no máximo 1568 pixels, o tanto que os agentes enxergam, e uma grande demais é recusada na hora em vez de ficar esperando.",
+          "es": "Pegar una imagen grande en un chat funciona también con una conexión lenta: una de más de 400 KB se envía con 1568 píxeles como máximo, lo que miran los agentes, y una demasiado grande se rechaza al instante en lugar de quedarse esperando.",
+          "fr": "Coller une grande image dans un chat fonctionne aussi sur une connexion lente : une image de plus de 400 Ko est envoyée en 1568 pixels au plus, ce que regardent les agents, et une image trop grande est refusée tout de suite au lieu d’attendre.",
+          "de": "Ein großes Bild in einen Chat einzufügen klappt jetzt auch über eine langsame Verbindung: Eines über 400 KB wird mit höchstens 1568 Pixeln gesendet, so viel, wie die Agenten ansehen, und ein zu großes wird sofort abgelehnt, statt zu warten.",
+          "id": "Menempel gambar besar ke chat kini juga berhasil di koneksi lambat: gambar di atas 400 KB dikirim paling besar 1568 piksel, sebanyak yang dilihat agen, dan gambar yang terlalu besar langsung ditolak alih-alih menunggu.",
+          "hi": "किसी चैट में बड़ी तस्वीर पेस्ट करना अब धीमे कनेक्शन पर भी काम करता है: 400 KB से बड़ी तस्वीर ज़्यादा से ज़्यादा 1568 पिक्सेल की भेजी जाती है, जितना एजेंट देखते हैं, और बहुत बड़ी तस्वीर इंतज़ार करने के बजाय तुरंत मना कर दी जाती है।",
+          "ja": "大きな画像をチャットに貼り付けても、遅い回線でうまく届くようになりました。400 KB を超える画像はエージェントが見る大きさと同じ最大 1568 ピクセルで送られ、大きすぎる画像は待たされずにすぐ断られます。",
+          "ko": "큰 이미지를 채팅에 붙여 넣어도 느린 연결에서 잘 전달돼요. 400 KB가 넘는 이미지는 에이전트가 보는 만큼인 최대 1568픽셀로 보내고, 너무 큰 이미지는 기다리지 않고 바로 거절해요.",
+          "ru": "Вставка большого изображения в чат теперь работает и на медленном соединении: картинка больше 400 КБ отправляется размером не больше 1568 пикселей — столько, сколько смотрят агенты, — а слишком большая отклоняется сразу, без ожидания.",
+          "zh-CN": "在聊天中粘贴大图片，网速慢时也能送达：超过 400 KB 的图片以最多 1568 像素发送，正是智能体所看的大小；过大的图片会立即被拒绝，而不是一直等待。"
+        },
+        {
+          "en": "Each chat starts on its agent's newest release: when a chat opens, Claude Code, Codex and Antigravity look for an update if the account last looked over 5 minutes ago (Muse Code already does at every start), so a new model is there when it comes out. The look is skipped while another chat of the same account is open, and after 2 minutes the installed release starts.",
+          "pt-BR": "Cada chat abre na versão mais nova do seu agente: ao abrir um chat, o Claude Code, o Codex e o Antigravity procuram atualização se a conta olhou há mais de 5 minutos (o Muse Code já faz isso a cada início), então um modelo novo aparece assim que sai. A checagem é pulada enquanto outro chat da mesma conta estiver aberto, e depois de 2 minutos a versão instalada abre.",
+          "es": "Cada chat abre con la versión más reciente de su agente: al abrir un chat, Claude Code, Codex y Antigravity buscan una actualización si la cuenta miró hace más de 5 minutos (Muse Code ya lo hace en cada inicio), así que un modelo nuevo está ahí en cuanto sale. La búsqueda se omite mientras otro chat de la misma cuenta esté abierto, y a los 2 minutos se abre la versión instalada.",
+          "fr": "Chaque chat démarre sur la dernière version de son agent : à l’ouverture d’un chat, Claude Code, Codex et Antigravity cherchent une mise à jour si le compte a vérifié il y a plus de 5 minutes (Muse Code le fait déjà à chaque démarrage), si bien qu’un nouveau modèle est là dès sa sortie. La vérification est sautée tant qu’un autre chat du même compte est ouvert, et après 2 minutes la version installée démarre.",
+          "de": "Jeder Chat startet mit der neuesten Version seines Agenten: Beim Öffnen eines Chats suchen Claude Code, Codex und Antigravity nach einem Update, wenn das Konto vor über 5 Minuten zuletzt nachgesehen hat (Muse Code tut das schon bei jedem Start), sodass ein neues Modell da ist, sobald es erscheint. Solange ein anderer Chat desselben Kontos offen ist, wird nicht gesucht, und nach 2 Minuten startet die installierte Version.",
+          "id": "Setiap chat dimulai dengan rilis terbaru agennya: saat chat dibuka, Claude Code, Codex, dan Antigravity mencari pembaruan jika akun terakhir memeriksa lebih dari 5 menit lalu (Muse Code sudah melakukannya setiap kali mulai), jadi model baru langsung tersedia begitu dirilis. Pemeriksaan dilewati selama chat lain dari akun yang sama terbuka, dan setelah 2 menit rilis yang terpasang dijalankan.",
+          "hi": "हर चैट अपने एजेंट की सबसे नई रिलीज़ पर शुरू होती है: चैट खुलने पर, अगर खाते ने 5 मिनट से पहले देखा था तो Claude Code, Codex और Antigravity अपडेट ढूँढते हैं (Muse Code हर शुरुआत पर पहले से ऐसा करता है), ताकि नया मॉडल आते ही मिल जाए। उसी खाते की कोई दूसरी चैट खुली हो तो यह जाँच छोड़ दी जाती है, और 2 मिनट बाद इंस्टॉल की हुई रिलीज़ शुरू हो जाती है।",
+          "ja": "各チャットはエージェントの最新リリースで始まります。チャットを開くと、そのアカウントが最後に確認してから 5 分以上たっていれば Claude Code、Codex、Antigravity が更新を探します (Muse Code はもともと起動のたびに確認します)。新しいモデルが出ればすぐに使えます。同じアカウントの別のチャットが開いている間は確認を飛ばし、2 分たつとインストール済みのリリースで起動します。",
+          "ko": "채팅마다 에이전트의 최신 릴리스로 시작해요. 채팅을 열 때 계정이 마지막으로 확인한 지 5분이 넘었으면 Claude Code, Codex, Antigravity가 업데이트를 찾아요(Muse Code는 원래 시작할 때마다 확인해요). 그래서 새 모델이 나오면 바로 쓸 수 있어요. 같은 계정의 다른 채팅이 열려 있으면 확인을 건너뛰고, 2분이 지나면 설치된 릴리스로 시작해요.",
+          "ru": "Каждый чат запускается на новейшей версии своего агента: при открытии чата Claude Code, Codex и Antigravity ищут обновление, если аккаунт проверял больше 5 минут назад (Muse Code и так делает это при каждом запуске), так что новая модель доступна сразу после выхода. Пока открыт другой чат того же аккаунта, проверка пропускается, а через 2 минуты запускается установленная версия.",
+          "zh-CN": "每个聊天都以其智能体的最新版本启动：打开聊天时，如果该账户上次检查已超过 5 分钟，Claude Code、Codex 和 Antigravity 会查找更新（Muse Code 本来每次启动都会检查），新模型一发布就能用上。同一账户的另一个聊天开着时会跳过检查，2 分钟后则启动已安装的版本。"
+        },
+        {
+          "en": "Updated dependencies, among them rustls 0.23.49.",
+          "pt-BR": "Dependências atualizadas, entre elas o rustls 0.23.49.",
+          "es": "Dependencias actualizadas, entre ellas rustls 0.23.49.",
+          "fr": "Dépendances mises à jour, dont rustls 0.23.49.",
+          "de": "Aktualisierte Abhängigkeiten, darunter rustls 0.23.49.",
+          "id": "Dependensi diperbarui, di antaranya rustls 0.23.49.",
+          "hi": "अपडेट की गई डिपेंडेंसी, जिनमें rustls 0.23.49 भी है।",
+          "ja": "依存関係を更新しました (rustls 0.23.49 など)。",
+          "ko": "의존성을 업데이트했어요(rustls 0.23.49 등).",
+          "ru": "Обновлены зависимости, среди них rustls 0.23.49.",
+          "zh-CN": "更新了依赖项，其中包括 rustls 0.23.49。"
+        }
+      ]
+    },
+    {
       "commit": "f1b4498162cf40d74659eac3c79d4f684593607c",
       "date": "2026-12-10",
       "changes": [
