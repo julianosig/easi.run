@@ -1,6 +1,38 @@
 {
   "releases": [
     {
+      "commit": "c385010affeebc2553a51929cf23d4496ae2bde0",
+      "date": "2026-12-12",
+      "changes": [
+        {
+          "en": "Chats can work together: turn on Collaborate in the panel of the chats you choose, and their agents, on any account, see each other and send each other messages and files from their session’s folder to share bigger tasks. A message is typed into the other chat as a new request, its files arrive first in that chat’s folder, and turning Collaborate off stops it at once.",
+          "pt-BR": "Os chats podem trabalhar juntos: ligue Colaborar no painel dos chats que você escolher, e os agentes deles, em qualquer conta, se veem e mandam uns aos outros mensagens e arquivos da pasta da sessão para dividir tarefas maiores. A mensagem é digitada no outro chat como um pedido novo, os arquivos chegam antes na pasta desse chat, e desligar Colaborar interrompe tudo na hora.",
+          "es": "Los chats pueden trabajar juntos: activa Colaborar en el panel de los chats que elijas, y sus agentes, en cualquier cuenta, se ven y se envían mensajes y archivos de la carpeta de su sesión para repartir tareas más grandes. El mensaje se escribe en el otro chat como una petición nueva, sus archivos llegan antes a la carpeta de ese chat, y desactivar Colaborar lo detiene al instante.",
+          "fr": "Les chats peuvent travailler ensemble : activez Collaborer dans le panneau des chats de votre choix, et leurs agents, sur n’importe quel compte, se voient et s’envoient des messages et des fichiers du dossier de leur session pour se partager des tâches plus grandes. Le message est tapé dans l’autre chat comme une nouvelle demande, ses fichiers arrivent d’abord dans le dossier de ce chat, et désactiver Collaborer l’arrête aussitôt.",
+          "de": "Chats können zusammenarbeiten: Schalte Zusammenarbeiten im Panel der Chats deiner Wahl ein, und ihre Agenten, mit beliebigen Konten, sehen sich und schicken sich Nachrichten und Dateien aus dem Ordner ihrer Sitzung, um größere Aufgaben aufzuteilen. Die Nachricht wird im anderen Chat als neue Anfrage eingetippt, ihre Dateien kommen vorher in dessen Ordner an, und Zusammenarbeiten auszuschalten stoppt sie sofort.",
+          "id": "Chat kini bisa bekerja sama: aktifkan Berkolaborasi di panel chat yang Anda pilih, dan agen-agennya, di akun mana pun, saling melihat dan saling mengirim pesan serta file dari folder sesinya untuk membagi tugas yang lebih besar. Pesan diketik ke chat lain sebagai permintaan baru, file-nya tiba lebih dulu di folder chat itu, dan mematikan Berkolaborasi langsung menghentikannya.",
+          "hi": "चैट अब मिलकर काम कर सकती हैं: अपनी चुनी हुई चैट के पैनल में सहयोग करें चालू करें, और उनके एजेंट, किसी भी खाते पर, एक-दूसरे को देखते हैं और बड़े काम बाँटने के लिए अपने सेशन के फ़ोल्डर से मैसेज और फ़ाइलें भेजते हैं। मैसेज दूसरी चैट में नए अनुरोध की तरह टाइप होता है, उसकी फ़ाइलें पहले उस चैट के फ़ोल्डर में पहुँचती हैं, और सहयोग करें बंद करते ही यह तुरंत रुक जाता है।",
+          "ja": "チャット同士が協力できるようになりました。選んだチャットのパネルで「連携」をオンにすると、どのアカウントのエージェントでも互いを見つけ、セッションのフォルダーのメッセージやファイルを送り合って大きな作業を分担できます。メッセージは相手のチャットに新しい依頼として入力され、ファイルは先にそのチャットのフォルダーに届きます。「連携」をオフにするとすぐに止まります。",
+          "ko": "이제 채팅끼리 함께 일할 수 있어요. 고른 채팅의 패널에서 협업을 켜면, 어느 계정이든 그 에이전트들이 서로를 보고 세션 폴더의 메시지와 파일을 주고받으며 큰 작업을 나눠요. 메시지는 다른 채팅에 새 요청으로 입력되고, 파일은 먼저 그 채팅의 폴더에 도착하며, 협업을 끄면 바로 멈춰요.",
+          "ru": "Чаты могут работать вместе: включите «Сотрудничать» на панели выбранных чатов, и их агенты, на любых аккаунтах, видят друг друга и отправляют друг другу сообщения и файлы из папки своего сеанса, чтобы делить большие задачи. Сообщение вводится в другой чат как новый запрос, его файлы сначала приходят в папку этого чата, а выключение «Сотрудничать» сразу всё останавливает.",
+          "zh-CN": "聊天现在可以协同工作：在你选择的聊天面板中开启“协作”，它们的智能体（无论使用哪个账户）就能互相看到，并互相发送会话文件夹中的消息和文件，分担更大的任务。消息会作为新请求输入到另一个聊天，文件会先送达该聊天的文件夹，关闭“协作”会立即停止。"
+        },
+        {
+          "en": "Each chat’s Codex now waits up to six minutes for an easi.run tool, so a message with large files is not given up on halfway.",
+          "pt-BR": "O Codex de cada chat agora espera até seis minutos por uma ferramenta do easi.run, então uma mensagem com arquivos grandes não é abandonada no meio.",
+          "es": "El Codex de cada chat ahora espera hasta seis minutos a una herramienta de easi.run, así que un mensaje con archivos grandes no se abandona a medias.",
+          "fr": "Le Codex de chaque chat attend désormais jusqu’à six minutes un outil d’easi.run : un message avec de gros fichiers n’est plus abandonné en route.",
+          "de": "Codex wartet in jedem Chat jetzt bis zu sechs Minuten auf ein easi.run-Werkzeug, sodass eine Nachricht mit großen Dateien nicht mittendrin aufgegeben wird.",
+          "id": "Codex di setiap chat kini menunggu alat easi.run hingga enam menit, sehingga pesan dengan file besar tidak ditinggalkan di tengah jalan.",
+          "hi": "हर चैट का Codex अब easi.run के टूल के लिए छह मिनट तक इंतज़ार करता है, ताकि बड़ी फ़ाइलों वाला मैसेज बीच में न छूटे।",
+          "ja": "各チャットの Codex は easi.run のツールを最大 6 分待つようになり、大きなファイル付きのメッセージが途中で打ち切られなくなりました。",
+          "ko": "이제 각 채팅의 Codex가 easi.run 도구를 최대 6분까지 기다려서, 큰 파일이 있는 메시지가 중간에 포기되지 않아요.",
+          "ru": "Codex в каждом чате теперь ждёт инструмент easi.run до шести минут, так что сообщение с большими файлами не бросается на полпути.",
+          "zh-CN": "每个聊天中的 Codex 现在会为 easi.run 工具等待最多六分钟，带有大文件的消息不会中途被放弃。"
+        }
+      ]
+    },
+    {
       "commit": "0a57842eb369a6d2e7248f478202a529724a8eaf",
       "date": "2026-12-11",
       "changes": [
