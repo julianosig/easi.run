@@ -161,12 +161,14 @@
   };
 
   /** The pictures a paste may bring (a screenshot, a picture copied from a page), and the largest the admin takes
-   *  (admin/src/chat.rs, `MAX_PICTURE`). One past SHRINK_FROM goes as a JPEG at most SHRUNK_SIDE pixels on its longer
-   *  side, larger than what the programs look at: the chats' pictures share a few megabytes on the server. */
+   *  (admin/src/chat.rs, `MAX_PICTURE`). One past SHRINK_FROM goes at most SHRUNK_SIDE pixels on its longer side, as
+   *  much as the programs look at (Claude reads 1568, Codex less), as a JPEG (a PNG when it has clear parts): a
+   *  screenshot of a large screen goes in a few hundred kilobytes, quick over a slow way up (a phone's, a tunnel's),
+   *  where it shares the connection with the screen, and the chats' pictures share a few megabytes on the server. */
   const PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
   const MAX_PICTURE = 5_000_000;
-  const SHRINK_FROM = 2_000_000;
-  const SHRUNK_SIDE = 2560;
+  const SHRINK_FROM = 400_000;
+  const SHRUNK_SIDE = 1568;
   /** What became of the last picture pasted, when it did not reach the chat: shown a moment. */
   let pictureNote = $state('');
   let pictureNoteTimer = 0;
@@ -175,23 +177,46 @@
     window.clearTimeout(pictureNoteTimer);
     pictureNoteTimer = window.setTimeout(() => (pictureNote = ''), 6000);
   };
+  /** Whether `picture` moves, or may: a GIF, an animated PNG (an `acTL` chunk before its first frame, or chunks that do
+   *  not reach a frame) or an animated WebP (its extended header's animation flag), which a still would cut to one
+   *  frame. */
+  async function moving(picture: File): Promise<boolean> {
+    if (picture.type === 'image/gif') return true;
+    if (picture.type !== 'image/png' && picture.type !== 'image/webp') return false;
+    // A WebP says it in its first 21 bytes; a PNG's chunks are walked to its first frame.
+    const head = new Uint8Array(await (picture.type === 'image/webp' ? picture.slice(0, 32) : picture).arrayBuffer());
+    const text = (at: number, length: number) => String.fromCharCode(...head.subarray(at, at + length));
+    if (picture.type === 'image/webp') return text(12, 4) === 'VP8X' && ((head[20] ?? 0) & 0x02) !== 0;
+    // The chunks before the first frame: length, type, data, checksum.
+    for (let at = 8; at + 8 <= head.length; ) {
+      const length = (((head[at] ?? 0) << 24) | ((head[at + 1] ?? 0) << 16) | ((head[at + 2] ?? 0) << 8) | (head[at + 3] ?? 0)) >>> 0;
+      const type = text(at + 4, 4);
+      if (type === 'acTL') return true;
+      if (type === 'IDAT') return false;
+      at += 12 + length;
+    }
+    return true;
+  }
   /** `picture`, smaller when it is large (not an animation, which a still would cut short). */
   async function smaller(picture: File): Promise<Blob> {
-    if (picture.size <= SHRINK_FROM || picture.type === 'image/gif') return picture;
+    if (picture.size <= SHRINK_FROM) return picture;
     try {
+      if (await moving(picture)) return picture;
       const bitmap = await createImageBitmap(picture);
       const scale = Math.min(1, SHRUNK_SIDE / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const drawn = canvas.getContext('2d');
+      const drawn = canvas.getContext('2d', { willReadFrequently: true });
       if (!drawn) return picture;
-      // A JPEG has no transparency: what is clear in the picture is white.
-      drawn.fillStyle = '#ffffff';
-      drawn.fillRect(0, 0, canvas.width, canvas.height);
       drawn.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       bitmap.close();
-      const shrunk = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
+      // A JPEG has no transparency: a picture with clear parts stays a PNG, only smaller.
+      const pixels = drawn.getImageData(0, 0, canvas.width, canvas.height).data;
+      let clear = false;
+      for (let alpha = 3; alpha < pixels.length && !clear; alpha += 4) clear = (pixels[alpha] ?? 255) < 255;
+      const type = clear ? 'image/png' : 'image/jpeg';
+      const shrunk = await new Promise<Blob | null>((done) => canvas.toBlob(done, type, 0.85));
       return shrunk && shrunk.size < picture.size ? shrunk : picture;
     } catch {
       return picture;

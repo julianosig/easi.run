@@ -26,7 +26,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as UrlPath, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -64,7 +64,8 @@ const PICTURES_IN_RUNNER: &str = "/run/chat/mcp/pictures";
 pub const MAX_PICTURE: usize = 5_000_000;
 const KEPT_PICTURES: usize = 32;
 const PICTURES_ROOM: u64 = 8 * 1024 * 1024;
-/// Pictures read at once: each is held whole in memory until it is written.
+/// Pictures read at once: each is held whole in memory until it is written. One more is refused at once rather than
+/// left waiting, since its body's time to arrive runs from its request (see `server::body_deadline`).
 static PICTURE_TURN: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 /// Orders the pictures of one millisecond.
 static PICTURE_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -454,6 +455,7 @@ pub async fn picture(
     _: Administrator,
     UrlPath(id): UrlPath<String>,
     axum::extract::Query(Pasted { chat: opened }): axum::extract::Query<Pasted>,
+    headers: HeaderMap,
     body: axum::body::Body,
 ) -> Response {
     let Some(session) = app.session_for(Owner::Admin, &id) else { return no_session() };
@@ -464,8 +466,13 @@ pub async fn picture(
     let Some(generation) = chat_of(&session) else {
         return error(StatusCode::NOT_FOUND, Code::NoChat, "the chat it was pasted into is not open");
     };
-    let Ok(turn) = PICTURE_TURN.acquire().await else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, Code::ChatFailed, "no turn for a picture");
+    // One that says it is larger than a picture may be is refused before it takes a turn it would hold to its end.
+    let declared = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > MAX_PICTURE as u64) {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, Code::BadRequest, "a picture is 5 MB at most");
+    }
+    let Ok(turn) = PICTURE_TURN.try_acquire() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, Code::ChatFailed, "other pictures are still on their way");
     };
     let bytes = match http_body_util::BodyExt::collect(http_body_util::Limited::new(body, MAX_PICTURE)).await {
         Ok(collected) => collected.to_bytes(),

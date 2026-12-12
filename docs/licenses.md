@@ -64,7 +64,7 @@ The client's production npm packages, from which its build bundles what the page
 | libzstd1 | 1.5.7+dfsg-1+deb13u1 | zstd, BSD-3-Clause OR GPL-2.0 (BSD chosen) |
 | netbase | 6.5 | data files (/etc/protocols, /etc/services); no program |
 
-Rust crates linked: 74; all permissive: yes.
+Rust crates linked: 73; all permissive: yes.
 
 ### `browser`
 
@@ -141,7 +141,7 @@ Rust crates linked: 74; all permissive: yes.
 | libsqlite3-0 | 3.46.1-7+deb13u2 | SQLite, public domain |
 | libssl3t64 | 3.5.10-1~deb13u1 | OpenSSL 3, Apache-2.0; the GPL term covers old documentation |
 | libsystemd0 | 257.13-1~deb13u1 | libsystemd, LGPL-2.1+ |
-| libtdb1 | 2:1.4.13+samba4.22.11+dfsg-0+deb13u1 | TDB, LGPL-3.0+ |
+| libtdb1 | 2:1.4.13+samba4.22.11+dfsg-0+deb13u2 | TDB, LGPL-3.0+ |
 | libthai-data | 0.1.29-2 | libthai data, LGPL-2.1+ |
 | libthai0 | 0.1.29-2+b1 | libthai, LGPL-2.1+ |
 | libudev1 | 257.13-1~deb13u1 | libudev, LGPL-2.1+ |
@@ -254,7 +254,7 @@ The landing page's npm packages, all checked as bundled: its lock marks every on
 - @rolldown/binding-win32-x64-msvc 1.4.0: MIT
 - @rolldown/pluginutils 1.1.2: MIT
 - @sveltejs/acorn-typescript 1.0.13: MIT
-- @sveltejs/load-config 0.2.3: MIT
+- @sveltejs/load-config 0.2.4: MIT
 - @sveltejs/vite-plugin-svelte 7.3.3: MIT
 - @tailwindcss/node 4.3.5: MIT
 - @tailwindcss/oxide 4.3.5: MIT
@@ -316,7 +316,7 @@ The landing page's npm packages, all checked as bundled: its lock marks every on
 - sade 1.8.1: MIT
 - source-map-js 1.2.4: BSD-3-Clause
 - svelte 5.60.2: MIT
-- svelte-check 4.7.9: MIT
+- svelte-check 4.8.0: MIT
 - tailwindcss 4.3.5: MIT
 - tapable 2.3.3: MIT
 - tinyglobby 0.2.17: MIT
@@ -336,8 +336,8 @@ Crates used only to build or test, or only on other platforms (145), any license
 - Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT: wasi 0.11.1+wasi-snapshot-preview1, wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1
 - BSD-2-Clause OR Apache-2.0 OR MIT: zerocopy-derive 0.8.66
 - CDLA-Permissive-2.0: webpki-root-certs 1.0.12, webpki-roots 0.26.11
-- MIT: axum-server 0.9.2, cfg_aliases 0.2.2, combine 4.6.10, crunchy 0.2.4, darling 0.24.1, darling_core 0.24.1, darling_macro 0.24.1, quick-xml 0.41.0, schannel 0.1.31, schemars 0.9.0, schemars 1.2.3, strsim 0.11.1, synstructure 0.13.2, synstructure 0.14.0, tokio-macros 2.7.2, tokio-tungstenite 0.30.0, tower-http 0.6.11, tracing-attributes 0.1.31, uds_windows 1.2.1, valuable 0.1.1, wayland-scanner 0.31.11, zbus_macros 6.6.0
-- MIT OR Apache-2.0: android_system_properties 0.1.7, arc-swap 1.9.5, asn1-rs-derive 0.6.0, async-trait 0.1.92, bumpalo 3.20.4, cc 1.13.0, chrono 0.4.45, core-foundation 0.10.1, core-foundation-sys 0.8.7, crossbeam-utils 0.8.23, displaydoc 0.2.7, dyn-clone 1.0.20, either 1.19.0, enumflags2_derive 0.7.12, find-msvc-tools 0.1.17, fs-err 3.3.2, futures-macro 0.3.34, hashbrown 0.12.3, hermit-abi 0.5.3, iana-time-zone 0.1.65, iana-time-zone-haiku 0.1.2, ipnet 2.12.3, jni 0.22.4, jni-macros 0.22.4, jni-sys 0.4.1, jni-sys-macros 0.4.1, js-sys 0.3.107, pkg-config 0.3.34, proc-macro2 1.0.107, profiling-procmacros 1.0.18, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, reqwest 0.13.5, rustc_version 0.4.1, rustls-platform-verifier 0.7.1, rustls-platform-verifier-android 0.2.0, rustversion 1.0.23, security-framework 3.7.0, security-framework-sys 2.17.0, semver 1.0.28, serde_derive 1.0.230, serde_repr 0.1.21, serde_with_macros 3.25.0, shlex 2.0.1, simdutf8 0.1.5, syn 2.0.119, syn 3.0.10, thiserror-impl 1.0.69, thiserror-impl 2.0.21, time-macros 0.2.32, tungstenite 0.30.0, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, web-sys 0.3.107, web-time 1.1.0, windows-core 0.62.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows_aarch64_gnullvm 0.52.6, windows_aarch64_msvc 0.52.6, windows_i686_gnu 0.52.6, windows_i686_gnullvm 0.52.6, windows_i686_msvc 0.52.6, windows_x86_64_gnu 0.52.6, windows_x86_64_gnullvm 0.52.6, windows_x86_64_msvc 0.52.6
+- MIT: axum-server 0.9.2, cfg_aliases 0.2.2, combine 4.6.10, crunchy 0.2.4, darling 0.24.1, darling_core 0.24.1, darling_macro 0.24.1, quick-xml 0.41.0, schannel 0.1.31, schemars 0.9.0, schemars 1.2.3, strsim 0.11.1, synstructure 0.13.2, synstructure 0.14.0, tokio-macros 2.7.2, tokio-tungstenite 0.30.0, tower-http 0.6.11, tracing-attributes 0.1.32, uds_windows 1.2.1, valuable 0.1.1, wayland-scanner 0.31.11, zbus_macros 6.6.0
+- MIT OR Apache-2.0: android_system_properties 0.1.7, arc-swap 1.9.5, asn1-rs-derive 0.6.0, async-trait 0.1.92, bumpalo 3.20.4, cc 1.14.0, chrono 0.4.46, core-foundation 0.10.1, core-foundation-sys 0.8.7, crossbeam-utils 0.8.23, displaydoc 0.2.7, dyn-clone 1.0.20, either 1.19.0, enumflags2_derive 0.7.12, find-msvc-tools 0.1.18, fs-err 3.3.2, futures-macro 0.3.34, hashbrown 0.12.3, hermit-abi 0.5.3, iana-time-zone 0.1.65, iana-time-zone-haiku 0.1.2, ipnet 2.12.3, jni 0.22.4, jni-macros 0.22.4, jni-sys 0.4.1, jni-sys-macros 0.4.1, js-sys 0.3.107, pkg-config 0.3.34, proc-macro2 1.0.107, profiling-procmacros 1.0.18, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, reqwest 0.13.5, rustc_version 0.4.1, rustls-platform-verifier 0.7.1, rustls-platform-verifier-android 0.2.0, rustversion 1.0.23, security-framework 3.7.0, security-framework-sys 2.17.0, semver 1.0.28, serde_derive 1.0.230, serde_repr 0.1.21, serde_with_macros 3.25.0, shlex 2.0.1, simdutf8 0.1.5, syn 2.0.119, syn 3.0.10, thiserror-impl 1.0.69, thiserror-impl 2.0.21, time-macros 0.2.32, tungstenite 0.30.0, wasm-bindgen 0.2.130, wasm-bindgen-futures 0.4.80, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, web-sys 0.3.107, web-time 1.1.0, windows-core 0.62.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows_aarch64_gnullvm 0.52.6, windows_aarch64_msvc 0.52.6, windows_i686_gnu 0.52.6, windows_i686_gnullvm 0.52.6, windows_i686_msvc 0.52.6, windows_x86_64_gnu 0.52.6, windows_x86_64_gnullvm 0.52.6, windows_x86_64_msvc 0.52.6
 - MIT OR Apache-2.0 OR BSD-1-Clause: fiat-crypto 0.2.9, fiat-crypto 0.3.0
 - MIT OR Apache-2.0 OR LGPL-2.1-or-later: r-efi 5.3.0, r-efi 7.2.0
 - MIT/Apache-2.0: asn1-rs-impl 0.2.0, bs58 0.5.1, curve25519-dalek-derive 0.1.1, ident_case 1.0.1, version_check 0.9.5
@@ -396,7 +396,7 @@ Client build tools (npm, development only, 105):
 - @rolldown/binding-win32-arm64-msvc 1.4.0: MIT
 - @rolldown/binding-win32-x64-msvc 1.4.0: MIT
 - @rolldown/pluginutils 1.1.2: MIT
-- @sveltejs/load-config 0.2.3: MIT
+- @sveltejs/load-config 0.2.4: MIT
 - @sveltejs/vite-plugin-svelte 7.3.3: MIT
 - @tailwindcss/node 4.3.5: MIT
 - @tailwindcss/oxide 4.3.5: MIT
@@ -446,7 +446,7 @@ Client build tools (npm, development only, 105):
 - rolldown 1.4.0: MIT
 - sade 1.8.1: MIT
 - source-map-js 1.2.4: BSD-3-Clause
-- svelte-check 4.7.9: MIT
+- svelte-check 4.8.0: MIT
 - tapable 2.3.3: MIT
 - tinyglobby 0.2.17: MIT
 - tslib 2.8.1: 0BSD

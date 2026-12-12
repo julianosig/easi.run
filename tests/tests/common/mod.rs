@@ -262,10 +262,39 @@ fn client() -> reqwest::ClientBuilder {
     reqwest::Client::builder().use_preconfigured_tls(tls()).pool_idle_timeout(Duration::from_secs(5))
 }
 
+/// The status the bench's admin answers a request `head` with (no body sent after it), within 10 seconds, over
+/// HTTP/1.1.
+#[allow(dead_code, reason = "each test crate uses its own part of the helpers")]
+pub fn status_of_head(head: &str) -> Option<u16> {
+    use std::io::{Read, Write};
+    let origin = std::env::var("ADMIN_ORIGIN").unwrap_or_else(|_| "https://localhost:9444".into());
+    let address = origin.trim_start_matches("https://").to_owned();
+    let host = address.split(':').next()?.to_owned();
+    let socket = std::net::TcpStream::connect(&address).ok()?;
+    socket.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
+    let name = rustls::pki_types::ServerName::try_from(host).ok()?;
+    let tls = rustls::ClientConnection::new(Arc::new(tls()), name).ok()?;
+    let mut stream = rustls::StreamOwned::new(tls, socket);
+    stream.write_all(head.as_bytes()).ok()?;
+    let mut answer = [0u8; 64];
+    let mut got = 0;
+    while got < 12 {
+        let n = stream.read(&mut answer[got..]).ok()?;
+        if n == 0 {
+            break;
+        }
+        got += n;
+    }
+    std::str::from_utf8(&answer[..got]).ok()?.split(' ').nth(1)?.parse().ok()
+}
+
 fn tls() -> rustls::ClientConfig {
     #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    rustls::ClientConfig::builder()
+    let provider = rustls::crypto::ring::default_provider();
+    let _ = provider.clone().install_default();
+    rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .expect("TLS 1.2 and 1.3")
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(LocalAdmin))
         .with_no_client_auth()

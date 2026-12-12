@@ -2012,8 +2012,11 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
 async fn vault_keys() -> Vec<String> {
     use base64::Engine;
     #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let tls = rustls::ClientConfig::builder()
+    let provider = rustls::crypto::ring::default_provider();
+    let _ = provider.clone().install_default();
+    let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .expect("TLS 1.2 and 1.3")
         .dangerous()
         .with_custom_certificate_verifier(std::sync::Arc::new(AnyCertificate))
         .with_no_client_auth();

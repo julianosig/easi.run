@@ -81,16 +81,26 @@ const BODY: Duration = Duration::from_secs(30);
 /// The slowest a file an agent puts into the browser may arrive (see `agent_files::put`): its body may take [`BODY`]
 /// more than its declared length takes at this rate.
 const FILE_RATE: u64 = 64 * 1024;
+/// The same for a picture pasted into a chat (see `chat::picture`), which comes from the person's own computer, over a
+/// way up as slow as a phone's or a tunnel's.
+const PICTURE_RATE: u64 = 16 * 1024;
 
-/// How long `request`'s body may take: [`BODY`], or for a file an agent puts into the browser, as its length needs.
+/// How long `request`'s body may take: [`BODY`], or for a file an agent puts into the browser or a picture pasted into a
+/// chat (at most `chat::MAX_PICTURE` of it counted), as its length needs.
 fn body_deadline(request: &Request, body: Duration) -> Duration {
     let path = request.uri().path();
     let file = request.method() == axum::http::Method::PUT
         && path.starts_with("/api/agent/sessions/")
         && path.split('/').nth(5) == Some("files");
+    let parts: Vec<&str> = path.split('/').collect();
+    let picture = request.method() == axum::http::Method::POST
+        && matches!(parts[..], ["", "api", "sessions", _, "chat", "pictures"]);
     let length = request.headers().get(axum::http::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok());
     match length.and_then(|v| v.parse::<u64>().ok()) {
         Some(length) if file => body + Duration::from_secs(length / FILE_RATE),
+        Some(length) if picture => {
+            body + Duration::from_secs(length.min(crate::chat::MAX_PICTURE as u64) / PICTURE_RATE)
+        }
         _ => body,
     }
 }
@@ -518,6 +528,28 @@ mod tests {
         let (sent, _) = received(&mut client, SHORT * 10).await;
         let sent = String::from_utf8(sent).unwrap();
         assert!(sent.starts_with("HTTP/1.1 200") && sent.ends_with("hello"), "{sent}");
+    }
+
+    /// A pasted picture, like an agent's file, has time for its length at a slow way up; nothing else does, and a
+    /// declared length past the largest picture buys no more.
+    #[test]
+    fn a_picture_s_body_has_time_for_its_length() {
+        let deadline = |method: &str, path: &str, length: u64| {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header(axum::http::header::CONTENT_LENGTH, length)
+                .body(Body::empty())
+                .unwrap();
+            body_deadline(&request, BODY)
+        };
+        let picture = "/api/sessions/0123456789ab/chat/pictures";
+        assert_eq!(deadline("POST", picture, 16 * 1024 * 100), BODY + Duration::from_secs(100));
+        let most = BODY + Duration::from_secs(crate::chat::MAX_PICTURE as u64 / PICTURE_RATE);
+        assert_eq!(deadline("POST", picture, 1 << 40), most);
+        assert_eq!(deadline("PUT", picture, 1 << 20), BODY);
+        assert_eq!(deadline("POST", "/api/sessions/0123456789ab/chat", 1 << 20), BODY);
+        assert_eq!(deadline("POST", "/api/sessions/0123456789ab/chat/pictures/x", 1 << 20), BODY);
     }
 
     #[tokio::test]

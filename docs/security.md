@@ -730,7 +730,12 @@ keep on any server, readable by whoever can run Docker here.
   in their own settings in the home (`agy mcp add`, `muse mcp add`) before each start; a folder they trust can add
   more of its own, or one of the same name in this chat's place (below). A chat that comes back with its session is started
   the same way, with nobody at its terminal: for that, Codex also looks for no update as it starts (it would stop to
-  offer one; its installer, run when the chat starts, is how it updates here). A screen of the program's own that
+  offer one; its installer is how it updates here). A chat that starts five minutes or more after its account's last
+  look for a newer release, with no other chat of that account running (an update could remove a release another
+  container's program still runs from), looks again first, with nobody to answer, ended after two minutes and killed
+  with all it started ten seconds later (Codex's installer, `claude update`, `agy update`; Muse Code's launcher fetches
+  each release as it starts), and starts the program installed should that fail; what was typed before the program
+  starts is dropped. For the same reason Claude Code's and Antigravity's own updaters, which would run beside them, are off. A screen of the program's own that
   waits for an answer still waits for a person: a sign-in that ended, a newer model it offers to move to, a folder it
   asks to trust. Its other defaults in a chat (answers to the
   point, no recap or animation for a terminal nobody watches, no usage metrics sent) are in the image's

@@ -409,11 +409,13 @@ mod exclusive {
         let admin = Admin::login().await;
         let session = admin.create(TYPING).await;
         let account = account_of(&admin, "space codex", "codex").await;
-        // A home with Codex already in it: a stand-in that notes the scratch folder it was told of and waits. The
-        // vendor's installer then never runs, and the home holds still while it is counted.
+        // A home with Codex already in it, which has just looked for a newer release: a stand-in that notes the scratch
+        // folder it was told of and waits. The vendor's installer then never runs, and the home holds still while it
+        // is counted.
         let stand_in = "mkdir -p /home/runner/.local/bin && printf '%s\\n' '#!/bin/sh' \\
             'printf %s \"$EASI_SCRATCH\" > /home/runner/scratch-told' 'exec sleep infinity' \\
-            > /home/runner/.local/bin/codex && chmod 755 /home/runner/.local/bin/codex";
+            > /home/runner/.local/bin/codex && chmod 755 /home/runner/.local/bin/codex \
+            && touch /home/runner/.easi-looked-codex";
         let home_volume = format!("{INSTANCE}-account-{account}:/home/runner");
         let (ok, said) = docker(&[
             "run",
@@ -497,9 +499,10 @@ mod exclusive {
         admin.stop(&session).await;
     }
 
-    /// Antigravity's chat: the program, already in the account's home, is told of this session's MCP server in its
-    /// own settings before it starts, then opens the conversation it last had in the session's folder, asking before
-    /// no command or tool.
+    /// Antigravity's chat: the program, already in the account's home, first looks for a newer release of itself
+    /// (once in five minutes for the account: a chat started again at once does not), is told of this session's MCP
+    /// server in its own settings before it starts, then opens the conversation it last had in the session's folder,
+    /// asking before no command or tool.
     #[tokio::test]
     #[ignore = "needs the bench stack: scripts/e2e.sh"]
     async fn an_antigravity_chat_is_told_of_its_session_then_opens_its_conversation() {
@@ -507,9 +510,10 @@ mod exclusive {
         let session = admin.create(TYPING).await;
         let account = account_of(&admin, "antigravity", "agy").await;
         // A stand-in that notes how it is called, where, and then stays as the program would; told of an MCP server,
-        // it returns. The vendor's installer then never runs.
+        // or to update, it returns. The vendor's installer then never runs.
         let stand_in = "mkdir -p /home/runner/.local/bin && printf '%s\\n' '#!/bin/sh' \\
-            'printf \"%s in %s\\n\" \"$*\" \"$PWD\" >> /home/runner/agy-called' '[ \"$1\" = mcp ] || exec sleep infinity' \\
+            'printf \"%s in %s\\n\" \"$*\" \"$PWD\" >> /home/runner/agy-called' \\
+            'case \"$1\" in mcp | update) exit 0 ;; esac' 'exec sleep infinity' \\
             > /home/runner/.local/bin/agy && chmod 755 /home/runner/.local/bin/agy";
         let home_volume = format!("{INSTANCE}-account-{account}:/home/runner");
         let (ok, said) = docker(&[
@@ -532,20 +536,23 @@ mod exclusive {
         let env = inspected(&runner(&session))["Config"]["Env"].to_string();
         assert!(env.contains("RUNNER_PRODUCT=agy"), "{env}");
         let here = format!("/home/runner/work/{session}");
-        let called = common::until!(120, Duration::from_millis(500), {
-            let said = in_chat(&session, "cat ~/agy-called 2>/dev/null; true");
-            (said.lines().count() >= 2).then_some(said)
-        });
-        assert_eq!(
-            called.as_deref(),
-            Some(
-                &format!(
-                    "mcp add easi /usr/local/bin/runner-mcp in {here}\n--continue --dangerously-skip-permissions in {here}\n"
-                )[..]
-            ),
-            "{}",
-            in_chat(&session, "ls -la ~ ~/.local/bin; true")
+        let start = format!(
+            "mcp add easi /usr/local/bin/runner-mcp in {here}\n--continue --dangerously-skip-permissions in {here}\n"
         );
+        let mut expected = format!("update in {here}\n{start}");
+        for again in [false, true] {
+            if again {
+                admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");
+                admin.call(Method::POST, &chat, Some(json!({"account": account}))).await.expect("a chat again");
+                expected.push_str(&start);
+            }
+            let lines = expected.lines().count();
+            let called = common::until!(120, Duration::from_millis(500), {
+                let said = in_chat(&session, "cat ~/agy-called 2>/dev/null; true");
+                (said.lines().count() >= lines).then_some(said)
+            });
+            assert_eq!(called.as_deref(), Some(&expected[..]), "{}", in_chat(&session, "ls -la ~ ~/.local/bin; true"));
+        }
         admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");
         admin.stop(&session).await;
         admin.call(Method::DELETE, &format!("/api/chat-accounts/{account}"), None).await.expect("the account goes");
@@ -849,7 +856,14 @@ exec sleep infinity
 
         assert_eq!(post("0123456789abcdef", png.clone()).await.unwrap().status(), 404, "another chat");
         assert_eq!(post(&opened, b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec()).await.unwrap().status(), 400);
-        assert_eq!(post(&opened, vec![0; 5_000_001]).await.unwrap().status(), 413, "past the largest");
+        // Said to be past the largest, it is refused before any of it is read (and before it takes a picture's turn).
+        let head = format!(
+            "POST /api/sessions/{session}/chat/pictures?chat={opened} HTTP/1.1\r\nhost: localhost\r\norigin: {}\r\n\
+             cookie: {}\r\nx-csrf-token: {}\r\ncontent-type: image/png\r\ncontent-length: 5000001\r\n\r\n",
+            admin.origin, admin.cookie, admin.csrf
+        );
+        let answered = tokio::task::spawn_blocking(move || common::status_of_head(&head)).await.unwrap();
+        assert_eq!(answered, Some(413), "past the largest, said before its body");
 
         // The same account's next chat is another: what was pasted into the first never reaches it.
         admin.call(Method::DELETE, &chat, None).await.expect("the chat ends");

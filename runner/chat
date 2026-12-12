@@ -5,6 +5,8 @@
 # place in the home (RUNNER_PLACE), where it opens the conversation it last had there.
 set -u
 stop() {
+  # What it holds of the account's home is let go first: the next chat need not wait for this one's Enter.
+  exec 6>&- 8>&-
   printf '\n%s\nPress Enter to close.\n' "$1"
   read -r _
   exit 1
@@ -30,18 +32,74 @@ until [ -S /run/chat/proxy/proxy.sock ]; do
   [ "$n" -lt 50 ] || stop "The chat's proxy did not start."
   sleep 0.2
 done
-# Its vendor's installer, with no terminal of its own to ask questions on: it only prints here. One at a time in this
-# home: another chat of this account may be at it, and this one then finds it done.
+# When this account's program last looked for a newer release of itself, as this file's time: a chat that starts five
+# minutes or more after that looks again first (with `update`, below, which a program that fetches each release as it
+# starts does not have), so a release (a new model often comes with one) reaches the next chat started after it, not
+# only the program's own updater's next turn. A look that failed counts too: the next is five minutes later.
+looked="$HOME/.easi-looked-$RUNNER_PRODUCT"
+due() { [ -n "${update+set}" ] && { [ ! -f "$looked" ] || [ -n "$(find "$looked" -mmin +5 2>/dev/null)" ]; }; }
+# A vendor's command, with no terminal of its own to ask questions on, ended after $1 seconds (killed ten seconds
+# later if need be), with whatever it started that is still running then: it runs as a process group of its own.
+bounded() {
+  local limit=$1 pid status
+  shift
+  setsid timeout -k 10 "$limit" "$@" </dev/null 6>&- 8>&- &
+  pid=$!
+  # Ended by a signal (the chat closed), this ends the group first (or the command, should the group not be made
+  # yet), while this chat still holds its locks.
+  trap 'kill -KILL -- "-$pid" "$pid" 2>/dev/null; exit 130' HUP INT TERM
+  wait "$pid"
+  status=$?
+  kill -KILL -- "-$pid" 2>/dev/null
+  trap - HUP INT TERM
+  return "$status"
+}
+# A lock file of this home: a file of its own, never a link, a pipe or anything else.
+lock() { [ ! -L "$2" ] && { [ ! -e "$2" ] || [ -f "$2" ]; } && eval "exec $1>>\"\$2\"" 2>/dev/null; }
+# Its vendor's installer, the first time, or its own update once a look is due: one or the other, by one chat of this
+# account at a time (.install.lock).
+# Every chat of this account holds .easi-running (shared) while it runs, and an update needs it alone: an update could
+# remove a release another chat's program, in another container, still runs from, so with another chat of this
+# account running there is no look (the next chat to start alone takes it), and a chat that starts during one waits
+# for it. The installer prints here; an update says nothing unless it fails, as it finds nothing newer most times (in
+# under a second), and the program installed starts either way.
 get() {
-  stale || return 0
-  printf 'Getting %s from its official installer...\n' "$1"
-  exec 8>"$HOME/.install.lock"
-  flock 8
-  if stale; then
-    curl -fsSL "$2" -o /tmp/install.sh && setsid -w "$3" /tmp/install.sh </dev/null 8>&- || printf 'The installer failed.\n'
+  lock 6 "$HOME/.easi-running" || stop "This account's home is not available."
+  if [ ! -x "$bin" ]; then
+    { lock 8 "$HOME/.install.lock" && flock -w 960 8; } || stop "Another chat of this account is still installing $1."
+    if [ ! -x "$bin" ]; then
+      # Not while another chat of this account runs a program that would be missing then: it is installed again
+      # alone, as it is updated.
+      flock -n -x 6 || stop "$1 is missing while another chat of this account runs; close it, then start this again."
+      printf 'Getting %s from its official installer...\n' "$1"
+      if bounded 900 sh -c 'curl -fsSL "$1" -o /tmp/install.sh && exec "$2" /tmp/install.sh' sh "$2" "$3"; then
+        [ -z "${update+set}" ] || touch "$looked" 2>/dev/null
+      else
+        printf 'The installer failed.\n'
+      fi
+    fi
+  elif due && flock -n -x 6 && lock 8 "$HOME/.install.lock" && flock -n 8 && due; then
+    printf 'Looking for a newer %s...' "$1"
+    if bounded 120 "${update[@]}" >/tmp/update.out 2>&1; then
+      printf '\r\033[K'
+    else
+      printf '\n%s\nCould not update %s; starting the one installed.\n' "$(tail -n 20 /tmp/update.out)" "$1"
+    fi
+    touch "$looked" 2>/dev/null
   fi
+  # Whatever this chat did, it now waits for an install or update another chat of this account is at (its program may
+  # already be in place before its installer has finished), then holds .easi-running with every other chat.
+  flock -w 960 -s 6 || stop "Another chat of this account is still updating $1."
+  { lock 8 "$HOME/.install.lock" && flock -w 960 -s 8; } || stop "Another chat of this account is still installing $1."
   exec 8>&-
   [ -x "$bin" ] || stop "$1 could not be installed."
+}
+# Drops what was typed before the program starts (during an install, an update, its settings or a start that failed at
+# once), so that it is not taken as an answer to the program's first screen.
+flush() {
+  if [ -t 0 ]; then
+    perl -MPOSIX -e 'tcflush(0, TCIFLUSH)'
+  fi
 }
 # How many processes this container's memory limit has ended so far.
 oom_kills() { sed -n 's/^oom_kill //p' /sys/fs/cgroup/memory.events 2>/dev/null; }
@@ -54,7 +112,9 @@ run() {
   while :; do
     began=$SECONDS
     kills="$(oom_kills)"
-    once
+    flush
+    # .easi-running is this script's to hold, not the program's: a helper it leaves behind must not keep it.
+    once 6>&-
     status=$?
     # Killed outright while the limit ended something: one of its commands alone leaves it running.
     if [ "$status" -eq 137 ] && [ "$(oom_kills)" != "$kills" ]; then
@@ -80,8 +140,8 @@ if [ ! -L .easi-scratch ] && { [ -d .easi-scratch ] || mkdir .easi-scratch 2>/de
 fi
 case "$RUNNER_PRODUCT" in
   codex)
-    # Its installer is also how it updates.
-    stale() { [ ! -x "$bin" ] || [ -n "$(find -L "$bin" -mtime +7 2>/dev/null)" ]; }
+    # Its installer is also how it updates: it fetches only a release it does not have.
+    update=(sh -c 'curl -fsSL https://chatgpt.com/codex/install.sh -o /tmp/install.sh && exec sh /tmp/install.sh')
     get Codex https://chatgpt.com/codex/install.sh sh
     # Its own sandbox needs user namespaces, which this container refuses, so it could run no command at all, and it
     # asks before none: a chat that comes back with its session (the admin stopped, then started again) goes on with
@@ -104,8 +164,9 @@ case "$RUNNER_PRODUCT" in
     run Codex
     ;;
   claude)
-    # It updates itself.
-    stale() { [ ! -x "$bin" ]; }
+    # Its own updater, which would run beside it, is off (DISABLE_AUTOUPDATER, below): it could remove a release another
+    # chat of this account still runs from, and a chat that starts takes a newer one as soon as this one would.
+    update=("$bin" update)
     get 'Claude Code' https://claude.ai/install.sh bash
     # For as long as it runs here, this account's conversations of the place are its own to write: nothing cleans
     # them of their screenshots while this is held (runner/lean).
@@ -120,18 +181,19 @@ case "$RUNNER_PRODUCT" in
       # It asks before no command or file change, nor before starting so: as Codex above, it goes on with nobody at
       # its terminal, and this container is what bounds it. It runs as this container's own user, never as root, which
       # it would refuse.
-      claude "$@" --dangerously-skip-permissions --settings '{"skipDangerousModePermissionPrompt":true}' \
+      DISABLE_AUTOUPDATER=1 claude "$@" --dangerously-skip-permissions --settings '{"skipDangerousModePermissionPrompt":true}' \
         --mcp-config /etc/runner/claude-mcp.json --allowedTools mcp__easi
     }
     run 'Claude Code'
     ;;
   agy)
-    # Antigravity's CLI updates itself.
-    stale() { [ ! -x "$bin" ]; }
+    update=("$bin" update)
     get Antigravity https://antigravity.google/cli/install.sh bash
+    # Its own updater, which would run beside it, is off, as Claude Code's is (above).
+    export AGY_CLI_DISABLE_AUTO_UPDATE=true
     # This session's MCP server is put in its own settings in this home before each start (it adds or replaces one of
     # that name); a folder it trusts may add others of its own (docs/security.md, Chats).
-    agy mcp add easi /usr/local/bin/runner-mcp >/dev/null || stop "Antigravity could not be told of this session."
+    agy mcp add easi /usr/local/bin/runner-mcp >/dev/null 6>&- || stop "Antigravity could not be told of this session."
     # As Claude Code above, it asks before no command or tool, and this container is what bounds it. --continue opens
     # the conversation it last had in this folder, and starts one when it has none. Its first screens (signing in, a
     # folder it asks to trust) wait for a person.
@@ -141,8 +203,8 @@ case "$RUNNER_PRODUCT" in
     run Antigravity
     ;;
   muse)
-    # Meta's Muse Code updates itself: its launcher, the command its installer puts here, fetches each release.
-    stale() { [ ! -x "$bin" ]; }
+    # Meta's Muse Code updates itself: its launcher, the command its installer puts here, fetches each release as it
+    # starts (so it has no `update`).
     get 'Muse Code' https://dev.meta.ai/install.sh bash
     # This session's MCP server is put in its user settings in this home before each start, unless they have it as
     # muse mcp add writes it: another chat of this account may be starting from them. Adding one of a name it has is
@@ -156,8 +218,8 @@ case "$RUNNER_PRODUCT" in
     }
     { exec 7>"$HOME/.muse-mcp.lock" && flock 7; } || stop "Muse Code's settings are not available."
     if ! listed; then
-      muse mcp remove easi --user >/dev/null 2>&1 7>&-
-      muse mcp add easi --user -- /usr/local/bin/runner-mcp >/dev/null 7>&-
+      muse mcp remove easi --user >/dev/null 2>&1 6>&- 7>&-
+      muse mcp add easi --user -- /usr/local/bin/runner-mcp >/dev/null 6>&- 7>&-
     fi
     listed
     told=$?
@@ -175,11 +237,13 @@ case "$RUNNER_PRODUCT" in
       # Each log says its folder in its first few kilobytes: only those are read.
       if find "${XDG_DATA_HOME:-$HOME/.local/share}/muse/sessions" -name session.jsonl -type f \
         -exec head -qc 65536 {} + 2>/dev/null | grep -qE "\"workspace_root\\\\?\":\\\\?\"$PWD\\\\?\""; then
+        flush
         began=$SECONDS
         muse resume --last "$@"
         status=$?
         [ "$status" -eq 1 ] && [ $((SECONDS - began)) -lt 5 ] || return "$status"
       fi
+      flush
       muse "$@"
     }
     run 'Muse Code'

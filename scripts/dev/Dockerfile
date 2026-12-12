@@ -10,8 +10,8 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && rm -rf /var/lib/apt/lists/* \
     && rustup component add rustfmt clippy
 # Ruff, from its release archive by checksum (Debian does not package it).
-ARG RUFF_VERSION=0.17.6
-ARG RUFF_SHA256=94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3
+ARG RUFF_VERSION=0.17.7
+ARG RUFF_SHA256=1dedddb9cf7cf14b1e15192a5b8fc916a0fcab9517ada3a1a861f9cbcdd3a3cf
 RUN curl -fsSL --retry 5 --retry-all-errors -o /tmp/ruff.tar.gz \
         "https://github.com/astral-sh/ruff/releases/download/${RUFF_VERSION}/ruff-x86_64-unknown-linux-gnu.tar.gz" \
     && echo "${RUFF_SHA256}  /tmp/ruff.tar.gz" | sha256sum -c - \
