@@ -100,6 +100,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/chat-accounts/{id}", axum::routing::delete(crate::chat::remove))
         .route("/api/sessions/{id}/chat", post(crate::chat::start).delete(crate::chat::stop))
         .route("/api/sessions/{id}/chat/folder", get(crate::chat::folder))
+        .route("/api/sessions/{id}/chat/collaborate", axum::routing::put(crate::chat::collaborate))
         .route("/api/sessions/{id}/chat/pictures", post(crate::chat::picture))
         .route("/ws/sessions/{id}/chat", any(crate::chat::terminal))
         .route("/ws/updates", any(crate::updates::updates))

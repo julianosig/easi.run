@@ -559,6 +559,135 @@ mod exclusive {
         forget_folder(&session);
     }
 
+    /// Two chats that collaborate, on two accounts: neither sees the other until both are turned on; then one lists the
+    /// other and sends it a message with a file of its folder, which is typed into the other's program after the file
+    /// arrived in the other's folder. Only a file of the sender's folder goes, and turning one off stops it at once.
+    #[tokio::test]
+    #[ignore = "needs the bench stack: scripts/e2e.sh"]
+    async fn chats_that_collaborate_send_each_other_messages_and_files() {
+        let admin = Admin::login().await;
+        let first = admin.create(TYPING).await;
+        let second =
+            admin.call(Method::POST, "/api/sessions", Some(json!({"url": TYPING, "devtools": false}))).await.unwrap();
+        let second = second["id"].as_str().unwrap().to_owned();
+        admin.adopt(&second);
+        // A stand-in that writes what is typed into it to its session's folder; told of an MCP server, or to update,
+        // it returns. The vendor's installer then never runs.
+        let stand_in = "mkdir -p /home/runner/.local/bin && printf '%s\\n' '#!/bin/sh' \\
+            'case \"$1\" in mcp | update) exit 0 ;; esac' 'exec cat >> \"$PWD/heard\"' \\
+            > /home/runner/.local/bin/agy && chmod 755 /home/runner/.local/bin/agy";
+        let mut accounts = Vec::new();
+        let mut opened = std::collections::HashMap::new();
+        for (session, name) in [(&first, "collab one"), (&second, "collab two")] {
+            let account = account_of(&admin, name, "agy").await;
+            let home = format!("{INSTANCE}-account-{account}:/home/runner");
+            let image = "easi-run-bench/runner:dev";
+            let (ok, said) =
+                docker(&["run", "--rm", "--network", "none", "--entrypoint", "sh", "-v", &home, image, "-c", stand_in]);
+            assert!(ok, "{said}");
+            let chat = format!("/api/sessions/{session}/chat");
+            let started = admin.call(Method::POST, &chat, Some(json!({"account": account}))).await.expect("a chat");
+            opened.insert(session.clone(), started["chat"]["opened"].as_str().unwrap().to_owned());
+            accounts.push(account);
+        }
+        let heard =
+            |session: &str| in_chat(session, &format!("cat /home/runner/work/{session}/heard 2>/dev/null; true"));
+        // Its program reads what is typed once it runs.
+        let started = common::until!(60, Duration::from_millis(500), {
+            let ready = in_chat(&second, "pgrep -x cat >/dev/null && echo yes; true");
+            (ready.trim() == "yes").then_some(())
+        });
+        assert!(started.is_some(), "the second chat's stand-in runs");
+        // A chat as list_chats names it: its session and which chat of it.
+        let (first_chat, second_chat) =
+            (format!("{first}-{}", opened[&first]), format!("{second}-{}", opened[&second]));
+        let collaborate = |session: &str, on: bool| {
+            let path = format!("/api/sessions/{session}/chat/collaborate");
+            let body = json!({"chat": opened[session], "on": on});
+            let admin = &admin;
+            async move { admin.call(Method::PUT, &path, Some(body)).await.expect("collaboration") }
+        };
+        // Only the chat the page shows: one named otherwise is left as it is.
+        let stale = json!({"chat": "0000000000000000", "on": true});
+        let refused = admin.call(Method::PUT, &format!("/api/sessions/{first}/chat/collaborate"), Some(stale)).await;
+        assert_eq!(refused.expect_err("another chat's").0, 404);
+        let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}}});
+        let from_first = |requests: &[Value]| {
+            let mut all = vec![initialize.clone()];
+            all.extend_from_slice(requests);
+            mcp(&runner(&first), "10007:10007", &all)
+        };
+        let failed = |answers: &[Value], id| {
+            let said = answer(answers, id);
+            assert_eq!(said["isError"], true, "{said}");
+            said.to_string()
+        };
+
+        // Off on both, then on the first alone: nothing to see, nothing reached.
+        let answers =
+            from_first(&[call(2, "list_chats", json!({})), json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})]);
+        assert!(failed(&answers, 2).contains("turns that on"));
+        let names = answer(&answers, 3)["tools"].to_string();
+        assert!(names.contains("\"list_chats\"") && names.contains("\"send_message\""), "{names}");
+        collaborate(&first, true).await;
+        let answers = from_first(&[
+            call(2, "list_chats", json!({})),
+            call(3, "send_message", json!({"to": second_chat, "text": "hi"})),
+        ]);
+        assert_eq!(answer(&answers, 2)["structuredContent"]["chats"], json!([]));
+        assert!(failed(&answers, 3).contains("no such chat"));
+
+        // Both on: the first sees the second and sends it a message with a file of its folder.
+        collaborate(&second, true).await;
+        in_chat(&first, &format!("printf 'the notes' > /home/runner/work/{first}/notes.txt"));
+        let message = json!({"to": second_chat, "text": "Summarize the notes, please.", "files": ["notes.txt"]});
+        let answers = from_first(&[call(2, "list_chats", json!({})), call(3, "send_message", message)]);
+        let listed = &answer(&answers, 2)["structuredContent"]["chats"];
+        assert_eq!(listed.as_array().map(Vec::len), Some(1), "{listed}");
+        assert_eq!(listed[0]["chat"], second_chat.as_str());
+        assert_eq!(listed[0]["program"], "Antigravity");
+        let sent = &answer(&answers, 3)["structuredContent"];
+        let kept = format!("/home/runner/work/{second}/inbox/{first}/notes.txt");
+        assert_eq!(sent["files"], json!([kept]), "{sent}");
+        assert_eq!(in_chat(&second, &format!("cat {}", shell_quoted(&kept))), "the notes");
+        let typed = common::until!(30, Duration::from_millis(250), {
+            let said = heard(&second);
+            said.contains("Answer with send_message").then_some(said)
+        })
+        .unwrap_or_else(|| heard(&second));
+        assert!(typed.contains(&format!("[easi.run] A message from chat {first_chat} (Antigravity")), "{typed}");
+        assert!(typed.contains("Summarize the notes, please.") && typed.contains(&kept), "{typed}");
+
+        // Only a file of the sender's folder goes, and nothing is typed for a message that fails.
+        let before = heard(&second);
+        for outside in ["/etc/passwd", "../../.profile", "missing.txt"] {
+            let message = json!({"to": second_chat, "text": "this one", "files": [outside]});
+            let answers = from_first(&[call(2, "send_message", message)]);
+            assert!(failed(&answers, 2).contains("is not a file in this session's folder"));
+        }
+        assert_eq!(heard(&second), before);
+
+        // Turned off on the second: it is out of reach at once.
+        collaborate(&second, false).await;
+        let answers = from_first(&[
+            call(2, "list_chats", json!({})),
+            call(3, "send_message", json!({"to": second_chat, "text": "hi"})),
+        ]);
+        assert_eq!(answer(&answers, 2)["structuredContent"]["chats"], json!([]));
+        assert!(failed(&answers, 3).contains("no such chat"));
+
+        for session in [&first, &second] {
+            admin.call(Method::DELETE, &format!("/api/sessions/{session}/chat"), None).await.expect("the chat ends");
+        }
+        admin.clear().await;
+        for account in accounts {
+            admin.call(Method::DELETE, &format!("/api/chat-accounts/{account}"), None).await.expect("the account goes");
+        }
+        forget_folder(&first);
+        forget_folder(&second);
+    }
+
     /// Muse Code's chat: the program, already in the account's home, is told of this session's MCP server in its user
     /// settings before it starts, the earlier one of that name gone first. With a conversation of the session's folder
     /// in the home it resumes the last one, asking before no command or tool; one it says at once it cannot resume

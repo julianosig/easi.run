@@ -43,5 +43,8 @@
   "current": "abierta ahora",
   "resize": "Cambiar el tamaño del chat",
   "picture.tooLarge": "Solo imágenes de hasta {size}.",
-  "picture.failed": "La imagen no llegó al chat. Prueba a pegarla de nuevo."
+  "picture.failed": "La imagen no llegó al chat. Prueba a pegarla de nuevo.",
+  "collaborate": "Colaborar",
+  "collaborate.help": "El agente de este chat puede ver los demás chats que colaboran y enviarles mensajes y archivos de la carpeta de esta sesión, y ellos pueden enviarle los suyos. Una página que guía a un agente puede llegar a los demás a través de él, así que actívalo solo para chats que trabajan juntos. Se desactiva cuando el chat termina.",
+  "collaborate.confirm": "¿Activar Colaborar en este chat? Su agente verá los demás chats que colaboran y podrá enviarles mensajes y archivos de la carpeta de esta sesión, y ellos podrán enviarle los suyos. Una página que guía a un agente puede llegar a los demás a través de él."
 }

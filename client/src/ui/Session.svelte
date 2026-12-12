@@ -250,7 +250,10 @@
       }
     }
   }
+  /** Whether the stream told this page what the session's page shows yet (see `sessionState`). */
+  let stateTold = $state(false);
   function sessionState(json: string) {
+    stateTold = true;
     const said = JSON.parse(json) as { help: Help | null; chat: ChatInfo | null; asks: Ask[]; revision: number };
     help = said.help?.since === closedHelp ? null : said.help;
     foundChat(said.chat);
@@ -1231,7 +1234,7 @@
   <SessionUsage bind:open={usageOpen} told={usageTold} />
   <ChatPicker {id} current={chat?.account ?? null} bind:open={chatPicking} onStarted={chatStarted} onStopped={chatEnded} />
   {#if chat && chatOpened && screenFirst}
-    <Chat {id} {chat} left={side} shown={chatShown} ducked={barShown && !chatOverBar} bind:coversBottom={chatBottom} bind:coversSide={chatSide} onHide={hideChat} onSwitch={() => (chatPicking = true)} onEnded={chatEnded} />
+    <Chat {id} {chat} live={stateTold && !disconnected} left={side} shown={chatShown} ducked={barShown && !chatOverBar} bind:coversBottom={chatBottom} bind:coversSide={chatSide} onHide={hideChat} onSwitch={() => (chatPicking = true)} onEnded={chatEnded} />
   {/if}
   {#if replay}
     <Replay {id} label={info.profile?.name ?? info.url} live {revision} at={replay.at} onClose={() => ((replay = null), (unseen = 0))} onLogin={() => onExit('login')} />

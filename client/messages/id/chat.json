@@ -43,5 +43,8 @@
   "current": "sedang terbuka",
   "resize": "Ubah ukuran chat",
   "picture.tooLarge": "Hanya gambar hingga {size}.",
-  "picture.failed": "Gambar tidak sampai ke chat. Coba tempel lagi."
+  "picture.failed": "Gambar tidak sampai ke chat. Coba tempel lagi.",
+  "collaborate": "Berkolaborasi",
+  "collaborate.help": "Agen chat ini dapat melihat chat lain yang berkolaborasi dan mengirimi mereka pesan serta file dari folder sesi ini, dan mereka dapat mengirim miliknya. Halaman yang mengarahkan satu agen dapat menjangkau yang lain melaluinya, jadi aktifkan ini hanya untuk chat yang bekerja sama. Ini mati saat chat berakhir.",
+  "collaborate.confirm": "Aktifkan Berkolaborasi untuk chat ini? Agennya akan melihat chat lain yang berkolaborasi dan dapat mengirimi mereka pesan serta file dari folder sesi ini, dan mereka dapat mengirim miliknya. Halaman yang mengarahkan satu agen dapat menjangkau yang lain melaluinya."
 }

@@ -43,5 +43,8 @@
   "current": "aberta agora",
   "resize": "Redimensionar o chat",
   "picture.tooLarge": "Só imagens de até {size}.",
-  "picture.failed": "A imagem não chegou ao chat. Tente colar de novo."
+  "picture.failed": "A imagem não chegou ao chat. Tente colar de novo.",
+  "collaborate": "Colaborar",
+  "collaborate.help": "O agente deste chat pode ver os outros chats que colaboram e mandar a eles mensagens e arquivos da pasta desta sessão, e eles podem mandar os deles. Uma página que guia um agente pode chegar aos outros por ele, então ligue isto só para chats que trabalham juntos. Desliga quando o chat termina.",
+  "collaborate.confirm": "Ligar Colaborar neste chat? O agente dele vai ver os outros chats que colaboram e poderá mandar a eles mensagens e arquivos da pasta desta sessão, e eles poderão mandar os deles. Uma página que guia um agente pode chegar aos outros por ele."
 }

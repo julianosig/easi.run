@@ -19,6 +19,9 @@ COPY --chmod=0755 history /usr/local/bin/runner-history
 COPY --chmod=0755 settle /usr/local/bin/runner-settle
 COPY --chmod=0755 lean /usr/local/bin/runner-lean
 COPY --chmod=0755 usage /usr/local/bin/runner-usage
+COPY --chmod=0755 say /usr/local/bin/runner-say
+COPY --chmod=0755 send /usr/local/bin/runner-send
+COPY --chmod=0755 receive /usr/local/bin/runner-receive
 COPY --chmod=0755 space /usr/local/bin/easi-space
 COPY claude-mcp.json tmux.conf /etc/runner/
 COPY codex.toml /etc/codex/config.toml

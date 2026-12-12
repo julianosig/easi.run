@@ -43,5 +43,8 @@
   "current": "ouvert maintenant",
   "resize": "Redimensionner le chat",
   "picture.tooLarge": "Images de {size} au plus.",
-  "picture.failed": "L’image n’est pas arrivée dans le chat. Collez-la à nouveau."
+  "picture.failed": "L’image n’est pas arrivée dans le chat. Collez-la à nouveau.",
+  "collaborate": "Collaborer",
+  "collaborate.help": "L’agent de ce chat peut voir les autres chats qui collaborent et leur envoyer des messages et des fichiers du dossier de cette session, et ils peuvent lui envoyer les leurs. Une page qui guide un agent peut atteindre les autres par lui : activez cette option seulement pour des chats qui travaillent ensemble. Elle se désactive quand le chat se termine.",
+  "collaborate.confirm": "Activer Collaborer pour ce chat ? Son agent verra les autres chats qui collaborent et pourra leur envoyer des messages et des fichiers du dossier de cette session, et ils pourront lui envoyer les leurs. Une page qui guide un agent peut atteindre les autres par lui."
 }

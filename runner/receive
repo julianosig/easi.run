@@ -1,0 +1,42 @@
+#!/bin/sh
+# A file another chat sent (admin/src/collab.rs): `<from>\t<bytes>\t<name>` on the first line of standard input, then
+# its bytes, then `keep`. Kept in this session's folder as inbox/<from>/<name> (`<name> (2)` and so on when that is taken), never
+# through a link nor over another file; answered with its whole path, or nothing when it did not arrive whole. Only while
+# this chat's program runs, and ended within 4 minutes whatever happens. The image's own programs by their whole paths,
+# whatever the home has by their names.
+set -eu
+[ -n "${RUNNER_TIMED:-}" ] || RUNNER_TIMED=1 exec /usr/bin/timeout -k 5 240 "$0"
+case "${RUNNER_PLACE:-}" in '' | *[!0-9a-f]*) exit 1 ;; esac
+# Only once its program runs: not while runner-chat is installing or updating it, or has stopped (runner/chat).
+running() { [ -f /tmp/.easi-program ] && /usr/bin/tmux has-session -t chat 2>/dev/null; }
+running || exit 1
+IFS='	' read -r from size name || exit 1
+case "$from" in '' | *[!0-9a-z]*) exit 1 ;; esac
+case "$size" in '' | *[!0-9]*) exit 1 ;; esac
+case "$name" in '' | .* | */*) exit 1 ;; esac
+inbox="/run/chat/work/inbox"
+for dir in "$inbox" "$inbox/$from"; do
+  [ ! -L "$dir" ] || exit 1
+  [ -d "$dir" ] || /usr/bin/mkdir -m 0700 "$dir"
+done
+part=$(/usr/bin/mktemp -p "$inbox/$from" .part-XXXXXXXX)
+trap '/usr/bin/rm -f -- "$part"' EXIT
+trap 'exit 1' HUP INT TERM
+/usr/bin/head -c "$size" >>"$part"
+[ "$(/usr/bin/stat -c %s -- "$part")" = "$size" ] || exit 1
+# Kept only once the admin says so after its last piece: not if collaboration ended meanwhile.
+IFS= read -r keep || exit 1
+[ "$keep" = keep ] || exit 1
+kept=$name n=1
+while [ -e "$inbox/$from/$kept" ] || [ -L "$inbox/$from/$kept" ]; do
+  n=$((n + 1))
+  case "$name" in
+    ?*.*) kept="${name%.*} ($n).${name##*.}" ;;
+    *) kept="$name ($n)" ;;
+  esac
+done
+# Kept only while the program still runs, under that name alone (never into a directory of that name).
+running || exit 1
+/usr/bin/mv -nT -- "$part" "$inbox/$from/$kept"
+[ ! -e "$part" ] || exit 1
+printf '%s\n' "$HOME/work/$RUNNER_PLACE/inbox/$from/$kept"

@@ -90,6 +90,10 @@ pub const MAX_OTHERS: usize = 31;
 /// session's folder takes on disk (see [`Exec`]).
 pub const RUNNER_ATTACH: &str = "/usr/local/bin/runner-attach";
 pub const RUNNER_USAGE: &str = "/usr/local/bin/runner-usage";
+/// The execs of the messages between chats that collaborate (see [`Exec::ChatSay`]).
+pub const RUNNER_SAY: &str = "/usr/local/bin/runner-say";
+pub const RUNNER_SEND: &str = "/usr/local/bin/runner-send";
+pub const RUNNER_RECEIVE: &str = "/usr/local/bin/runner-receive";
 /// The local address `runner-start` forwards to the runner proxy's socket.
 const RUNNER_PROXY_URL: &str = "http://127.0.0.1:3128";
 /// What the programs in `runner` reach directly: the servers they run themselves, on its own loopback.
@@ -1062,6 +1066,12 @@ pub enum Exec {
     ProfileSave,
     Chat,
     ChatUsage,
+    /// A message from another chat, typed into this one's program (`runner-say`); a file of this chat's folder read for
+    /// another chat (`runner-send`); and one another chat sent, kept in this chat's folder (`runner-receive`). Each
+    /// reads what it is given on its standard input, and checks it.
+    ChatSay,
+    ChatSend,
+    ChatReceive,
 }
 
 impl Exec {
@@ -1070,7 +1080,7 @@ impl Exec {
         match self {
             Exec::Agent => Role::Agent,
             Exec::ProfileRestore | Exec::ProfileSave => Role::Browser,
-            Exec::Chat | Exec::ChatUsage => Role::Runner,
+            Exec::Chat | Exec::ChatUsage | Exec::ChatSay | Exec::ChatSend | Exec::ChatReceive => Role::Runner,
         }
     }
 
@@ -1082,6 +1092,9 @@ impl Exec {
             Exec::ProfileSave => vec![LAUNCHER.to_owned(), "profile-save".to_owned()],
             Exec::Chat => vec![RUNNER_ATTACH.to_owned()],
             Exec::ChatUsage => vec![RUNNER_USAGE.to_owned()],
+            Exec::ChatSay => vec![RUNNER_SAY.to_owned()],
+            Exec::ChatSend => vec![RUNNER_SEND.to_owned()],
+            Exec::ChatReceive => vec![RUNNER_RECEIVE.to_owned()],
         }
     }
 
@@ -1090,7 +1103,9 @@ impl Exec {
         match self {
             Exec::Agent => agent_user(spec.devtools),
             Exec::ProfileRestore | Exec::ProfileSave => format!("{UID_BROWSER}:{UID_BROWSER}"),
-            Exec::Chat | Exec::ChatUsage => format!("{UID_RUNNER}:{UID_RUNNER}"),
+            Exec::Chat | Exec::ChatUsage | Exec::ChatSay | Exec::ChatSend | Exec::ChatReceive => {
+                format!("{UID_RUNNER}:{UID_RUNNER}")
+            }
         }
     }
 

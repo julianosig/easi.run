@@ -1,0 +1,29 @@
+#!/bin/sh
+# A message from another chat (admin/src/collab.rs), on standard input after the time it may be typed until: typed into
+# this chat's program as a person's paste would be (bracketed, when the program asked for that), then Enter, once its
+# program runs; `ok` once it was. At most 64 KiB is taken. Ended within 30 s whatever happens. The image's own programs
+# by their whole paths, whatever the home has by their names.
+set -eu
+[ -n "${RUNNER_TIMED:-}" ] || RUNNER_TIMED=1 exec /usr/bin/timeout -k 5 30 "$0"
+# Only once its program runs: not while runner-chat is installing or updating it, or has stopped (runner/chat). Into its
+# pane, as runner-chat says it: what is typed goes there, whichever pane another program opened.
+pane=$(/usr/bin/head -c 32 /tmp/.easi-program 2>/dev/null) || exit 1
+case "$pane" in %[0-9]*) ;; *) exit 1 ;; esac
+case "$pane" in *[!%0-9]*) exit 1 ;; esac
+running() { [ -f /tmp/.easi-program ] && /usr/bin/tmux display-message -p -t "$pane" '' 2>/dev/null; }
+running || exit 1
+# Nothing past the time on the first line (Unix seconds), after which its sender may have been told it failed.
+IFS= read -r until || exit 1
+case "$until" in '' | *[!0-9]*) exit 1 ;; esac
+buffer="easi-$$"
+/usr/bin/head -c 65536 | /usr/bin/tmux load-buffer -b "$buffer" -
+# Pasted only with time left for its Enter, so that nothing is left pasted and unsent for the next message's Enter.
+[ "$(/usr/bin/date +%s)" -lt "$((until - 3))" ] && running || exit 1
+# Out of the history a person may be scrolling through, which would take the keys instead of the program, in the same
+# command as each key: nothing comes between.
+/usr/bin/tmux copy-mode -q -t "$pane" \; paste-buffer -p -d -b "$buffer" -t "$pane"
+# A program reading a paste takes a moment to tell it from what is typed after it.
+/usr/bin/sleep 0.3
+running || exit 1
+/usr/bin/tmux copy-mode -q -t "$pane" \; send-keys -t "$pane" Enter
+echo ok

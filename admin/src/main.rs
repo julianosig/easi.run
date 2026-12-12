@@ -31,6 +31,7 @@ mod auth;
 mod calls;
 mod chat;
 mod coded;
+mod collab;
 mod controller;
 mod deadline;
 mod demo;

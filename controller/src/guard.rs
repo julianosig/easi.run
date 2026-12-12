@@ -18,10 +18,10 @@ use crate::template::{
     CDP_PORT, CPU_PERIOD_US, DISPLAY_AGENT_DIR, DISPLAY_BROWSER_DIR, DISPLAY_STREAM_DIR, Exec, Fixed,
     GID_AGENT_SOCKETS, GID_BUS, GID_CDP, GID_PROXY, GID_STREAMS, GID_WAYLAND, LABEL_INSTANCE, LABEL_ROLE,
     LABEL_SESSION, LAUNCHER, MIB, PROXY_DIR, RUNNER_ATTACH, RUNNER_CHATS, RUNNER_CPUS_MILLI, RUNNER_FOLDER,
-    RUNNER_HOME, RUNNER_HOME_BELOW, RUNNER_MCP_DIR, RUNNER_OTHERS, RUNNER_PIDS, RUNNER_PROXY_DIR, RUNNER_USAGE, Role,
-    Spec, UID_ADMIN, UID_BROWSER, UID_CDP, UID_DISPLAY, UID_PROXY, UID_RUNNER, Vol, account_volume_name, agent_uid,
-    agent_user, cdp_network_name, cdp_port_bindings, chat_directory, chats_volume_name, cpu_quota_us,
-    folder_volume_name, network_name, placement, runner_place, volume_name,
+    RUNNER_HOME, RUNNER_HOME_BELOW, RUNNER_MCP_DIR, RUNNER_OTHERS, RUNNER_PIDS, RUNNER_PROXY_DIR, RUNNER_RECEIVE,
+    RUNNER_SAY, RUNNER_SEND, RUNNER_USAGE, Role, Spec, UID_ADMIN, UID_BROWSER, UID_CDP, UID_DISPLAY, UID_PROXY,
+    UID_RUNNER, Vol, account_volume_name, agent_uid, agent_user, cdp_network_name, cdp_port_bindings, chat_directory,
+    chats_volume_name, cpu_quota_us, folder_volume_name, network_name, placement, runner_place, volume_name,
 };
 
 /// Every scratch filesystem's options start so: nothing written there runs, gains privilege, or is a device.
@@ -523,6 +523,9 @@ pub fn check_exec(spec: &Spec, exec: Exec, options: &CreateExecOptions<String>) 
         Exec::ProfileSave => (vec![LAUNCHER, "profile-save"], format!("{UID_BROWSER}:{UID_BROWSER}"), false),
         Exec::Chat => (vec![RUNNER_ATTACH], format!("{UID_RUNNER}:{UID_RUNNER}"), true),
         Exec::ChatUsage => (vec![RUNNER_USAGE], format!("{UID_RUNNER}:{UID_RUNNER}"), false),
+        Exec::ChatSay => (vec![RUNNER_SAY], format!("{UID_RUNNER}:{UID_RUNNER}"), true),
+        Exec::ChatSend => (vec![RUNNER_SEND], format!("{UID_RUNNER}:{UID_RUNNER}"), true),
+        Exec::ChatReceive => (vec![RUNNER_RECEIVE], format!("{UID_RUNNER}:{UID_RUNNER}"), true),
     };
     if exec == Exec::ProfileRestore && !spec.profile {
         return refuse("a profile restore in a session without a profile");
@@ -530,7 +533,7 @@ pub fn check_exec(spec: &Spec, exec: Exec, options: &CreateExecOptions<String>) 
     if exec == Exec::ProfileSave && spec.walled {
         return refuse("a profile save in the walled garden");
     }
-    if matches!(exec, Exec::Chat | Exec::ChatUsage) && spec.chat.is_none() {
+    if exec.role() == Role::Runner && spec.chat.is_none() {
         return refuse("a chat exec in a session without a chat");
     }
     let wanted = CreateExecOptions::<String> {

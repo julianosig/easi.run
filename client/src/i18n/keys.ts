@@ -166,6 +166,9 @@ export interface MessageParams {
   "chat.add": Record<string, never>;
   "chat.add.email": Record<string, never>;
   "chat.back": Record<string, never>;
+  "chat.collaborate": Record<string, never>;
+  "chat.collaborate.confirm": Record<string, never>;
+  "chat.collaborate.help": Record<string, never>;
   "chat.connect": Record<string, never>;
   "chat.current": Record<string, never>;
   "chat.folder": { size: string | number };

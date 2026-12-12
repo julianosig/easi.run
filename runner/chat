@@ -4,7 +4,11 @@
 # reaches this session's browser alone, through the socket the admin serves for this chat. It works in this session's own
 # place in the home (RUNNER_PLACE), where it opens the conversation it last had there.
 set -u
+# Says that the program is at the terminal, and in which pane of it, from just before it starts until it ends: only then
+# does a message from another chat that collaborates arrive (runner-say, runner-receive), in that pane.
+PROGRAM=/tmp/.easi-program
 stop() {
+  rm -f "$PROGRAM"
   # What it holds of the account's home is let go first: the next chat need not wait for this one's Enter.
   exec 6>&- 8>&-
   printf '\n%s\nPress Enter to close.\n' "$1"
@@ -100,6 +104,7 @@ flush() {
   if [ -t 0 ]; then
     perl -MPOSIX -e 'tcflush(0, TCIFLUSH)'
   fi
+  printf '%s\n' "${TMUX_PANE:-}" >"$PROGRAM" 2>/dev/null || true
 }
 # How many processes this container's memory limit has ended so far.
 oom_kills() { sed -n 's/^oom_kill //p' /sys/fs/cgroup/memory.events 2>/dev/null; }
@@ -116,6 +121,7 @@ run() {
     # .easi-running is this script's to hold, not the program's: a helper it leaves behind must not keep it.
     once 6>&-
     status=$?
+    rm -f "$PROGRAM"
     # Killed outright while the limit ended something: one of its commands alone leaves it running.
     if [ "$status" -eq 137 ] && [ "$(oom_kills)" != "$kills" ]; then
       printf '\n%s ran out of this chat'"'"'s memory. Opening the same conversation again...\n' "$1"
@@ -150,7 +156,8 @@ case "$RUNNER_PRODUCT" in
     # For the same reason it neither looks for an update as it starts, which it would stop to offer (the installer
     # above is how it updates here), nor warns of the access it was just given. Its other screens that wait for an
     # answer (a sign-in that ended, a newer model it offers, a folder it asks to trust) still wait for a person. What
-    # an account may set otherwise is in /etc/codex/config.toml.
+    # an account may set otherwise is in /etc/codex/config.toml. Its tools here may take up to six minutes (a message
+    # to another chat, with its files: admin/src/collab.rs), past Codex's own minute; Claude Code's own wait is longer.
     once() {
       codex resume --last \
         -c 'cli_auth_credentials_store="file"' \
@@ -159,7 +166,8 @@ case "$RUNNER_PRODUCT" in
         -c 'check_for_update_on_startup=false' \
         -c 'notice.hide_full_access_warning=true' \
         -c 'mcp_servers.easi.command="/usr/local/bin/runner-mcp"' \
-        -c 'mcp_servers.easi.default_tools_approval_mode="approve"'
+        -c 'mcp_servers.easi.default_tools_approval_mode="approve"' \
+        -c 'mcp_servers.easi.tool_timeout_sec=360'
     }
     run Codex
     ;;
@@ -227,6 +235,9 @@ case "$RUNNER_PRODUCT" in
     [ "$told" -eq 0 ] || stop "Muse Code could not be told of this session."
     once() {
       local began status
+      # Not at the terminal until it starts: what another chat sent while its conversations are looked through below
+      # would be dropped as it starts.
+      rm -f "$PROGRAM"
       # As Claude Code above, it asks before no command or tool, and this container is what bounds it; its own sandbox
       # needs user namespaces, which this container refuses, as Codex's does. Its first screens (a folder it asks to
       # trust, signing in) wait for a person.
@@ -241,6 +252,7 @@ case "$RUNNER_PRODUCT" in
         began=$SECONDS
         muse resume --last "$@"
         status=$?
+        rm -f "$PROGRAM"
         [ "$status" -eq 1 ] && [ $((SECONDS - began)) -lt 5 ] || return "$status"
       fi
       flush

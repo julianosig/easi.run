@@ -71,7 +71,8 @@ on.
 - 💬 **Chat with your own agent beside the page.** Open your Claude Code, Codex, Antigravity or Muse Code in a terminal over a session, on your
   own account: at the bottom or as a sidebar, resizable and partly see-through, back as you left it. One account
   opens in several sessions. It reaches that browser alone and can't act while you hold control
-  ([how](https://docs.easi.run/#/sessions)).
+  ([how](https://docs.easi.run/#/sessions)). Turn on Collaborate in the chats you choose, and their agents, on any
+  accounts, send each other messages and files to share bigger tasks.
 - 🔍 **Reads a page's structure, unseen.** Your agent reads any part of a page by CSS selector, in a world the page
   can't see. Turn on Developer tools for a session and it can run scripts there too; sites may notice
   ([how](https://docs.easi.run/#/agent)).

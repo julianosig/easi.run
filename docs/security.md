@@ -745,6 +745,27 @@ keep on any server, readable by whoever can run Docker here.
   can steer what it does, as with any agent, and what it can then reach is that: the account's home, the session and
   its folder, and the public internet. An account open in several sessions has one home, so a chat steered that way can also read what the
   others keep there and change what they run next; it never gets their MCP sockets or their proxies.
+- **Chats that collaborate.** Off as a chat starts; the administrator turns it on, for that chat until it ends, in its
+  panel (`PUT /api/sessions/{id}/chat/collaborate`). A chat that collaborates is given `list_chats` and `send_message`
+  (`admin/src/collab.rs`), and nothing else of another session: the other chats that collaborate, by their session's
+  id, program, account name and saved session's name, each named by its session and which chat of it (so a name given
+  out never reaches a chat that took its place), and a message, one at a time from each chat, to one of them, typed
+  into its program as a paste (`runner-say`, control characters taken out but for line breaks and tabs, at most 16
+  KiB) with up to 16 regular files of the sender's session folder, each at most 256 MiB (`runner-send` reads only a
+  file there, as the one it opened is found to be), kept in the other's folder as `inbox/<sender>/<name>`
+  (`runner-receive`, never through a link nor over another file). Only while the other's program runs, as
+  `runner-chat` marks it from just before it starts the program until it stops: not while it installs or updates it.
+  Both must be the chats it began with and still collaborate before each file and before the text, and each of these
+  runs ends within its own bound (30 s to type, 4 minutes a file, a file cut short as soon as either is turned off)
+  whatever its chat does; one message at a time to each chat, and four in all. Codex is told a tool here may take six
+  minutes (Claude Code waits longer of itself); Antigravity's and Muse Code's own limits may give up on one sooner,
+  while it is still delivered. It is typed as a person would type it: into what a person has typed there and not sent
+  yet, which its Enter then sends, or into whatever screen the program shows; and a program that does not take pastes
+  as such gets each of its lines as its own Enter. No token, the local socket or the agent API has these tools. What a
+  collaborating chat is told can steer it as a page can: a page that steers one chat can, through it, ask the others
+  for what their own sessions, accounts and folders reach, and send them files, so every chat that collaborates trusts
+  all the others. The message says which chat sent it, and the instructions tell each program that a message is
+  another agent's, not the person's.
 - **The session's folder and its conversations.** Every account's chat in a session works in one folder, its place's
   (a saved session's, in each of its runs), and the conversations had there are kept with the place, once, where every
   account's program reads them (`runner/settle`). That is what they are for: an account that takes over reads what

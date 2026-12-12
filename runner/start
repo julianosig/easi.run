@@ -1,6 +1,7 @@
 #!/bin/sh
 # A chat's container: the forwarders to its proxy and its files, and its one program on a terminal that outlives every viewer, until
-# that program ends. The controller's only execs here are runner-attach and runner-usage.
+# that program ends. The controller's only execs here are runner-attach, runner-usage, and runner-say, runner-send and
+# runner-receive for the messages between chats that collaborate.
 set -eu
 # The same image, before a chat starts, for the other accounts: what each has of this session's place is brought to
 # where every account's chat finds it (runner/settle). Each one's home is at /run/chat/others/<account>.

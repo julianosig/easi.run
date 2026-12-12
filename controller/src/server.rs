@@ -191,19 +191,35 @@ async fn connection(stream: UnixStream, controller: Arc<Controller>) {
                 Ok(()) => controller.account_remove(&r.account).await,
                 Err(why) => Err(format!("refused: {why}")),
             },
-            Request::AgentAttach(r) | Request::ProfileRestore(r) | Request::ProfileSave(r) | Request::ChatAttach(r) => {
+            Request::AgentAttach(r)
+            | Request::ProfileRestore(r)
+            | Request::ProfileSave(r)
+            | Request::ChatAttach(r)
+            | Request::ChatSay(r)
+            | Request::ChatSend(r)
+            | Request::ChatReceive(r) => {
                 let (exec, until, what) = match op {
                     "agent_attach" => (Exec::Agent, Until::Either, "agent"),
                     "chat_attach" => (Exec::Chat, Until::Either, "chat terminal"),
+                    "chat_say" => (Exec::ChatSay, Until::Output, "chat message"),
+                    "chat_send" => (Exec::ChatSend, Until::Output, "chat file sent"),
+                    "chat_receive" => (Exec::ChatReceive, Until::Output, "chat file received"),
                     "profile_restore" => (Exec::ProfileRestore, Until::Output, "browser profile"),
                     _ => (Exec::ProfileSave, Until::Output, "browser profile"),
                 };
                 match controller.attach_exec(&r.session, exec).await {
-                    Ok((exec, output, input)) => {
-                        if respond(&mut stream, &json!({ "ok": true, "exec": exec })).await.is_ok() {
-                            relay(stream, output, input, until, what).await;
+                    Ok((exec_id, output, input)) => {
+                        if respond(&mut stream, &json!({ "ok": true, "exec": exec_id })).await.is_ok() {
+                            let relayed = relay(stream, output, input, until, what);
+                            // A message between chats is bounded here too, whatever its exec does, so a stalled one
+                            // never keeps a connection of the controller's.
+                            if matches!(exec, Exec::ChatSay | Exec::ChatSend | Exec::ChatReceive) {
+                                let _ = tokio::time::timeout(CHAT_MESSAGE_RELAY, relayed).await;
+                            } else {
+                                relayed.await;
+                            }
                         }
-                        tracing::info!(session = %r.session, exec, "{what} relay ended");
+                        tracing::info!(session = %r.session, exec = exec_id, "{what} relay ended");
                         return;
                     }
                     Err(why) => Err(why),
@@ -219,6 +235,9 @@ async fn connection(stream: UnixStream, controller: Arc<Controller>) {
         }
     }
 }
+
+/// The longest a relay of a message between chats lasts: past its exec's own bound (`runner-send`, `runner-receive`).
+const CHAT_MESSAGE_RELAY: std::time::Duration = std::time::Duration::from_secs(270);
 
 /// Logs one stderr chunk of `what` (the agent, or a browser's profile command) as one line. Neither is trusted, and
 /// their errors quote page text or file names a page chose: the chunk is escaped (`Debug`), so a newline, a carriage

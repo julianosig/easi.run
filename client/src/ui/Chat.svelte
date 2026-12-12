@@ -17,13 +17,14 @@
     chat,
     shown,
     ducked = false,
+    live = true,
     coversBottom = $bindable(0),
     coversSide = $bindable(0),
     left = 0,
     onHide,
     onSwitch,
     onEnded,
-  }: { id: string; chat: ChatInfo; shown: boolean; /** Out of sight for a moment, at once and without ending anything: the session's bar is out. */ ducked?: boolean; /** What the page's left keeps from it, in pixels: a sidebar's. */ left?: number; coversBottom?: number; coversSide?: number; onHide: () => void; /** Another account is asked for, to open in this chat's place. */ onSwitch: () => void; onEnded: () => void } = $props();
+  }: { id: string; chat: ChatInfo; shown: boolean; /** Out of sight for a moment, at once and without ending anything: the session's bar is out. */ ducked?: boolean; /** Whether the session's stream is connected, which tells it what the admin changes. */ live?: boolean; /** What the page's left keeps from it, in pixels: a sidebar's. */ left?: number; coversBottom?: number; coversSide?: number; onHide: () => void; /** Another account is asked for, to open in this chat's place. */ onSwitch: () => void; onEnded: () => void } = $props();
 
   /** The terminal on the page's own paper: ink, its cursor coral, the person's, its selection the brand's. Each colour reads
    *  on white, and the terminal keeps whatever a program asks for readable (`minimumContrastRatio`). */
@@ -97,6 +98,23 @@
   let accountBytes: number | null = $state(null);
   // The account alone, not the chat's whole record, which every change of the session's state replaces.
   const account = $derived(chat.account);
+  /** Whether this chat collaborates with the other chats that do: as the admin last told every page of it. */
+  const collaborating = $derived(chat.collaborate === true);
+  /** Set while a change is asked: one at a time. */
+  let collaborateAsking = $state(false);
+  async function collaborate(on: boolean) {
+    // What it lets the agent do is said before it is turned on, on a touch screen too, where no tooltip shows.
+    if (on && !confirm(t('chat.collaborate.confirm'))) return;
+    collaborateAsking = true;
+    try {
+      // The box changes as the admin tells this page, as it tells every other page of this chat.
+      await api('PUT', `/api/sessions/${id}/chat/collaborate`, { chat: chat.opened, on });
+    } catch {
+      // Not changed: the box keeps what was last told.
+    } finally {
+      collaborateAsking = false;
+    }
+  }
   let aboutFolder = $state(false);
   // Escape closes its explanation under a pointer too, until the pointer has left.
   let folderHushed = $state(false);
@@ -485,7 +503,7 @@
         : 'h-1 w-10'}"
     ></span>
   </div>
-  <header class="@container flex h-12 shrink-0 items-center gap-2.5 pl-4 pr-2">
+  <header class="@container relative flex h-12 shrink-0 items-center gap-2.5 pl-4 pr-2">
     <ProductLogo product={chat.product} />
     <span class="flex min-w-0 flex-1 items-baseline gap-2">
       <!-- The account's name gives way first, then the product's: a narrow window keeps every control. -->
@@ -540,8 +558,8 @@
     {/if}
     <!-- Auto hide: its box and its name, which gives way on a narrow panel, before the account's. Under the pointer, or
          reached by the keyboard, it says what it does. -->
-    <span class="group relative flex min-w-0 shrink">
-      <label class="flex min-w-0 shrink cursor-pointer items-center gap-2 text-[13px] text-muted transition-colors hover:text-ink">
+    <span class="group flex min-w-4 shrink @md:relative">
+      <label class="flex min-w-4 shrink cursor-pointer items-center gap-2 text-[13px] text-muted transition-colors hover:text-ink">
         <span class="relative grid size-4 shrink-0 place-items-center">
           <input
             type="checkbox"
@@ -565,13 +583,53 @@
       <span
         id="{uid}-hide-help"
         role="tooltip"
-        class="pointer-events-none invisible absolute left-0 top-full z-20 mt-2 w-64 rounded-xl bg-paper p-3 text-xs leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100"
+        class="pointer-events-none invisible absolute inset-x-2 top-full z-20 mt-2 rounded-xl @md:right-auto @md:left-0 @md:w-64 bg-paper p-3 text-xs leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100"
       >
         {t('chat.hideOnTake.help')}
       </span>
     </span>
+    <!-- Collaboration with the other chats: its box and its name, as auto hide's. Not while the session's stream is
+         away, which is what tells this page what holds. -->
+    {#if live}
+      <span class="group flex min-w-4 shrink @md:relative">
+        <label class="flex min-w-4 shrink cursor-pointer items-center gap-1.5 text-[13px] text-muted transition-colors hover:text-ink">
+          <!-- Its own sign, so its box is told from auto hide's on a narrow panel, where neither has its name. -->
+          <Icon d={ICONS.link} class="size-4 shrink-0" />
+          <span class="relative grid size-4 shrink-0 place-items-center">
+            <input
+              type="checkbox"
+              class="peer absolute inset-0 z-10 m-0 cursor-pointer opacity-0"
+              aria-label={t('chat.collaborate')}
+              aria-describedby="{uid}-collaborate-help"
+              checked={collaborating}
+              disabled={collaborateAsking}
+              onchange={(e) => {
+                const wanted = e.currentTarget.checked;
+                // The box shows what holds: it changes once the admin has changed it.
+                e.currentTarget.checked = collaborating;
+                void collaborate(wanted);
+              }}
+            />
+            <span
+              class="size-4 rounded-[5px] bg-paper ring-1 ring-line transition peer-checked:bg-accent peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+              aria-hidden="true"
+            ></span>
+            <Icon d={ICONS.check} class="pointer-events-none absolute size-3 text-white opacity-0 transition-opacity peer-checked:opacity-100" />
+          </span>
+          <span class="hidden truncate @2xl:inline">{t('chat.collaborate')}</span>
+        </label>
+        <span
+          id="{uid}-collaborate-help"
+          role="tooltip"
+          class="pointer-events-none invisible absolute inset-x-2 top-full z-20 mt-2 rounded-xl @md:right-auto @md:left-0 @md:w-72 bg-paper p-3 text-xs leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100"
+        >
+          {t('chat.collaborate.help')}
+        </span>
+      </span>
+    {/if}
     <!-- How much of the screen shows through: under the pointer, or reached by the keyboard, it says what it does. -->
-    <span class="group relative flex shrink-0">
+    <!-- Not on the narrowest panel, which keeps its room for what it cannot do without. -->
+    <span class="group relative hidden shrink-0 @md:flex">
       <label class="flex shrink-0 items-center gap-1.5 text-muted">
         <Icon d={ICONS.transparency} class="size-4" />
         <input

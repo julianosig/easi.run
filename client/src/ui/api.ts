@@ -183,6 +183,8 @@ export interface ChatInfo {
   product: 'claude' | 'codex' | 'agy' | 'muse';
   /** Which chat of the session this is (admin/src/chat.rs, `Chat::shown`): a picture pasted names it. */
   opened: string;
+  /** Whether it sees, and sends messages to, the other chats that collaborate (admin/src/collab.rs). */
+  collaborate?: boolean;
 }
 /** An account chats run with; `session` is the one using it, if any. */
 export interface ChatAccount {

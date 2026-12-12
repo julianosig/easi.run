@@ -164,6 +164,12 @@ impl Controller {
         Ok((answer["bytes"].as_u64(), answer["account_bytes"].as_u64()))
     }
 
+    /// The standard streams of one of the execs of a message between chats (`chat_say`, `chat_send`, `chat_receive`, see
+    /// `collab`) in `session`'s chat: what it is given, then what it answers once that is closed.
+    pub async fn chat_exec(&self, op: &str, session: &str) -> Result<BufReader<UnixStream>, String> {
+        self.session_request(op, session).await.map(|(_, stream)| stream)
+    }
+
     /// Removes an account's home.
     pub async fn account_remove(&self, account: &str) -> Result<(), String> {
         self.request(json!({"op": "account_remove", "account": account})).await.map(|_| ())

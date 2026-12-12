@@ -7,7 +7,8 @@
 //! What the program gets of the session is the MCP socket the admin serves for that chat alone (see `local`): the
 //! principal [`Owner::Chat`] reaches that one session, needing no token and no saved session's allow-list, and starts,
 //! stops and lists nothing else. Its calls obey what every agent's do while a person holds control, and its results
-//! are redacted as every agent's are.
+//! are redacted as every agent's are. Once the administrator turns its collaboration on, it also sends messages and
+//! files to the other chats that collaborate, and nothing else of their sessions (see `collab`).
 //!
 //! The controller runs the program in a container of its own, with no network but its own proxy (see docs/topology.md),
 //! on a terminal that outlives every viewer. A session has one chat at most and stopping it ends that chat. An account may
@@ -183,6 +184,14 @@ pub struct Chat {
     terminal: u64,
     /// Serves its sockets.
     serving: Option<tokio::task::AbortHandle>,
+    /// Whether it collaborates with the other chats that do (see `collab`): off as it starts, the administrator's to
+    /// turn on.
+    pub collaborate: bool,
+    /// How many times its collaboration was turned on: a message begun before it was turned off goes no further, even
+    /// once it is turned on again.
+    pub turned_on: u64,
+    /// Held while a message to it is delivered, so two never mix in its terminal.
+    pub delivering: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Chat {
@@ -198,7 +207,29 @@ impl Chat {
             "name": self.account.name,
             "product": self.account.product,
             "opened": self.opened(),
+            "collaborate": self.collaborate,
         })
+    }
+
+    /// Turns its collaboration on or off, counting each time it is turned on.
+    pub fn set_collaborate(&mut self, on: bool) {
+        if on && !self.collaborate {
+            self.turned_on += 1;
+        }
+        self.collaborate = on;
+    }
+
+    /// Its account, its delivery's turn, its generation and how many times its collaboration was turned on, when it is
+    /// the chat `generation` names (any, for none), collaborates, and has not been turned off since the `turned_on`th
+    /// time (any, for none).
+    pub fn collaborating(
+        &self,
+        generation: Option<u64>,
+        turned_on: Option<u64>,
+    ) -> Option<(Account, Arc<tokio::sync::Mutex<()>>, u64, u64)> {
+        let this = generation.is_none_or(|g| g == self.generation) && turned_on.is_none_or(|t| t == self.turned_on);
+        (this && self.collaborate)
+            .then(|| (self.account.clone(), self.delivering.clone(), self.generation, self.turned_on))
     }
 }
 
@@ -360,7 +391,15 @@ pub async fn open(app: &Shared, session: &str, account: &str) -> Result<Value, (
                 "a passkey is in this session's page; start the chat once it is out",
             ));
         }
-        let made = Chat { account: account.clone(), generation: rand::random(), terminal: 0, serving: None };
+        let made = Chat {
+            account: account.clone(),
+            generation: rand::random(),
+            terminal: 0,
+            serving: None,
+            collaborate: false,
+            turned_on: 0,
+            delivering: Arc::default(),
+        };
         let shown = made.shown();
         *chat = Some(made);
         shown
@@ -417,6 +456,34 @@ pub async fn stop(State(app): State<Shared>, _: Administrator, UrlPath(id): UrlP
         Ok(()) => Json(json!({"ok": true})).into_response(),
         Err(why) => error(StatusCode::BAD_GATEWAY, Code::ChatFailed, why),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Collaborate {
+    /// The chat the page shows (`opened`, see `Chat::shown`): another that took its place since is left as it is.
+    chat: String,
+    on: bool,
+}
+
+/// Turns the session's chat's collaboration with the other chats that collaborate on or off (see `collab`): at once for
+/// what it sends and what it is sent, and until the chat ends.
+pub async fn collaborate(
+    State(app): State<Shared>,
+    _: Administrator,
+    UrlPath(id): UrlPath<String>,
+    Json(Collaborate { chat: opened, on }): Json<Collaborate>,
+) -> Response {
+    let Some(session) = app.session_for(Owner::Admin, &id) else { return no_session() };
+    let mut chat = session.chat.lock().unwrap();
+    let changed = chat.as_mut().filter(|chat| chat.opened() == opened).map(|chat| chat.set_collaborate(on));
+    drop(chat);
+    if changed.is_none() {
+        return error(StatusCode::NOT_FOUND, Code::NoChat, "this session has no chat");
+    }
+    tracing::info!(session = %session.id, on, "chat collaboration changed");
+    session.agent.timeline.touch();
+    Json(json!({"collaborate": on})).into_response()
 }
 
 /// What the session's folder takes on disk (`bytes`, with its chats' conversations): every account's chat in the session
@@ -796,6 +863,23 @@ async fn run(app: Shared, session: Arc<Session>, login: LoginKey, opened: (u64, 
 async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
     let said = socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() })));
     let _ = tokio::time::timeout(WRITE_WITHIN, said).await;
+}
+
+/// Gives `session` a chat on `account`, for a test: its generation.
+#[cfg(test)]
+pub fn test_chat(session: &Session, account: Account, collaborate: bool) -> u64 {
+    let generation = rand::random();
+    let made = Chat {
+        account,
+        generation,
+        terminal: 0,
+        serving: None,
+        collaborate,
+        turned_on: u64::from(collaborate),
+        delivering: Arc::default(),
+    };
+    *session.chat.lock().unwrap() = Some(made);
+    generation
 }
 
 #[cfg(test)]

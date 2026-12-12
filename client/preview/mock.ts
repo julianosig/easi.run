@@ -616,6 +616,18 @@ function routes(host: () => string): [string, RegExp, Route][] {
     ],
     ['GET', /^\/api\/sessions\/([0-9a-f]{12})\/chat\/folder$/, needsAdministrator(() => [200, { bytes: 48_300_000 }])],
     [
+      'PUT',
+      /^\/api\/sessions\/([0-9a-f]{12})\/chat\/collaborate$/,
+      needsAdministrator((i, body, m) => {
+        const s = i.world.sessions.find((x) => x.id === m[1]);
+        const asked = body as { chat: string; on: boolean };
+        if (!s?.chat || s.chat.opened !== asked.chat) return [404, { code: 'no-chat', error: 'this session has no chat' }];
+        s.chat.collaborate = asked.on;
+        tellState(i, s.id);
+        return [200, { collaborate: s.chat.collaborate }];
+      }),
+    ],
+    [
       'POST',
       /^\/api\/sessions\/([0-9a-f]{12})\/chat$/,
       needsAdministrator((i, body, m) => {

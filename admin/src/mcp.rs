@@ -414,13 +414,14 @@ fn instructions(who: Owner) -> String {
     match who {
         Owner::Chat(id, _) => format!(
             "Every tool here works in the Chrome session open beside this chat ({}), the only one you reach; a tool's own \
-             arguments go under `arguments`. The person sees it live. While they hold \
+             arguments go under `arguments` (but list_chats' and send_message's, which are their own). The person sees it live. While they hold \
              control, its desktop tools answer an error saying so: call wait_for_control, which returns once they give \
              it back. When only they can go on (a login, a challenge for humans, a choice that is theirs), ask them here. \
              Disk: /usr/local/bin/easi-space shows what this session's folder, its kept conversations and this account's \
              home take and where; put large disposable work (installs, builds, downloads) under $EASI_SCRATCH, in this \
-             session's folder, and leave the kept conversations as they are.",
-            String::from_utf8_lossy(&id)
+             session's folder, and leave the kept conversations as they are. {}",
+            String::from_utf8_lossy(&id),
+            crate::collab::INSTRUCTIONS
         ),
         _ => INSTRUCTIONS.to_owned(),
     }
@@ -439,6 +440,8 @@ fn tool_list(who: Owner) -> Vec<Value> {
                 required.retain(|name| name != "session");
             }
         }
+        // Only a chat sends to other chats.
+        tools.extend(crate::collab::tools().iter().cloned());
     }
     tools
 }
@@ -556,6 +559,16 @@ async fn call_tool(
     // A chat's tools ask for no session: its own, unless it names another, which it does not reach.
     if let (None, Owner::Chat(id, _)) = (&session_arg, who) {
         session_arg = Some(String::from_utf8_lossy(&id).into_owned());
+    }
+    // Their arguments whole, as they are: a `call_id` among them is refused, not taken as a promise of no repeat.
+    if crate::collab::known(&name) {
+        if !app.may_act(who) {
+            return Err(Fault::Revoked);
+        }
+        return Ok(match crate::collab::call(app, who, &name, Value::Object(arguments)).await {
+            Ok(value) => result(value),
+            Err(why) => failed(why),
+        });
     }
     let call_id = match arguments.remove("call_id") {
         None => None,
@@ -938,5 +951,14 @@ mod tests {
             assert_eq!(body["result"]["isError"], true, "{name}: {body}");
         }
         assert!(c.app.session("aaaaaaaaaaaa").is_some(), "never stopped");
+    }
+
+    #[test]
+    fn only_a_chat_is_given_the_tools_between_chats() {
+        let named = |who| tool_list(who).iter().filter(|t| crate::collab::known(t["name"].as_str().unwrap())).count();
+        assert_eq!(named(Owner::Chat(*b"aaaaaaaaaaaa", 1)), 2);
+        for who in [Owner::Token(1), Owner::Local, Owner::Admin] {
+            assert_eq!(named(who), 0);
+        }
     }
 }

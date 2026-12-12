@@ -821,5 +821,8 @@
   "replay.month.previous": "9b2a15c33359eed2",
   "replay.month.next": "e7579e3f5561a4af",
   "replay.locked": "6b3cb0975a76a5e2",
-  "replay.count": "ecd3c8070e5f0bcc"
+  "replay.count": "ecd3c8070e5f0bcc",
+  "chat.collaborate": "6d37592a9eaae5b7",
+  "chat.collaborate.help": "7f188672db1da7ca",
+  "chat.collaborate.confirm": "24d3fe3c7cf3de8a"
 }

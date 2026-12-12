@@ -1,0 +1,21 @@
+#!/bin/sh
+# A file this chat sends to another chat (admin/src/collab.rs): its path on the first line of standard input, relative
+# to this session's folder or whole. Only a regular file in that folder goes, as the file opened is found to be, and
+# only while this chat's program runs: answered as `<bytes>\n` and then the bytes, or nothing when it may not go. Ended
+# within 4 minutes whatever happens. The image's own programs by their whole paths, whatever the home has by their names.
+set -eu
+[ -n "${RUNNER_TIMED:-}" ] || RUNNER_TIMED=1 exec /usr/bin/timeout -k 5 240 "$0"
+case "${RUNNER_PLACE:-}" in '' | *[!0-9a-f]*) exit 1 ;; esac
+[ -f /tmp/.easi-program ] && /usr/bin/tmux has-session -t chat 2>/dev/null || exit 1
+folder="$HOME/work/$RUNNER_PLACE"
+IFS= read -r path || exit 1
+cd "$folder"
+[ -f "$path" ] || exit 1
+exec 3<"$path"
+real=$(/usr/bin/realpath -e -- /proc/self/fd/3 2>/dev/null) || exit 1
+# The folder is mounted at /run/chat/work too.
+case "$real" in "$folder"/* | /run/chat/work/*) ;; *) exit 1 ;; esac
+[ -f /proc/self/fd/3 ] || exit 1
+size=$(/usr/bin/stat -L -c %s -- /proc/self/fd/3)
+printf '%s\n' "$size"
+exec /usr/bin/head -c "$size" <&3

@@ -43,5 +43,8 @@
   "current": "jetzt geöffnet",
   "resize": "Chat-Größe ändern",
   "picture.tooLarge": "Nur Bilder bis {size}.",
-  "picture.failed": "Das Bild ist nicht im Chat angekommen. Füge es noch einmal ein."
+  "picture.failed": "Das Bild ist nicht im Chat angekommen. Füge es noch einmal ein.",
+  "collaborate": "Zusammenarbeiten",
+  "collaborate.help": "Der Agent dieses Chats sieht die anderen Chats, die zusammenarbeiten, und kann ihnen Nachrichten und Dateien aus dem Ordner dieser Sitzung senden, und sie ihm ihre. Eine Seite, die einen Agenten steuert, kann über ihn die anderen erreichen, also schalte das nur für Chats ein, die zusammenarbeiten. Es schaltet sich aus, wenn der Chat endet.",
+  "collaborate.confirm": "Zusammenarbeiten für diesen Chat einschalten? Sein Agent sieht die anderen Chats, die zusammenarbeiten, und kann ihnen Nachrichten und Dateien aus dem Ordner dieser Sitzung senden, und sie ihm ihre. Eine Seite, die einen Agenten steuert, kann über ihn die anderen erreichen."
 }
