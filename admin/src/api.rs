@@ -101,6 +101,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sessions/{id}/chat", post(crate::chat::start).delete(crate::chat::stop))
         .route("/api/sessions/{id}/chat/folder", get(crate::chat::folder))
         .route("/api/sessions/{id}/chat/collaborate", axum::routing::put(crate::chat::collaborate))
+        .route("/api/sessions/{id}/chat/say", post(crate::chat::say))
         .route("/api/sessions/{id}/chat/pictures", post(crate::chat::picture))
         .route("/ws/sessions/{id}/chat", any(crate::chat::terminal))
         .route("/ws/updates", any(crate::updates::updates))
@@ -318,13 +319,14 @@ impl axum::extract::FromRequestParts<Shared> for Login {
 /// can leave out the demo's refusal: each one reaches every session, which a demo visitor must not.
 pub(crate) struct Administrator(LoginKey);
 
-/// A request that changed something tells the pages that follow the lists (see `updates`): any but a read, or an agent's
-/// tool call, which changes no list and comes often.
+/// A request that changed something tells the pages that follow the lists (see `updates`): any but a read, an agent's
+/// tool call, or a request typed into a chat, which change no list and come often.
 async fn tell_lists(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let path = request.uri().path();
     let changes = request.method() != Method::GET
         && path.starts_with("/api/")
         && !path.ends_with("/agent")
+        && !path.ends_with("/chat/say")
         && !path.contains("/tools/");
     let response = next.run(request).await;
     if changes && response.status().is_success() {

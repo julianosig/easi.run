@@ -22,10 +22,12 @@ export interface ChatPanel {
   transparency: number;
   /** Taking control from the session's bar hides it, and giving control back shows it again. */
   hideOnTake: boolean;
+  /** A box under the terminal to write a request in, shown at once as typed, however far the server is. */
+  compose: boolean;
 }
 
 const KEY = 'chat-panel';
-const DEFAULTS: ChatPanel = { view: 'bottom', shares: { bottom: 0.5, side: 0.4 }, transparency: 5, hideOnTake: true };
+const DEFAULTS: ChatPanel = { view: 'bottom', shares: { bottom: 0.5, side: 0.4 }, transparency: 5, hideOnTake: true, compose: false };
 
 /** `share` within what `view` may take of a window `pixels` long along its resizing direction. */
 export function clampShare(share: number, view: ChatView, pixels: number): number {
@@ -54,6 +56,7 @@ export function parsePanel(text: string | null): ChatPanel {
     },
     transparency: typeof kept.transparency === 'number' ? clampTransparency(kept.transparency) : DEFAULTS.transparency,
     hideOnTake: typeof kept.hideOnTake === 'boolean' ? kept.hideOnTake : DEFAULTS.hideOnTake,
+    compose: typeof kept.compose === 'boolean' ? kept.compose : DEFAULTS.compose,
   };
 }
 

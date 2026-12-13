@@ -598,6 +598,19 @@ mod exclusive {
             (ready.trim() == "yes").then_some(())
         });
         assert!(started.is_some(), "the second chat's stand-in runs");
+        // What the administrator writes in the page's box is typed into the chat's program as a paste, then Enter;
+        // only into the chat the page shows.
+        let say = format!("/api/sessions/{second}/chat/say");
+        let written = json!({"chat": opened[&second], "text": "A request written in the page."});
+        admin.call(Method::POST, &say, Some(written)).await.expect("typed");
+        let arrived = common::until!(30, Duration::from_millis(250), {
+            heard(&second).contains("A request written in the page.").then_some(())
+        });
+        assert!(arrived.is_some(), "{}", heard(&second));
+        let elsewhere = json!({"chat": "0000000000000000", "text": "not this one"});
+        assert_eq!(admin.call(Method::POST, &say, Some(elsewhere)).await.expect_err("another chat").0, 404);
+        let empty = json!({"chat": opened[&second], "text": "  "});
+        assert_eq!(admin.call(Method::POST, &say, Some(empty)).await.expect_err("nothing written").0, 400);
         // A chat as list_chats names it: its session and which chat of it.
         let (first_chat, second_chat) =
             (format!("{first}-{}", opened[&first]), format!("{second}-{}", opened[&second]));

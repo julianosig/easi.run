@@ -46,5 +46,14 @@
   "picture.failed": "Gambar tidak sampai ke chat. Coba tempel lagi.",
   "collaborate": "Berkolaborasi",
   "collaborate.help": "Agen chat ini dapat melihat chat lain yang berkolaborasi dan mengirimi mereka pesan serta file dari folder sesi ini, dan mereka dapat mengirim miliknya. Halaman yang mengarahkan satu agen dapat menjangkau yang lain melaluinya, jadi aktifkan ini hanya untuk chat yang bekerja sama. Ini mati saat chat berakhir.",
-  "collaborate.confirm": "Aktifkan Berkolaborasi untuk chat ini? Agennya akan melihat chat lain yang berkolaborasi dan dapat mengirimi mereka pesan serta file dari folder sesi ini, dan mereka dapat mengirim miliknya. Halaman yang mengarahkan satu agen dapat menjangkau yang lain melaluinya."
+  "collaborate.confirm": "Aktifkan Berkolaborasi untuk chat ini? Agennya akan melihat chat lain yang berkolaborasi dan dapat mengirimi mereka pesan serta file dari folder sesi ini, dan mereka dapat mengirim miliknya. Halaman yang mengarahkan satu agen dapat menjangkau yang lain melaluinya.",
+  "compose": "Permintaan Anda",
+  "compose.hide": "Sembunyikan kotak tulis",
+  "compose.placeholder": "Tulis di sini: langsung tampil, sejauh apa pun servernya. Enter mengirim, Shift+Enter memulai baris baru, Esc kembali ke terminal.",
+  "compose.send": "Kirim",
+  "compose.show": "Tulis di kotak, tanpa jeda terminal",
+  "compose.failed": "Itu tidak sampai ke program. Apakah program berjalan? Yang Anda tulis masih ada di sini.",
+  "compose.unsure": "Tidak ada jawaban: mungkin sudah sampai ke program. Lihat terminal sebelum mengirim lagi.",
+  "compose.tooLong": "Terlalu panjang untuk dikirim sekaligus: persingkat atau kirim dalam beberapa bagian.",
+  "compose.restore": "Kembalikan ke kotak"
 }

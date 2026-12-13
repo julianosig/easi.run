@@ -303,8 +303,24 @@ async fn carried(app: &App, from: &Session, to: &Session, path: &str, both: &Sti
     Ok(kept.to_owned())
 }
 
+/// The longest request the administrator's page types into a chat's program at once (see `chat::say`): within what
+/// runner-say takes (64 KiB), and with its JSON within the API's body limit.
+pub const MAX_TYPED: usize = 60 * 1024;
+
+/// Types `text` into `session`'s chat's program as runner-say does, while `still` holds: out of the history a person
+/// may be scrolling through, as a paste, then Enter, once its program runs, within [`SAY`].
+pub async fn type_into(app: &App, session: &str, text: &str, still: &Still<'_>) -> Result<(), String> {
+    let text = clean(text);
+    match tokio::time::timeout(SAY, exec(app, "chat_say", session, &timed(&text), None, still)).await {
+        Ok(Ok(answer)) if answer.trim() == "ok" => Ok(()),
+        Ok(Ok(_)) => Err("the chat's program did not take it: it may not be running".to_owned()),
+        Ok(Err(why)) => Err(why),
+        Err(_) => Err("the chat's terminal did not answer".to_owned()),
+    }
+}
+
 /// Whether both chats still collaborate, as each piece of a file is carried.
-type Still<'a> = dyn Fn() -> Result<(), String> + Sync + 'a;
+pub type Still<'a> = dyn Fn() -> Result<(), String> + Sync + 'a;
 
 /// `said` as runner-say takes it: after the time (Unix seconds) past which it types nothing, well within [`SAY`], so that
 /// nothing is typed once its sender may have been told it failed.

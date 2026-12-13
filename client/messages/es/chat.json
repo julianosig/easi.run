@@ -46,5 +46,14 @@
   "picture.failed": "La imagen no llegó al chat. Prueba a pegarla de nuevo.",
   "collaborate": "Colaborar",
   "collaborate.help": "El agente de este chat puede ver los demás chats que colaboran y enviarles mensajes y archivos de la carpeta de esta sesión, y ellos pueden enviarle los suyos. Una página que guía a un agente puede llegar a los demás a través de él, así que actívalo solo para chats que trabajan juntos. Se desactiva cuando el chat termina.",
-  "collaborate.confirm": "¿Activar Colaborar en este chat? Su agente verá los demás chats que colaboran y podrá enviarles mensajes y archivos de la carpeta de esta sesión, y ellos podrán enviarle los suyos. Una página que guía a un agente puede llegar a los demás a través de él."
+  "collaborate.confirm": "¿Activar Colaborar en este chat? Su agente verá los demás chats que colaboran y podrá enviarles mensajes y archivos de la carpeta de esta sesión, y ellos podrán enviarle los suyos. Una página que guía a un agente puede llegar a los demás a través de él.",
+  "compose": "Tu petición",
+  "compose.hide": "Ocultar el cuadro para escribir",
+  "compose.placeholder": "Escribe aquí: se ve al instante, por lejos que esté el servidor. Enter lo envía, Mayús+Enter empieza una línea nueva, Esc vuelve al terminal.",
+  "compose.send": "Enviar",
+  "compose.show": "Escribir en un cuadro, sin el retraso del terminal",
+  "compose.failed": "No llegó al programa. ¿Está en marcha? Lo que escribiste sigue aquí.",
+  "compose.unsure": "No hubo respuesta: puede que haya llegado al programa. Mira el terminal antes de volver a enviarlo.",
+  "compose.tooLong": "Demasiado largo para enviarlo de una vez: acórtalo o envíalo por partes.",
+  "compose.restore": "Devolverlo al cuadro"
 }
