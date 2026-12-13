@@ -1,13 +1,13 @@
 {
-  "en": { "webm": "/film/en-11d258d736cbdd60.webm", "mp4": "/film/en-997a5b9681d22834.mp4", "jpg": "/film/en-9df446962787f690.jpg", "avif": "/film/en-caeb3d4cf2279ead.avif" },
-  "pt-BR": { "webm": "/film/pt-BR-d575066d2024e8f8.webm", "mp4": "/film/pt-BR-eb38d1dbfef76523.mp4", "jpg": "/film/pt-BR-796a7da4517219a2.jpg", "avif": "/film/pt-BR-34c542a5e6fb4fa0.avif" },
-  "es": { "webm": "/film/es-77c1776ea1a88645.webm", "mp4": "/film/es-45f5fefdfc033bab.mp4", "jpg": "/film/es-878b0ab964094bd2.jpg", "avif": "/film/es-af88a9ccfd8a6162.avif" },
-  "zh-CN": { "webm": "/film/zh-CN-17ca12a6342a6513.webm", "mp4": "/film/zh-CN-0f7f68ccea5c7ec6.mp4", "jpg": "/film/zh-CN-ed2589d17c65c161.jpg", "avif": "/film/zh-CN-ef8b27d3b06a1fb8.avif" },
-  "hi": { "webm": "/film/hi-e4e8ddf3fb865933.webm", "mp4": "/film/hi-6f5b93c0c458f146.mp4", "jpg": "/film/hi-ca865d8af3025db5.jpg", "avif": "/film/hi-faab81ba0fcf6b2c.avif" },
-  "fr": { "webm": "/film/fr-72ee6e94cb398c22.webm", "mp4": "/film/fr-3b6e348e7c9e0d91.mp4", "jpg": "/film/fr-405ae0a21232e12d.jpg", "avif": "/film/fr-e8b8250aeed988f0.avif" },
-  "de": { "webm": "/film/de-31a7e36e74004130.webm", "mp4": "/film/de-6f1b6877cab88243.mp4", "jpg": "/film/de-ab77fb6281ad3e47.jpg", "avif": "/film/de-4c0c035a41590468.avif" },
-  "ja": { "webm": "/film/ja-567ce56e94158ed0.webm", "mp4": "/film/ja-f73caf43eeede1f5.mp4", "jpg": "/film/ja-77e41800ce627eb4.jpg", "avif": "/film/ja-3d9d2dd40c99cb50.avif" },
-  "ru": { "webm": "/film/ru-89713cfa4170ab72.webm", "mp4": "/film/ru-50756f4721f0979e.mp4", "jpg": "/film/ru-2d4f2844959ef411.jpg", "avif": "/film/ru-78144c4a312d2b84.avif" },
-  "id": { "webm": "/film/id-f863ead92ec2ea80.webm", "mp4": "/film/id-fdfa9de97bf7b49e.mp4", "jpg": "/film/id-6ea1a24cd7f8b794.jpg", "avif": "/film/id-aa553773f0321347.avif" },
-  "ko": { "webm": "/film/ko-127348fc92e37b3a.webm", "mp4": "/film/ko-aa52a9016256dc8d.mp4", "jpg": "/film/ko-acaa77689ff033be.jpg", "avif": "/film/ko-cf14951bca097301.avif" }
+  "en": { "webm": "/film/en-e48c1203a10232d6.webm", "mp4": "/film/en-8f5477c2fb2d8e43.mp4", "jpg": "/film/en-8913a13b812d3208.jpg", "avif": "/film/en-bda86a9e3357ec1e.avif" },
+  "pt-BR": { "webm": "/film/pt-BR-5635ec7d6013debd.webm", "mp4": "/film/pt-BR-83c2aecaecec3d66.mp4", "jpg": "/film/pt-BR-72f4b9979eb7ef16.jpg", "avif": "/film/pt-BR-2da2c7bdf3537ffe.avif" },
+  "es": { "webm": "/film/es-24584ff4997efe5b.webm", "mp4": "/film/es-07782d66c7322292.mp4", "jpg": "/film/es-353e65857e09f302.jpg", "avif": "/film/es-ac6e24021477cb65.avif" },
+  "zh-CN": { "webm": "/film/zh-CN-92ca14ce5f063134.webm", "mp4": "/film/zh-CN-44f16823a2acf0e7.mp4", "jpg": "/film/zh-CN-70fab13e87c6e7f9.jpg", "avif": "/film/zh-CN-f98b6582e0a1e6b4.avif" },
+  "hi": { "webm": "/film/hi-b27e5ea9164842b7.webm", "mp4": "/film/hi-7cac03bfb468f7d2.mp4", "jpg": "/film/hi-6697bf1cbc995a6a.jpg", "avif": "/film/hi-859ff89d0d69232f.avif" },
+  "fr": { "webm": "/film/fr-c5d34b6bf1d3cd91.webm", "mp4": "/film/fr-d75046ac08781a16.mp4", "jpg": "/film/fr-e6d43504bf969fe3.jpg", "avif": "/film/fr-5d58cd4c35cdaf9d.avif" },
+  "de": { "webm": "/film/de-fb7689a878848148.webm", "mp4": "/film/de-845fffad13a0b259.mp4", "jpg": "/film/de-606e94785193d311.jpg", "avif": "/film/de-ba753ff219c9172e.avif" },
+  "ja": { "webm": "/film/ja-05eb3b6f5316ebd8.webm", "mp4": "/film/ja-423bb47ca255f3c5.mp4", "jpg": "/film/ja-07f99c493534d752.jpg", "avif": "/film/ja-e800b16a8b498e72.avif" },
+  "ru": { "webm": "/film/ru-23190432ee9c5d34.webm", "mp4": "/film/ru-ea7fc9811cba8e8a.mp4", "jpg": "/film/ru-70db4555e20d1b47.jpg", "avif": "/film/ru-08ed3874999ab59d.avif" },
+  "id": { "webm": "/film/id-37161d48239d927f.webm", "mp4": "/film/id-d8fdf902ad38a0db.mp4", "jpg": "/film/id-4138c535cf5043fa.jpg", "avif": "/film/id-801a3256957a1ea2.avif" },
+  "ko": { "webm": "/film/ko-8eaf6996f97c5f18.webm", "mp4": "/film/ko-7863c564846acaf1.mp4", "jpg": "/film/ko-a5cbe75349440599.jpg", "avif": "/film/ko-6b92b26159005414.avif" }
 }

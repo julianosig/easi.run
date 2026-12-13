@@ -24,7 +24,7 @@
 [English](../../README.md) · [Português (Brasil)](pt-BR.md) · [Español](es.md) · 简体中文 · [हिन्दी](hi.md) ·
 [Français](fr.md) · [Deutsch](de.md) · [日本語](ja.md) · [Русский](ru.md) · [Bahasa Indonesia](id.md) · [한국어](ko.md)
 
-<a href="https://easi.run/zh-CN/"><img src="https://easi.run/film/zh-CN-ef8b27d3b06a1fb8.avif" alt="你的智能体总是掉线要重新登录？ easi.run全搞定。每个智能体都有自己的真正的Chrome，跑在你的服务器上，网站看到的就是普通浏览器。" width="860"></a>
+<a href="https://easi.run/zh-CN/"><img src="https://easi.run/film/zh-CN-f98b6582e0a1e6b4.avif" alt="智能体卡在登录页？easi.run：让 AI 智能体用上真正的 Chrome。" width="860"></a>
 
 </div>
 

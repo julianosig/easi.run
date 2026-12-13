@@ -24,7 +24,7 @@ cuando se tope con un inicio de sesión, un código de 2FA o un CAPTCHA. Despué
 [English](../../README.md) · [Português (Brasil)](pt-BR.md) · Español · [简体中文](zh-CN.md) · [हिन्दी](hi.md) ·
 [Français](fr.md) · [Deutsch](de.md) · [日本語](ja.md) · [Русский](ru.md) · [Bahasa Indonesia](id.md) · [한국어](ko.md)
 
-<a href="https://easi.run/es/"><img src="https://easi.run/film/es-af88a9ccfd8a6162.avif" alt="¿A tu agente se le cierra la sesión una y otra vez? easi.run resuelve todo eso. Cada agente tiene su propio Chrome real, en tu propio servidor, y los sitios ven un navegador común." width="860"></a>
+<a href="https://easi.run/es/"><img src="https://easi.run/film/es-ac6e24021477cb65.avif" alt="¿Agente atascado al entrar? easi.run: Chrome real para tus agentes de IA." width="860"></a>
 
 </div>
 
