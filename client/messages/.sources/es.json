@@ -824,14 +824,5 @@
   "replay.count": "ecd3c8070e5f0bcc",
   "chat.collaborate": "6d37592a9eaae5b7",
   "chat.collaborate.help": "7f188672db1da7ca",
-  "chat.collaborate.confirm": "24d3fe3c7cf3de8a",
-  "chat.compose": "f1d24defcdf40996",
-  "chat.compose.hide": "342e51f8f6f39c71",
-  "chat.compose.placeholder": "459154677ac9a42c",
-  "chat.compose.send": "31d32c960114af1d",
-  "chat.compose.show": "339dbe55b1d34527",
-  "chat.compose.failed": "70dfa209b2e3a2ce",
-  "chat.compose.unsure": "0b567ec6bd0e4550",
-  "chat.compose.tooLong": "834b55cc4a7be61c",
-  "chat.compose.restore": "45b6d125fcb52225"
+  "chat.collaborate.confirm": "24d3fe3c7cf3de8a"
 }

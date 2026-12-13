@@ -169,15 +169,6 @@ export interface MessageParams {
   "chat.collaborate": Record<string, never>;
   "chat.collaborate.confirm": Record<string, never>;
   "chat.collaborate.help": Record<string, never>;
-  "chat.compose": Record<string, never>;
-  "chat.compose.failed": Record<string, never>;
-  "chat.compose.hide": Record<string, never>;
-  "chat.compose.placeholder": Record<string, never>;
-  "chat.compose.restore": Record<string, never>;
-  "chat.compose.send": Record<string, never>;
-  "chat.compose.show": Record<string, never>;
-  "chat.compose.tooLong": Record<string, never>;
-  "chat.compose.unsure": Record<string, never>;
   "chat.connect": Record<string, never>;
   "chat.current": Record<string, never>;
   "chat.folder": { size: string | number };

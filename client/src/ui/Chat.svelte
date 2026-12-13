@@ -1,22 +1,3 @@
-<script module lang="ts">
-  /** What is being written for one chat in the box under its terminal: the draft, whether a request is being sent, what
-   *  became of the last that did not arrive (a message's key), and those that may have reached the program. */
-  class Composed {
-    draft = $state('');
-    sending = $state(false);
-    note: '' | 'chat.compose.failed' | 'chat.compose.tooLong' = $state('');
-    unsure: string[] = $state([]);
-  }
-  /** By `<session>:<chat>`, for as long as this page is open: a panel that closes, or shows another session, loses
-   *  none of it. */
-  const composed = new Map<string, Composed>();
-  function composedFor(key: string): Composed {
-    let found = composed.get(key);
-    if (!found) composed.set(key, (found = new Composed()));
-    return found;
-  }
-</script>
-
 <script lang="ts">
   // A session's chat (admin/src/chat.rs): its program's own terminal over the screen, at the bottom or at the side, as this
   // browser last left it (chatPanel.ts). Hiding it leaves the program running, and only that program exiting or the session stopping ends it; the screen stays under it. What the terminal shows comes from the program, and may
@@ -29,8 +10,7 @@
   import { covering } from './covering.svelte.ts';
   import { ICONS } from './icons.ts';
   import ProductLogo from './ProductLogo.svelte';
-  import { api, formatSize, statusOf, type ChatInfo } from './api.ts';
-  import { feedsComposition } from '../input.ts';
+  import { api, formatSize, type ChatInfo } from './api.ts';
 
   let {
     id,
@@ -203,9 +183,6 @@
    *  much as the programs look at (Claude reads 1568, Codex less), as a JPEG (a PNG when it has clear parts): a
    *  screenshot of a large screen goes in a few hundred kilobytes, quick over a slow way up (a phone's, a tunnel's),
    *  where it shares the connection with the screen, and the chats' pictures share a few megabytes on the server. */
-  /** The most a request may take as it is sent, in bytes of its JSON string: the admin types at most 60 KiB
-   *  (admin/src/collab.rs, `MAX_TYPED`), and the whole body stays within the API's 64 KiB. */
-  const MAX_DRAFT_BYTES = 61_000;
   const PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
   const MAX_PICTURE = 5_000_000;
   const SHRINK_FROM = 400_000;
@@ -293,45 +270,7 @@
   let host: HTMLDivElement | undefined = $state();
   let status: 'opening' | 'open' | 'replaced' | 'lost' = $state('opening');
   /** The chat the open terminal is for (`ChatInfo.opened`), which the admin checked as it opened. */
-  let socketChat = $state('');
-  /** What is being written in the box under the terminal for this chat, kept apart from this panel (see `Composed`), so
-   *  that switching sessions loses none of it; a chat that took this one's place has its own. */
-  const box = $derived(composedFor(`${id}:${chat.opened}`));
-  let draftBox: HTMLTextAreaElement | undefined = $state();
-  /** Sends what was written to the chat's program, as the admin types a message from another chat into it
-   *  (admin/src/chat.rs, `say`): out of the terminal's history, as a paste, then Enter. Kept until it arrived. */
-  async function sendDraft() {
-    const entry = box;
-    // Only from the terminal this page holds, and only while it is the chat the page shows: one opened in another window
-    // is that window's, and one that took this one's place is not yet the terminal seen here.
-    if (entry.draft.trim() === '' || entry.sending || status !== 'open' || socketChat !== chat.opened) return;
-    // A request put back with what was written since may be longer than the admin types.
-    if (new TextEncoder().encode(JSON.stringify(entry.draft)).length > MAX_DRAFT_BYTES) {
-      entry.note = 'chat.compose.tooLong';
-      return;
-    }
-    const text = entry.draft;
-    // Out of the box at once: what is written next is the next request.
-    entry.draft = '';
-    entry.note = '';
-    entry.sending = true;
-    try {
-      await api('POST', `/api/sessions/${id}/chat/say`, { chat: chat.opened, text });
-    } catch (failure) {
-      // Refused as asked (a 4xx), it never reached the program: back in the box, before whatever was written since,
-      // whatever its length. Any other failure may have come after it was typed: kept apart, said so, and put back
-      // only when asked, so that it is never sent twice unseen.
-      const code = statusOf(failure);
-      if (code !== undefined && code >= 400 && code < 500) {
-        entry.draft = entry.draft === '' ? text : `${text}\n${entry.draft}`;
-        entry.note = 'chat.compose.failed';
-      } else {
-        entry.unsure = [...entry.unsure, text];
-      }
-    } finally {
-      entry.sending = false;
-    }
-  }
+  let socketChat = '';
   let connect = () => {};
   let fit = () => {};
   /** Draws the terminal's cells again. */
@@ -481,8 +420,7 @@
           status = 'open';
           fit();
           sendSize();
-          // Not away from the box a request is being written in.
-          if (shown && document.activeElement !== draftBox) terminal.focus();
+          if (shown) terminal.focus();
         };
         opened.onmessage = (e) => {
           if (e.data instanceof ArrayBuffer) terminal.write(new Uint8Array(e.data));
@@ -575,7 +513,7 @@
     <!-- The session's folder and the account's home: what each takes, and what they are on a hover or a tap. A narrow
          panel does without it. -->
     {#if folderBytes !== null || accountBytes !== null}
-      <span class="group relative hidden shrink-0 @2xl:block">
+      <span class="group relative hidden shrink-0 @xl:block">
         <button
           type="button"
           class="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-[13px] tabular-nums text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -691,7 +629,7 @@
     {/if}
     <!-- How much of the screen shows through: under the pointer, or reached by the keyboard, it says what it does. -->
     <!-- Not on the narrowest panel, which keeps its room for what it cannot do without. -->
-    <span class="group relative hidden shrink-0 @lg:flex">
+    <span class="group relative hidden shrink-0 @md:flex">
       <label class="flex shrink-0 items-center gap-1.5 text-muted">
         <Icon d={ICONS.transparency} class="size-4" />
         <input
@@ -716,20 +654,6 @@
         {t('chat.transparency.help')}
       </span>
     </span>
-    <!-- The box to write a request in, under the terminal: what is typed there shows at once, however far the server. -->
-    <Button
-      variant="ghost"
-      size="sm"
-      icon={ICONS.keyboard}
-      label={t(panel.compose ? 'chat.compose.hide' : 'chat.compose.show')}
-      aria-pressed={panel.compose}
-      onclick={() => {
-        panel.compose = !panel.compose;
-        savePanel(panel);
-        if (panel.compose) requestAnimationFrame(() => draftBox?.focus());
-        else focus();
-      }}
-    />
     {#if roomy}
       <Button
         variant="ghost"
@@ -764,63 +688,4 @@
       </div>
     {/if}
   </div>
-  {#if panel.compose}
-    {#if box.unsure.length > 0}
-      <p class="mx-3 mb-1 flex flex-wrap items-center gap-x-2 text-xs text-ink" role="status">
-        <span>{t('chat.compose.unsure')}{box.unsure.length > 1 ? ` (${box.unsure.length})` : ''}</span>
-        <button
-          type="button"
-          class="font-semibold text-accent underline-offset-2 hover:underline disabled:opacity-50"
-          disabled={box.sending}
-          onclick={() => {
-            const kept = box.unsure.join('\n');
-            box.draft = box.draft === '' ? kept : `${kept}\n${box.draft}`;
-            box.unsure = [];
-            draftBox?.focus();
-          }}>{t('chat.compose.restore')}</button
-        >
-        <button type="button" class="text-muted underline-offset-2 hover:text-ink hover:underline" onclick={() => (box.unsure = [])}
-          >{t('common.close')}</button
-        >
-      </p>
-    {/if}
-    {#if box.note}
-      <p class="mx-3 mb-1 text-xs text-ink" role="status">{t(box.note)}</p>
-    {/if}
-    <form
-      class="mx-2 mb-2 flex items-end gap-2"
-      onsubmit={(e) => {
-        e.preventDefault();
-        sendDraft();
-      }}
-    >
-      <!-- Enter sends, Shift+Enter starts a new line; Escape goes back to the terminal. -->
-      <textarea
-        bind:this={draftBox}
-        bind:value={box.draft}
-        oninput={() => {
-          if (box.note === 'chat.compose.tooLong') box.note = '';
-        }}
-        rows="1"
-        aria-label={t('chat.compose')}
-        placeholder={t('chat.compose.placeholder')}
-        class="field-sizing-content max-h-16 min-h-9 flex-1 resize-none rounded-xl bg-paper px-3 py-2 text-sm text-ink ring-1 ring-(--chat-line) outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        onkeydown={(e) => {
-          // Nothing while an input method composes (Safari says so through keyCode 229 alone).
-          if (feedsComposition(e)) return;
-          // A held Enter sends once: what comes back after a failure waits for a press of its own.
-          if (e.key === 'Enter' && !e.shiftKey && e.repeat) {
-            e.preventDefault();
-          } else if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            sendDraft();
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            focus();
-          }
-        }}
-      ></textarea>
-      <Button type="submit" size="sm" icon={ICONS.send} label={t('chat.compose.send')} disabled={box.draft.trim() === '' || box.sending || status !== 'open' || socketChat !== chat.opened} />
-    </form>
-  {/if}
 </section>

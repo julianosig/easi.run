@@ -46,14 +46,5 @@
   "picture.failed": "Das Bild ist nicht im Chat angekommen. Füge es noch einmal ein.",
   "collaborate": "Zusammenarbeiten",
   "collaborate.help": "Der Agent dieses Chats sieht die anderen Chats, die zusammenarbeiten, und kann ihnen Nachrichten und Dateien aus dem Ordner dieser Sitzung senden, und sie ihm ihre. Eine Seite, die einen Agenten steuert, kann über ihn die anderen erreichen, also schalte das nur für Chats ein, die zusammenarbeiten. Es schaltet sich aus, wenn der Chat endet.",
-  "collaborate.confirm": "Zusammenarbeiten für diesen Chat einschalten? Sein Agent sieht die anderen Chats, die zusammenarbeiten, und kann ihnen Nachrichten und Dateien aus dem Ordner dieser Sitzung senden, und sie ihm ihre. Eine Seite, die einen Agenten steuert, kann über ihn die anderen erreichen.",
-  "compose": "Deine Anfrage",
-  "compose.hide": "Schreibfeld ausblenden",
-  "compose.placeholder": "Hier schreiben: erscheint sofort, egal wie weit der Server ist. Enter sendet, Umschalt+Enter beginnt eine neue Zeile, Esc geht zurück zum Terminal.",
-  "compose.send": "Senden",
-  "compose.show": "In einem Feld schreiben, ohne die Verzögerung des Terminals",
-  "compose.failed": "Das ist nicht beim Programm angekommen. Läuft es? Was du geschrieben hast, ist noch da.",
-  "compose.unsure": "Keine Antwort: Es ist vielleicht beim Programm angekommen. Sieh ins Terminal, bevor du es noch einmal sendest.",
-  "compose.tooLong": "Zu lang, um es auf einmal zu senden: kürze es oder sende es in Teilen.",
-  "compose.restore": "Zurück ins Feld"
+  "collaborate.confirm": "Zusammenarbeiten für diesen Chat einschalten? Sein Agent sieht die anderen Chats, die zusammenarbeiten, und kann ihnen Nachrichten und Dateien aus dem Ordner dieser Sitzung senden, und sie ihm ihre. Eine Seite, die einen Agenten steuert, kann über ihn die anderen erreichen."
 }

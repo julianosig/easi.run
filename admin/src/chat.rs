@@ -486,62 +486,6 @@ pub async fn collaborate(
     Json(json!({"collaborate": on})).into_response()
 }
 
-/// How long a request written in the page waits for its turn among the messages to its chat.
-const SAY_TURN: Duration = Duration::from_secs(10);
-
-/// A request written in the page's box under the terminal (see Chat.svelte), for the chat the page shows.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Typed {
-    chat: String,
-    text: String,
-}
-
-/// Types a request the administrator wrote in the page into the session's chat's program, as a message from another chat
-/// is (see `collab::type_into`): out of tmux's history, as a paste, then Enter, once its program runs. Answers once it
-/// was, so the page keeps what was written until then. Only into the chat the page shows, while it runs.
-pub async fn say(
-    State(app): State<Shared>,
-    _: Administrator,
-    UrlPath(id): UrlPath<String>,
-    Json(Typed { chat: opened, text }): Json<Typed>,
-) -> Response {
-    let Some(session) = app.session_for(Owner::Admin, &id) else { return no_session() };
-    if text.trim().is_empty() || text.len() > crate::collab::MAX_TYPED {
-        let why = format!("write 1 to {} bytes", crate::collab::MAX_TYPED);
-        return error(StatusCode::BAD_REQUEST, Code::BadRequest, why);
-    }
-    let found = session
-        .chat
-        .lock()
-        .unwrap()
-        .as_ref()
-        .filter(|chat| chat.opened() == opened)
-        .map(|chat| (chat.generation, chat.delivering.clone()));
-    let Some((generation, delivering)) = found else {
-        return error(StatusCode::NOT_FOUND, Code::NoChat, "this session has no such chat");
-    };
-    // In turn with every other message to this chat (see `collab`), so two never mix in its terminal; a turn not had
-    // soon (another chat's files being carried) is a refusal, nothing typed, rather than a wait the page cannot see.
-    let Ok(turn) = tokio::time::timeout(SAY_TURN, delivering.lock_owned()).await else {
-        return busy("another message is being typed into this chat; send it again in a moment");
-    };
-    // Its own task, holding that turn: a request the page gave up on still holds it until it was typed or failed.
-    let typed = tokio::spawn(async move {
-        let _turn = turn;
-        let still = || {
-            let same = session.chat.lock().unwrap().as_ref().is_some_and(|chat| chat.generation == generation);
-            if same && !*session.ended.borrow() { Ok(()) } else { Err("the chat ended".to_owned()) }
-        };
-        crate::collab::type_into(&app, &session.id, &text, &still).await
-    });
-    match typed.await {
-        Ok(Ok(())) => Json(json!({"ok": true})).into_response(),
-        Ok(Err(why)) => error(StatusCode::BAD_GATEWAY, Code::ChatFailed, why),
-        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, Code::ChatFailed, "the request was not typed"),
-    }
-}
-
 /// What the session's folder takes on disk (`bytes`, with its chats' conversations): every account's chat in the session
 /// works in that one folder (its saved session's, in each run of it), which stays when the chat and the session end. And
 /// what the chat's account's home takes besides (`account_bytes`), shared by every session it chats in. Counted by the

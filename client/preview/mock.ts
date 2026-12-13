@@ -616,16 +616,6 @@ function routes(host: () => string): [string, RegExp, Route][] {
     ],
     ['GET', /^\/api\/sessions\/([0-9a-f]{12})\/chat\/folder$/, needsAdministrator(() => [200, { bytes: 48_300_000 }])],
     [
-      'POST',
-      /^\/api\/sessions\/([0-9a-f]{12})\/chat\/say$/,
-      needsAdministrator((_, body, m) => {
-        // Typed into that session's preview terminals, as the admin types it into the program, then Enter.
-        const text = (body as { text: string }).text.replace(/\n/g, '\r\n');
-        for (const socket of chatTerminals.get(m[1]!) ?? []) socket.send(Buffer.from(`${text}\r\n> `));
-        return [200, { ok: true }];
-      }),
-    ],
-    [
       'PUT',
       /^\/api\/sessions\/([0-9a-f]{12})\/chat\/collaborate$/,
       needsAdministrator((i, body, m) => {
@@ -900,16 +890,11 @@ function upgrade(req: IncomingMessage, raw: Duplex): void {
     return;
   }
   // A chat's terminal: a line of its own, then what is typed, echoed.
-  const chatPath = /^\/ws\/sessions\/([0-9a-f]{12})\/chat$/.exec(url.pathname);
-  if (chatPath) {
+  if (/^\/ws\/sessions\/[0-9a-f]{12}\/chat$/.test(url.pathname)) {
     if (Socket.accept(req, raw)) {
       const socket = new Socket(raw);
       socket.send(Buffer.from('The preview has no program here: what you type comes back.\r\n\x1b[2mDim text, as programs write what matters less.\x1b[22m\r\n\x1b[3mItalic text.\x1b[23m\r\n\x1b[48;2;20;110;40m+ A line a program painted green\x1b[K\x1b[0m\r\n\x1b[48;5;88m- And one it painted red\x1b[K\x1b[0m\r\n\x1b[7mReversed\x1b[27m\r\n\r\n> '));
       socket.onMessage = (data) => socket.send(data);
-      const session = chatPath[1]!;
-      const open = chatTerminals.get(session) ?? new Set<Socket>();
-      chatTerminals.set(session, open.add(socket));
-      socket.onClose = () => open.delete(socket);
     }
     return;
   }
@@ -924,9 +909,6 @@ function upgrade(req: IncomingMessage, raw: Duplex): void {
   }
   if (Socket.accept(req, raw)) watch(i, session, url.searchParams.get('viewer') ?? '', new Socket(raw));
 }
-
-/** The preview's open chat terminals, by session, which a request written in the box is typed into. */
-const chatTerminals = new Map<string, Set<Socket>>();
 
 /** The demo visitor's session: the bank's sign-in, for the takeover demo. */
 function demoSession(): SessionPreview {
