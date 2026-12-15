@@ -254,10 +254,13 @@ Chrome ─▶ /downloads ─▶ browser-launch ──socket pair, easi_files_v1�
   behind (their backlog past 48 MiB lets only drained bytes through, past 96 MiB nothing) or a file not yet followed
   grows past 4 MiB, so a download of any size goes at the person's pace inside a few tens of MiB of the tmpfs.
 - `display/src/files.rs` grants the global once, to a browser-socket client, accepts only a Unix stream socket (read
-  only with `MSG_DONTWAIT`), offers each download to the lease holder (one nobody started receiving also to the next
-  holder), and sends it as `file-data` pieces of exactly 64 KiB (the last shorter) as far as the receiver's credit
-  (`file-read`, 4 MiB ahead) allows, through the viewer's writer as bulk; `file-end` follows the last piece in the same
-  queue.
+  only with `MSG_DONTWAIT`), gives each download to the control lease it began in, as the launcher dates it
+  (`download_began`, from when its file, or the name reserved for it, came into being; a person's only once it began
+  after their first key (not a modifier or lock) or button press, paste or drop in their lease, since the browser starts
+  writing it only when its response begins; any other is refused), offers it only there (the lease holder, or the
+  agent's files link while nobody holds control), ends it with that lease, received or not, and sends it as `file-data`
+  pieces of exactly 64 KiB (the last shorter) as far as the receiver's credit (`file-read`, 4 MiB ahead) allows, through
+  the viewer's writer as bulk; `file-end` follows the last piece in the same queue.
 - `admin/src/relay.rs` gives the holder a single-use ticket (`file-link`) per offer, and receives the bytes itself once
   `admin/src/api.rs`'s download endpoint is fetched with it (same login, the viewer still holding control at that
   epoch, checked again before every piece); the response ends cleanly only after `file-end` with the exact size.
@@ -270,7 +273,8 @@ Chrome ─▶ /downloads ─▶ browser-launch ──socket pair, easi_files_v1�
   any download once one no file took was forgotten (it aged out, or made room) since that Chrome started
   (`Sizes::lookup`); a file that finished before it was announced still gives the size it was written at. The admin
   sends it as `Content-Length` and holds the last piece until `file-end`.
-- `client/src/files.ts` hands each ticket to the person's browser as a native download, and shows its state.
+- `client/src/files.ts` hands each ticket to the person's browser as a native download; the page lists none of them,
+  the browser's own download manager does.
 
 ## The upload path
 

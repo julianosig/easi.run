@@ -532,11 +532,6 @@ export interface MessageParams {
   "session.copy.done": Record<string, never>;
   "session.copy.offer": Record<string, never>;
   "session.demos": Record<string, never>;
-  "session.download.downloading": Record<string, never>;
-  "session.download.failed": Record<string, never>;
-  "session.download.saved": Record<string, never>;
-  "session.download.starting": Record<string, never>;
-  "session.downloads": Record<string, never>;
   "session.end.left": Record<string, never>;
   "session.end.lost": Record<string, never>;
   "session.end.moved": Record<string, never>;
@@ -601,7 +596,6 @@ export interface MessageParams {
   "session.sound.volume": Record<string, never>;
   "session.switching": { demo: string | number };
   "session.timeLeft": { count: number };
-  "session.transfer.detail": { size: string | number; state: string | number };
   "session.uploadFailed.file": { name: string | number };
   "session.uploadFailed.files": { count: number };
   "session.uploaded.file": { name: string | number };

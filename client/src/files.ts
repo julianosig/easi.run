@@ -14,7 +14,8 @@ export interface Download {
   state: 'starting' | 'downloading' | 'saved' | 'failed';
 }
 
-/** Downloads listed; the oldest finished ones go first, and an offer beyond it while none is finished is not taken. */
+/** Downloads listed; the oldest finished ones go first, and an offer beyond it while none is finished is not taken. One
+ * more is taken for a moment: the display offers a new download before it says which older one made room for it. */
 const MAX_LISTED = 32;
 /** Offers and tickets kept for a lease this page has not heard of yet (they can arrive just before the lease message). */
 const MAX_EARLY = 32;
@@ -70,7 +71,7 @@ export class Downloads {
     if (this.keepEarly(m)) return;
     if (this.find(m.file, m.leaseEpoch) !== undefined) return;
     this.trim(MAX_LISTED - 1);
-    if (this.entries.length >= MAX_LISTED) return;
+    if (this.entries.length > MAX_LISTED) return;
     const size = m.size === null ? null : Number(m.size);
     this.entries.push({ download: { file: m.file, name: m.name, size, state: 'starting' }, leaseEpoch: m.leaseEpoch });
     this.changed(this.list());
@@ -115,6 +116,7 @@ export class Downloads {
       if (e.download.state === 'starting' || e.download.state === 'downloading') e.download.state = 'failed';
     }
     this.changed(this.list());
+    this.settled();
   }
 
   /** Possibly for a lease announced right after it: kept briefly, never acted on unless that lease is ours. */
@@ -134,6 +136,14 @@ export class Downloads {
     entry.download.state = state;
     if (size !== undefined) entry.download.size = size;
     this.changed(this.list());
+    this.settled();
+  }
+
+  /** Back within the bound once a download finished, after its end was told (which a recording waits on). */
+  private settled(): void {
+    const before = this.entries.length;
+    this.trim(MAX_LISTED);
+    if (this.entries.length !== before) this.changed(this.list());
   }
 
   /** Drops finished entries, oldest first, until at most `keep` remain or none is finished. */

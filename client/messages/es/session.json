@@ -73,11 +73,6 @@
   "copy.done": "Copiado al portapapeles",
   "copy.offer": "Copiar lo que copió la página",
   "demos": "Demostraciones",
-  "download.downloading": "descargando (consulta las descargas de tu navegador)",
-  "download.failed": "falló",
-  "download.saved": "completada",
-  "download.starting": "iniciando",
-  "downloads": "Descargas",
   "end.left": "Saliste. Ese navegador se está borrando, con todo lo que contiene.",
   "end.lost": "Se perdió la conexión. Tu tiempo sigue corriendo en el servidor y terminará solo.",
   "end.moved": "Se abrió en otro sitio. Abriste la demo en otra pestaña o navegador, así que esta se cerró.",
@@ -130,7 +125,6 @@
     "many": "{count} segundos restantes",
     "other": "{count} segundos restantes"
   },
-  "transfer.detail": "{size} · {state}",
   "uploadFailed.file": "Falló la subida de {name}",
   "uploadFailed.files": {
     "one": "Falló la subida de {count} archivo",

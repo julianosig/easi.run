@@ -4,7 +4,7 @@
     Copyright easi.run contributors. Licensed under AGPL-3.0-only, as the rest of this repository.
   </copyright>
 
-  <interface name="easi_files_v1" version="5">
+  <interface name="easi_files_v1" version="6">
     <description summary="files between the person and the browser">
       Offered only to the browser container's own launcher, on the browser's Wayland socket, and bound at most once per
       display: files move as descriptors, so the display never opens a path the browser can write. A download streams
@@ -119,6 +119,21 @@
         keyboard's focus only when the page's answer comes back).
       </description>
       <arg name="serial" type="uint"/>
+    </request>
+
+    <request name="download_began" since="6">
+      <description summary="when a download about to be announced began">
+        Sent right before start_download for the same `id`: its file, or the name reserved for it, came into being at
+        `nanos_hi`:`nanos_lo` nanoseconds of the host's monotonic clock (CLOCK_MONOTONIC, which the display reads too:
+        both run on the same kernel, outside any time namespace). The display gives it to the control lease in force
+        then, and refuses it (as with stop_download) when that lease ended, or when it began in a person's lease before
+        their first press of a key other than a modifier or a lock, or of a button, composed text, a paste or a drop in
+        it: a download the agent's work started never reaches a person who took control after it. From this version, a
+        download announced without it is refused.
+      </description>
+      <arg name="id" type="uint"/>
+      <arg name="nanos_hi" type="uint"/>
+      <arg name="nanos_lo" type="uint"/>
     </request>
 
     <event name="reading">

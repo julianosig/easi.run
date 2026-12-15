@@ -12,6 +12,10 @@ pub const S: u16 = 31;
 pub const LEFTCTRL: u16 = 29;
 pub const LEFTSHIFT: u16 = 42;
 pub const CAPSLOCK: u16 = 58;
+pub const NUMLOCK: u16 = 69;
+pub const SCROLLLOCK: u16 = 70;
+/// The lock keys, which a keymap treats as modifiers: pressed alone, they type nothing.
+pub const LOCKS: [u16; 3] = [CAPSLOCK, NUMLOCK, SCROLLLOCK];
 pub const C: u16 = 46;
 pub const V: u16 = 47;
 pub const N: u16 = 49;
@@ -34,6 +38,11 @@ pub const PAGEDOWN: u16 = 109;
 pub const INSERT: u16 = 110;
 pub const DELETE: u16 = 111;
 pub const LEFTMETA: u16 = 125;
+pub const RIGHTCTRL: u16 = 97;
+pub const RIGHTALT: u16 = 100;
+pub const RIGHTMETA: u16 = 126;
+/// The modifier keys, Shift (which picks a key's character) first, then Control, Alt and Meta, left and right.
+pub const MODIFIERS: [u16; 8] = [LEFTSHIFT, RIGHTSHIFT, LEFTCTRL, RIGHTCTRL, LEFTALT, RIGHTALT, LEFTMETA, RIGHTMETA];
 /// The highest key code (`KEY_MAX`).
 pub const MAX: u16 = 0x2ff;
 

@@ -69,11 +69,6 @@
   "copy.done": "已复制到你的剪贴板",
   "copy.offer": "复制页面所复制的内容",
   "demos": "演示",
-  "download.downloading": "下载中（请查看浏览器的下载列表）",
-  "download.failed": "失败",
-  "download.saved": "已完成",
-  "download.starting": "正在开始",
-  "downloads": "下载",
   "end.left": "你已离开。该浏览器及其中的所有内容将被删除。",
   "end.lost": "连接已断开。你的时间仍在服务器上计时，并会自动结束。",
   "end.moved": "已在其他地方打开。你在另一个标签页或浏览器中打开了此演示，因此本浏览器已关闭。",
@@ -124,7 +119,6 @@
   "timeLeft": {
     "other": "剩余 {count} 秒"
   },
-  "transfer.detail": "{size} · {state}",
   "uploadFailed.file": "{name} 上传失败",
   "uploadFailed.files": {
     "other": "{count} 个文件上传失败"

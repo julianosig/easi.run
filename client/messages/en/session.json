@@ -91,12 +91,6 @@
   "files.cancel": "Cancel",
   "copy.offer": "Copy what the page copied",
   "copy.done": "Copied to your clipboard",
-  "downloads": "Downloads",
-  "transfer.detail": "{size} · {state}",
-  "download.starting": "starting",
-  "download.downloading": "downloading (see your browser’s downloads)",
-  "download.saved": "complete",
-  "download.failed": "failed",
   "uploaded.file": "{name} uploaded",
   "uploaded.files": {
     "one": "{count} file uploaded",

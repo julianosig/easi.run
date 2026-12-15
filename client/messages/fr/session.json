@@ -73,11 +73,6 @@
   "copy.done": "Copié dans votre presse-papiers",
   "copy.offer": "Copier ce que la page a copié",
   "demos": "Démos",
-  "download.downloading": "en cours de téléchargement (voir les téléchargements de votre navigateur)",
-  "download.failed": "échec",
-  "download.saved": "terminé",
-  "download.starting": "démarrage",
-  "downloads": "Téléchargements",
   "end.left": "Vous êtes parti. Ce navigateur est supprimé, avec tout ce qu’il contient.",
   "end.lost": "Connexion perdue. Votre temps continue de s’écouler sur le serveur et se termine automatiquement.",
   "end.moved": "Ouvert ailleurs. Vous avez ouvert la démo dans un autre onglet ou navigateur, donc celui-ci s’est fermé.",
@@ -130,7 +125,6 @@
     "many": "{count} secondes restantes",
     "other": "{count} secondes restantes"
   },
-  "transfer.detail": "{size} · {state}",
   "uploadFailed.file": "L’envoi de {name} a échoué",
   "uploadFailed.files": {
     "one": "L’envoi de {count} fichier a échoué",

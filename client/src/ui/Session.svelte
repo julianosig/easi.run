@@ -88,14 +88,12 @@
   const ends = Date.now() + untrack(() => demoLeft ?? 0) * 1000;
   const saved = Number(remembered('volume') ?? 100);
 
-  type Transfer = { name: string; detail: Said };
   let screen: HTMLDivElement | undefined = $state();
   let holder: LeaseHolder | null = $state(null);
   let error: Said | null = $state(null);
   let copyOffered = $state(false);
   let copied = $state(false);
   let fileRequest: { choose: () => void; cancel: () => void } | null = $state(null);
-  let downloads: Transfer[] = $state([]);
   // Batches of files on their way to the page; the first one still going is drawn over the screen, a finished one for
   // a moment longer.
   let batches: Batch[] = $state([]);
@@ -637,16 +635,8 @@
               batchTimers.add(timer);
             }
           },
-          onDownloads: (list) => {
-            downloadsChanged(list);
-            downloads = list.map((d) => ({
-              name: d.name,
-              detail: () => {
-                const state = t(`session.download.${d.state}`);
-                return d.size === null ? state : t('session.transfer.detail', { size: formatSize(d.size, i18n.locale), state });
-              },
-            }));
-          },
+          // A download goes to the person's own browser, whose download manager shows it: no name of it shows here.
+          onDownloads: downloadsChanged,
           onSound: (state) => (sound = state),
           onRecording: (state) => recordingChanged(state),
           onStats: (s) => (stats = s),
@@ -1088,14 +1078,6 @@
   }
 </script>
 
-{#snippet transfers(title: string, list: Transfer[])}
-  {#if list.length > 0}
-    <ul class="flex flex-wrap gap-2" aria-label={title}>
-      {#each list as item, i (i)}<li class="rounded-full border border-line bg-paper px-3 py-1.5 text-sm"><span class="font-semibold">{item.name}</span> <span class="text-muted">{item.detail()}</span></li>{/each}
-    </ul>
-  {/if}
-{/snippet}
-
 {#snippet recorder()}
   <RecordMenu
     bind:open={recordOpen}
@@ -1185,7 +1167,6 @@
   <span class="text-sm font-semibold empty:hidden {demo ? 'sr-only' : 'rounded-full bg-paper px-3.5 py-1.5 ring-1 ring-line'}" role="status">{copied ? t('session.copy.done') : ''}</span>
   <span class="sr-only" role="status">{fileRequest ? t('session.files.asked') : ''}</span>
   <div class="sr-only" role="log" aria-live="polite">{#each transferSaid as entry (entry.batch)}<p>{entry.text()}</p>{/each}</div>
-  {@render transfers(t('session.downloads'), downloads)}
 {/snippet}
 
 <SessionBar

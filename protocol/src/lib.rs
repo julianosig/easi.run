@@ -152,6 +152,9 @@ pub const MAX_UDP_URL: usize = 512;
 pub const MAX_COPIED: usize = 1024 * 1024;
 /// The most bytes a session's state or usage takes, as JSON: both are short, whatever a session holds.
 pub const MAX_SESSION_JSON: usize = 256 * 1024;
+/// Downloads the display keeps at once; past it the oldest one nobody receives goes, once the newer one was offered
+/// (so a receiver may briefly hold one more offer, until that one's `FileGone`).
+pub const MAX_DOWNLOADS: usize = 16;
 /// Largest piece of a file one `FileData` carries, in bytes.
 pub const FILE_CHUNK: usize = 64 * 1024;
 /// Download bytes the display may send beyond the receiver's last `FileRead` offset.
@@ -656,6 +659,19 @@ impl Message {
             | Message::SessionUsage { .. }
             | Message::AgentPointer { .. } => None,
         }
+    }
+
+    /// True for the file messages of whoever files go to (the person holding control, or else the agent's files
+    /// link): a download's credit or cancel, and an upload or a chooser's answer. Nothing else the agent's link may send.
+    pub fn is_file_transfer(&self) -> bool {
+        matches!(
+            self,
+            Message::FileRead { .. }
+                | Message::FileCancel { .. }
+                | Message::UploadStart { .. }
+                | Message::UploadData { .. }
+                | Message::FileChoose { .. }
+        )
     }
 
     /// True for messages that need the control lease: input into the browser, transfers, and recording.

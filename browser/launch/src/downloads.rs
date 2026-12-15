@@ -38,9 +38,10 @@ use std::time::{Duration, Instant};
 use rustix::fs::inotify::{self, ReadFlags};
 use rustix::fs::{AtFlags, FallocateFlags, FileType, Mode, OFlags};
 use sha2::{Digest, Sha256};
+use wayland_client::Proxy;
 
 use crate::cdp::{Lookup, Sizes};
-use crate::files::protocol::easi_files_v1::EasiFilesV1;
+use crate::files::protocol::easi_files_v1::{EasiFilesV1, REQ_DOWNLOAD_BEGAN_SINCE};
 use crate::gate::{Gate, Held};
 use crate::portal::Shared;
 
@@ -78,9 +79,26 @@ pub struct Downloads {
     shared: Arc<Shared>,
     sizes: Arc<Sizes>,
     tracked: Vec<Tracked>,
-    /// The first half of a move: its cookie, the file it moved if followed, and its old name.
-    moving: Option<(u32, Option<u64>, CString)>,
+    /// The first half of a move, until its arrival.
+    moving: Option<Move>,
     next_id: u32,
+    /// Reserved names no longer followed (abandoned to make room), with when each was reserved: what arrives at one is
+    /// dated from then (see [`Downloads::reservation`]). At most [`MAX_TRACKED`]: past it reservations stay
+    /// followed, so no date is forgotten (the session fails once as many files are followed as may be).
+    reserved: HashMap<CString, Instant>,
+    /// When the launcher started following downloads: the date of every file whose events were lost.
+    started: Instant,
+}
+
+/// A move out of a name, until its arrival is handled.
+struct Move {
+    cookie: u32,
+    /// The file it moved, if followed.
+    from: Option<u64>,
+    /// The name it moved from.
+    name: CString,
+    /// The date recorded under that name (see [`Downloads::reserved`]), which goes with it.
+    carried: Option<Instant>,
 }
 
 struct Tracked {
@@ -88,8 +106,12 @@ struct Tracked {
     name: CString,
     file: Arc<File>,
     phase: Phase,
-    /// When it was first followed: a candidate stays under the gate's allowance at most [`TEMPORARY_FOR`].
+    /// When it came into being (see [`born`]), or what dates it (the name reserved for it, see
+    /// [`Downloads::reservation`]): a candidate stays under the gate's allowance at most [`TEMPORARY_FOR`].
     since: Instant,
+    /// Since when it has had no name while still linked (moved out of this directory, or moved within it before that
+    /// move was handled): one whose move does not name it again within [`TEMPORARY_FOR`] left, and is let go of.
+    unnamed: Option<Instant>,
 }
 
 enum Phase {
@@ -105,6 +127,14 @@ enum Phase {
     Discarding,
     /// Forgotten at the end of this pass.
     Gone,
+}
+
+impl Phase {
+    /// Whether a file in this phase, not read yet, dates what takes its name (a reservation, or a file delivered only
+    /// complete): its deletion takes its name, and unlinked it keeps its name until its event says why.
+    fn dates_its_name(&self) -> bool {
+        matches!(self, Phase::Other | Phase::Waiting)
+    }
 }
 
 struct Stream {
@@ -202,6 +232,24 @@ fn moved_kind(from: &CStr, to: &CStr) -> Kind {
     if from.to_bytes().strip_suffix(PARTIAL.as_bytes()) == Some(to.to_bytes()) { Kind::Plain } else { kind(to) }
 }
 
+/// The file system stamps a birth with its coarse clock, up to a tick before it happened: a birth time is taken as this
+/// much later. Chromium can begin a person's own download (a page's file, a save) within a tick of the press that asked
+/// for it, which an earlier date would refuse; one the agent's work began within this long before the person's first
+/// press may pass for theirs instead (see docs/security.md, Downloads).
+const BORN_WITHIN: Duration = Duration::from_millis(10);
+
+/// When `file` came into being, on the clock `Instant` reads (see [`BORN_WITHIN`]), never later than now: from its
+/// birth time, which no rename changes, so a file whose creation is handled late is dated all the same. None when the
+/// file system does not keep it. One stamped after now (the wall clock was set back since) cannot be dated: it is
+/// `floor` (the launcher's start), so it passes for no newer lease's.
+fn born(file: &File, floor: Instant) -> Option<Instant> {
+    let born = file.metadata().ok()?.created().ok()?;
+    // Now on this clock first: a pause before the other is read only makes the date earlier.
+    let now = Instant::now();
+    let Ok(ago) = std::time::SystemTime::now().duration_since(born) else { return Some(floor) };
+    Some(now.checked_sub(ago.saturating_sub(BORN_WITHIN)).unwrap_or(floor))
+}
+
 /// Whether `name` is exactly `Unconfirmed <number>.crdownload`: a download of its own named `Unconfirmed …` streams.
 fn unconfirmed(name: &str) -> bool {
     let number = name.strip_prefix(UNCONFIRMED).and_then(|n| n.strip_suffix(PARTIAL));
@@ -216,7 +264,20 @@ impl Downloads {
         shared: Arc<Shared>,
         sizes: Arc<Sizes>,
     ) -> Downloads {
-        Downloads { notify, dir, aside, files, gate, shared, sizes, tracked: Vec::new(), moving: None, next_id: 0 }
+        Downloads {
+            notify,
+            dir,
+            aside,
+            files,
+            gate,
+            shared,
+            sizes,
+            tracked: Vec::new(),
+            moving: None,
+            next_id: 0,
+            reserved: HashMap::new(),
+            started: Instant::now(),
+        }
     }
 
     pub fn notify(&self) -> &OwnedFd {
@@ -239,8 +300,9 @@ impl Downloads {
         let busy = self.tracked.iter().any(|t| match t.phase {
             Phase::Streaming(_) | Phase::Discarding | Phase::Temporary(_) => true,
             // Until a reservation's allowance has run out.
-            Phase::Other => t.since.elapsed() < TEMPORARY_FOR + 2 * TICK,
-            _ => false,
+            Phase::Other if t.since.elapsed() < TEMPORARY_FOR + 2 * TICK => true,
+            // Until one with no name, still linked, is let go of.
+            _ => t.name.is_empty() && !matches!(t.phase, Phase::Gone),
         });
         busy.then_some(TICK)
     }
@@ -330,14 +392,16 @@ impl Downloads {
         if events.contains(ReadFlags::CREATE) {
             self.created(&name)?;
         } else if events.contains(ReadFlags::MOVED_FROM) {
-            let from = self.by_name(&name).map(|i| self.tracked[i].ino);
-            self.moving = Some((cookie, from, name));
+            // Its arrival names it again (found by its inode); with none (moved out of this directory), it is let go of
+            // (see `tick`), and the date recorded under that name goes with it.
+            let from = self.unname(&name);
+            let carried = self.reserved.remove(&name);
+            self.moving = Some(Move { cookie, from, name, carried });
         } else if events.contains(ReadFlags::MOVED_TO) {
-            let (from, from_name) = match self.moving.take() {
-                Some((c, from, from_name)) if c == cookie => (from, Some(from_name)),
-                _ => (None, None),
-            };
-            self.moved(from, from_name, name)?;
+            let moving = self.moving.take().filter(|m| m.cookie == cookie);
+            self.moved(moving, name)?;
+        } else if events.contains(ReadFlags::DELETE) {
+            self.left(&name);
         } else if events.contains(ReadFlags::CLOSE_WRITE)
             && let Some(i) = self.by_name(&name)
         {
@@ -372,6 +436,47 @@ impl Downloads {
         Ok(())
     }
 
+    /// Records that `name`, no longer followed, dates what arrives at it from `since` (see [`Downloads::reserved`]);
+    /// an error, which ends the session, rather than forget a date past the bound.
+    fn record(&mut self, name: CString, since: Instant) -> Result<(), String> {
+        if Self::remember(&mut self.reserved, name, since) {
+            Ok(())
+        } else {
+            Err(format!("downloads: more than {MAX_TRACKED} reservations no longer followed"))
+        }
+    }
+
+    /// Keeps the earliest date recorded for `name`, within the bound (see [`Downloads::reserved`]); false when there
+    /// is no room for it.
+    fn remember(reserved: &mut HashMap<CString, Instant>, name: CString, since: Instant) -> bool {
+        if reserved.len() >= MAX_TRACKED && !reserved.contains_key(&name) {
+            return false;
+        }
+        reserved.entry(name).and_modify(|at| *at = (*at).min(since)).or_insert(since);
+        true
+    }
+
+    /// `name` holds nothing any more: deleted (a download Chromium cancelled). What was there is nothing's, and a newer
+    /// file at its name has its own date: it loses the name, and goes at the next tick (a stream fails then).
+    fn left(&mut self, name: &CStr) {
+        self.unname(name);
+        self.reserved.remove(name);
+    }
+
+    /// Takes `name` from the file followed by it, which no longer has it (moved or deleted), still holding its place
+    /// until the next tick; its inode. Only when that name no longer holds it: a newer file it may already be, opened
+    /// by a creation handled before this, keeps its name.
+    fn unname(&mut self, name: &CStr) -> Option<u64> {
+        let i = self.by_name(name).filter(|&i| !self.holds(name, self.tracked[i].ino))?;
+        self.tracked[i].name = CString::default();
+        Some(self.tracked[i].ino)
+    }
+
+    /// Whether `name` holds the file `ino` now (not when it holds another, or nothing).
+    fn holds(&self, name: &CStr, ino: u64) -> bool {
+        rustix::fs::statat(&self.dir, name, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|stat| stat.st_ino == ino)
+    }
+
     /// The index of `ino` if it is followed.
     fn followed(&self, ino: u64) -> Option<usize> {
         self.tracked.iter().position(|t| t.ino == ino && !matches!(t.phase, Phase::Gone))
@@ -392,21 +497,58 @@ impl Downloads {
             }
             self.admitted(self.tracked[i].ino);
         }
-        let Ok(entries) = rustix::fs::Dir::read_from(&self.dir) else { return Ok(()) };
+        // Found again whole, or the session ends: what is not found would be taken as gone.
+        let entries =
+            rustix::fs::Dir::read_from(&self.dir).map_err(|e| format!("downloads: after lost events: {e}"))?;
         let mut names = HashMap::new();
-        for entry in entries.flatten() {
-            names.insert(entry.ino(), entry.file_name().to_owned());
-        }
-        for t in &mut self.tracked {
-            t.name = names.get(&t.ino).cloned().unwrap_or_default();
-        }
-        // Files whose creation was lost: followed, delivered only complete if Chromium completes them.
-        for (_, name) in names {
-            if self.by_name(&name).is_none()
-                && let Some((ino, file)) = self.open(&name, false)
-            {
-                self.track(ino, name, file, Phase::Waiting)?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("downloads: after lost events: {e}"))?;
+            if entry.file_type() == FileType::RegularFile {
+                names.insert(entry.ino(), entry.file_name().to_owned());
             }
+        }
+        // What happened meanwhile cannot be dated: every file followed or found is taken as begun when the launcher
+        // started, so none passes for a newer control lease's (see `files::download_began`). A reservation no name
+        // holds any more (its move or deletion was among the events lost) goes at the next tick.
+        // A discarded download found complete (its last rename, from the name it had, was among the events lost) is
+        // removed, as that rename would have.
+        let mut completed = Vec::new();
+        let mut removed = Vec::new();
+        // One whose move out was handled, not its arrival, had the name that move took.
+        let pending = self.moving.as_ref().and_then(|m| m.from.map(|ino| (ino, m.name.clone())));
+        for (i, t) in self.tracked.iter_mut().enumerate() {
+            let name = names.get(&t.ino).cloned().unwrap_or_default();
+            let previous = match &pending {
+                Some((ino, moved)) if t.name.is_empty() && *ino == t.ino => moved,
+                _ => &t.name,
+            };
+            if matches!(t.phase, Phase::Discarding) && !name.is_empty() && moved_kind(previous, &name) == Kind::Plain {
+                completed.push(i);
+            }
+            t.name = name;
+            t.since = self.started;
+        }
+        for i in completed {
+            removed.push(self.tracked[i].name.clone());
+            self.remove(i);
+        }
+        // Records of names that hold nothing any more: their deletion was among the events lost.
+        self.reserved.retain(|name, _| names.values().any(|n| n == name));
+        // Files whose creation was lost: followed, delivered only complete if Chromium completes them; one empty under a
+        // name Chromium or the portal reserves is a reservation, as when its creation is seen.
+        // One gone from its name before it could be opened keeps that date for what arrives from that name.
+        for (_, name) in names {
+            if self.by_name(&name).is_some() || removed.contains(&name) {
+                continue;
+            }
+            let Some((ino, file)) = self.open(&name, false) else {
+                self.record(name, self.started)?;
+                continue;
+            };
+            let reservation =
+                file.metadata().is_ok_and(|m| m.len() == 0) && matches!(kind(&name), Kind::Partial | Kind::Plain);
+            let index = self.track(ino, name, file, if reservation { Phase::Other } else { Phase::Waiting })?;
+            self.tracked[index].since = self.started;
         }
         Ok(())
     }
@@ -438,32 +580,44 @@ impl Downloads {
         let pre =
             matches!(phase, Phase::Temporary(_)) || (matches!(phase, Phase::Other) && kind(&name) == Kind::Partial);
         self.gate.held.lock().unwrap().insert(ino, Held { file: file.clone(), pinned: 0, received: false, pre });
-        self.tracked.push(Tracked { ino, name, file, phase, since: Instant::now() });
+        // Where the file system keeps no birth time (tmpfs on older kernels), when its creation is handled: within
+        // milliseconds, the launcher's loop waking on it (see docs/security.md, Downloads).
+        let since = born(&file, self.started).unwrap_or_else(Instant::now);
+        self.tracked.push(Tracked { ino, name, file, phase, since, unnamed: None });
         Ok(self.tracked.len() - 1)
     }
 
     /// Whether as many files are followed as may be. Forgotten ones still hold their places until the end of the pass,
     /// so no index held across the events handled meanwhile moves.
     fn full(&self) -> bool {
-        self.tracked.iter().filter(|t| !matches!(t.phase, Phase::Gone)).count() >= MAX_TRACKED
+        // Forgotten ones keep their descriptors until the pass ends: at most as many again.
+        self.tracked.len() >= 2 * MAX_TRACKED
+            || self.tracked.iter().filter(|t| !matches!(t.phase, Phase::Gone)).count() >= MAX_TRACKED
     }
 
     /// Stops following the names reserved for saves that never arrived, still empty, so they hold no place newer files
     /// need. Each file stays, keeping its name reserved (see `portal::reserve_name`).
     fn forget_abandoned(&mut self) {
         let saves = self.shared.saves.lock().unwrap();
-        let mut held = self.gate.held.lock().unwrap();
         for t in &mut self.tracked {
+            // One deleted (see `left`) is nothing's: it goes now, without a record, rather than at the next tick.
+            let deleted = t.name.is_empty()
+                && !matches!(t.phase, Phase::Streaming(_) | Phase::Gone)
+                && t.file.metadata().is_ok_and(|m| m.nlink() == 0);
+            if deleted {
+                t.phase = Phase::Gone;
+                continue;
+            }
             let abandoned = matches!(t.phase, Phase::Other)
+                && !t.name.is_empty()
                 && t.since.elapsed() >= crate::portal::SAVE_FOR
                 && saves
                     .get(t.name.to_string_lossy().as_ref())
                     .is_none_or(|at| at.elapsed() >= crate::portal::SAVE_FOR)
                 && t.file.metadata().is_ok_and(|m| m.len() == 0);
-            if abandoned {
-                if held.get(&t.ino).is_some_and(|h| Arc::ptr_eq(&h.file, &t.file)) {
-                    held.remove(&t.ino);
-                }
+            // A save that still arrives at one is dated from its reservation all the same, so only as many go as can be
+            // recorded (the rest stay followed). The gate lets go of them with every file gone (see `tick`).
+            if abandoned && Self::remember(&mut self.reserved, t.name.clone(), t.since) {
                 t.phase = Phase::Gone;
             }
         }
@@ -483,10 +637,23 @@ impl Downloads {
         Ok(())
     }
 
-    /// `name` was moved in, from `from` (its inode) named `from_name` when the move began inside this directory.
-    fn moved(&mut self, from: Option<u64>, from_name: Option<CString>, name: CString) -> Result<(), String> {
+    /// `name` was moved in, by the move `moving` when it began inside this directory.
+    fn moved(&mut self, moving: Option<Move>, name: CString) -> Result<(), String> {
+        let (from, from_name, carried) = moving.map_or((None, None, None), |m| (m.from, Some(m.name), m.carried));
         let temporary = from_name.as_deref().is_some_and(|n| kind(n) == Kind::Temporary);
-        // A file the move replaced is gone.
+        // A download discarded already (an earlier lease's, refused or failed) that recovery after lost events follows
+        // by its new name is the file moved: it is removed as its move says, never opened again as a new one.
+        let from = from.or_else(|| {
+            let i = self.by_name(&name)?;
+            let t = &self.tracked[i];
+            (matches!(t.phase, Phase::Discarding) && self.holds(&name, t.ino)).then_some(t.ino)
+        });
+        // A file the move replaced is gone; what it replaced and dates its name (see [`Phase::dates_its_name`]) dates
+        // what took it: a reservation, or, with no known source, the moved file itself, opened there by a creation
+        // handled late or by recovery after lost events (it is opened again as the move says). An earlier date only
+        // ever keeps a download from a newer control lease. A date recorded under the name it moved from (it had moved
+        // on before its earlier move was handled) is its own.
+        let replaced = [self.reservation(&name, from), carried].into_iter().flatten().min();
         if let Some(i) = self.by_name(&name)
             && Some(self.tracked[i].ino) != from
         {
@@ -498,14 +665,25 @@ impl Downloads {
                 // Not followed: renamed before its creation was handled, or never seen. A temporary file keeps its
                 // temporary history; anything else is delivered only complete.
                 let temporary = temporary || kind(&name) == Kind::Temporary;
-                let Some((ino, file)) = self.open(&name, temporary) else { return Ok(()) };
+                let Some((ino, file)) = self.open(&name, temporary) else {
+                    // Moved on already: what it replaced still dates it, recorded under this name until the move on
+                    // from it (or its deletion) is handled.
+                    if let Some(reserved) = replaced {
+                        self.record(name, reserved)?;
+                    }
+                    return Ok(());
+                };
                 let phase = if temporary { Phase::Temporary(Instant::now()) } else { Phase::Waiting };
                 self.track(ino, name.clone(), file, phase)?
             }
         };
+        if let Some(reserved) = replaced {
+            self.tracked[index].since = self.tracked[index].since.min(reserved);
+        }
         // By the name it was moved from: one renamed before its first name was followed has only that.
         let to = moved_kind(from_name.as_deref().unwrap_or(&self.tracked[index].name), &name);
         self.tracked[index].name = name.clone();
+        self.tracked[index].unnamed = None;
         if to == Kind::Plain {
             self.shared.saves.lock().unwrap().remove(name.to_string_lossy().as_ref());
         }
@@ -566,7 +744,10 @@ impl Downloads {
         self.next_id = self.next_id.wrapping_add(1);
         let id = self.next_id;
         self.held(self.tracked[index].ino, |held| held.pinned = pinned);
+        let reserved =
+            CString::new(shown.as_str()).ok().and_then(|name| self.reservation(&name, Some(self.tracked[index].ino)));
         let t = &mut self.tracked[index];
+        t.since = reserved.map_or(t.since, |reserved| t.since.min(reserved));
         t.phase = Phase::Streaming(Box::new(Stream {
             id,
             socket: ours,
@@ -586,6 +767,19 @@ impl Downloads {
             done,
         }));
         Ok(())
+    }
+
+    /// When `name` was reserved, for the file (not `except`, an inode) that arrives at it: a save began when it was asked
+    /// for (the portal reserves its name, see `portal::reserve_name`), and any download when Chromium reserved its name,
+    /// not when it was written or renamed into place, so it goes to the control lease that asked. From the reservation
+    /// still followed, or the record of one no longer followed, which goes: it arrived.
+    fn reservation(&mut self, name: &CStr, except: Option<u64>) -> Option<Instant> {
+        let followed = self
+            .tracked
+            .iter()
+            .find(|t| Some(t.ino) != except && t.phase.dates_its_name() && t.name.as_c_str() == name)
+            .map(|t| t.since);
+        followed.into_iter().chain(self.reserved.remove(name)).min()
     }
 
     /// The person's download fails; the rest of the file is discarded.
@@ -610,11 +804,10 @@ impl Downloads {
     /// own unwatched directory first and removed there, so closing it later says nothing about a newer file that
     /// takes its name.
     fn remove(&mut self, index: usize) {
-        let t = &mut self.tracked[index];
         // Out of the gate's view first, so its inode is never taken for a newer file's.
-        self.gate.held.lock().unwrap().remove(&t.ino);
-        let same = rustix::fs::statat(&self.dir, t.name.as_c_str(), AtFlags::SYMLINK_NOFOLLOW)
-            .is_ok_and(|s| s.st_ino == t.ino);
+        self.gate.held.lock().unwrap().remove(&self.tracked[index].ino);
+        let same = self.holds(&self.tracked[index].name, self.tracked[index].ino);
+        let t = &mut self.tracked[index];
         let aside = t.ino.to_string();
         if same && rustix::fs::renameat(&self.dir, t.name.as_c_str(), &self.aside, aside.as_str()).is_ok() {
             let _ = rustix::fs::unlinkat(&self.aside, aside.as_str(), AtFlags::empty());
@@ -636,9 +829,12 @@ impl Downloads {
         while index < self.tracked.len() {
             let t = &self.tracked[index];
             let (links, size) = t.file.metadata().map(|m| (m.nlink(), m.len())).unwrap_or((0, 0));
+            // Moved out of this directory: its writer's close would never be seen here.
+            let lost = links != 0 && t.name.is_empty() && t.unnamed.is_some_and(|at| at.elapsed() >= TEMPORARY_FOR);
             let act = match &t.phase {
                 Phase::Streaming(s)
-                    if s.done.is_none() && (links == 0 || s.closing.is_some_and(|c| c.elapsed() >= CLOSE_WITHIN)) =>
+                    if s.done.is_none()
+                        && (links == 0 || lost || s.closing.is_some_and(|c| c.elapsed() >= CLOSE_WITHIN)) =>
                 {
                     Act::Fail
                 }
@@ -662,8 +858,20 @@ impl Downloads {
                 }
                 Act::Nothing => {}
             }
+            // A reservation unlinked keeps its name until its event says why: the move of what took its name, which it
+            // dates, or its deletion, which takes its name. One still linked with no name (its move out took it) is let
+            // go of unless its arrival names it again soon (one moved out of this directory never is).
             let t = &mut self.tracked[index];
-            if links == 0 && !matches!(&t.phase, Phase::Streaming(_)) {
+            let named = t.phase.dates_its_name() && !t.name.is_empty();
+            if links == 0 && !matches!(&t.phase, Phase::Streaming(_)) && !named {
+                t.phase = Phase::Gone;
+            }
+            if links != 0
+                && t.name.is_empty()
+                && !matches!(&t.phase, Phase::Gone)
+                && t.unnamed.get_or_insert_with(Instant::now).elapsed() >= TEMPORARY_FOR
+                && !matches!(&t.phase, Phase::Streaming(_))
+            {
                 t.phase = Phase::Gone;
             }
             index += 1;
@@ -683,6 +891,7 @@ impl Downloads {
     /// (matched to exactly one of its downloads), or none after [`SIZE_WITHIN`]. False while it waits.
     fn announce(&mut self, index: usize) -> bool {
         let t = &mut self.tracked[index];
+        let since = t.since;
         let Phase::Streaming(s) = &mut t.phase else { return false };
         if s.announced.is_some() {
             if !s.free && s.announced.is_some_and(|at| at.elapsed() >= UNRECEIVED_FOR) {
@@ -700,6 +909,14 @@ impl Downloads {
         };
         let Some(theirs) = s.theirs.take() else { return false };
         let (hi, lo) = size.map_or((0, 0), |size| ((size >> 32) as u32, size as u32));
+        // When it began, on the monotonic clock the display reads too, so the display gives it to whoever had control
+        // then, however late this is and however long the message takes.
+        if self.files.version() >= REQ_DOWNLOAD_BEGAN_SINCE {
+            let now =
+                Duration::try_from(rustix::time::clock_gettime(rustix::time::ClockId::Monotonic)).unwrap_or_default();
+            let began = u64::try_from(now.saturating_sub(since.elapsed()).as_nanos()).unwrap_or(u64::MAX);
+            self.files.download_began(s.id, (began >> 32) as u32, began as u32);
+        }
         self.files.start_download(s.id, theirs.as_fd(), s.shown.clone(), u32::from(size.is_some()), hi, lo);
         s.announced = Some(Instant::now());
         true
@@ -828,17 +1045,11 @@ mod tests {
 
     /// Downloads in `dir`, told only of the files created and moved there, with no display behind them.
     fn watched(dir: &str) -> Downloads {
-        use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
         use wayland_client::Proxy;
-        let notify = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
-        let mask = WatchFlags::CREATE | WatchFlags::MOVED_FROM | WatchFlags::MOVED_TO;
-        inotify::add_watch(&notify, dir, mask).unwrap();
-        let open =
-            || rustix::fs::open(dir, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty()).unwrap();
         let wayland = wayland_client::Connection::from_socket(UnixStream::pair().unwrap().0).unwrap();
         let files = EasiFilesV1::inert(wayland.backend().downgrade());
         let shared = crate::portal::Shared::new(files.clone(), wayland);
-        Downloads::new((notify, open(), open()), files, Gate::new(dir), shared, Arc::default())
+        Downloads::new(crate::files::watching(dir).unwrap(), files, Gate::new(dir), shared, Arc::default())
     }
 
     #[test]
@@ -883,6 +1094,407 @@ mod tests {
         std::fs::rename(format!("{dir}/.org.chromium.Chromium.x1"), format!("{dir}/report.bin.crdownload")).unwrap();
         let failed = downloads.events().unwrap_err();
         assert!(failed.starts_with("downloads: a download's socket: "), "{failed}");
+    }
+
+    /// A save is dated from when its name was reserved, whether Chromium renames it into place complete or streams it
+    /// under `.crdownload` first: the control lease that asked for it is the one it goes to.
+    #[test]
+    fn a_save_is_dated_from_its_reservation_however_it_arrives() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        let asked = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+        for name in ["whole.pdf", "streamed.pdf"] {
+            std::fs::write(format!("{dir}/{name}"), b"").unwrap();
+            downloads.shared.saves.lock().unwrap().insert(name.to_owned(), asked);
+        }
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.a"), b"a whole save").unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.b"), b"a streamed save").unwrap();
+        downloads.events().unwrap();
+        // Reserved a minute ago.
+        for t in downloads.tracked.iter_mut().filter(|t| t.name.as_bytes().ends_with(b".pdf")) {
+            t.since = asked;
+        }
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.a"), format!("{dir}/whole.pdf")).unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.b"), format!("{dir}/streamed.pdf.crdownload")).unwrap();
+        downloads.events().unwrap();
+        for shown in ["whole.pdf", "streamed.pdf"] {
+            let t = downloads
+                .tracked
+                .iter()
+                .find(|t| matches!(&t.phase, Phase::Streaming(s) if s.shown == shown))
+                .unwrap_or_else(|| panic!("{shown} is not streamed"));
+            assert_eq!(t.since, asked, "{shown} is dated from when it was asked for");
+        }
+        assert!(!downloads.shared.saves.lock().unwrap().contains_key("whole.pdf"), "the whole save arrived");
+    }
+
+    /// A file whose creation is handled late (the launcher behind its events) is dated from when it came into being.
+    #[test]
+    fn a_file_is_dated_from_when_it_came_into_being() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        std::fs::write(format!("{dir}/late.pdf"), b"").unwrap();
+        let written = Instant::now();
+        std::thread::sleep(Duration::from_millis(200));
+        downloads.events().unwrap();
+        let since = downloads.tracked[downloads.by_name(c"late.pdf").unwrap()].since;
+        // From its birth time where the file system keeps one; elsewhere from when its creation was handled.
+        if std::fs::metadata(format!("{dir}/late.pdf")).unwrap().created().is_ok() {
+            assert!(since < written + Duration::from_millis(50), "dated {:?} after it was written", since - written);
+        } else {
+            assert!(since >= written + Duration::from_millis(200), "dated when its creation was handled");
+        }
+        let before = Instant::now();
+        std::fs::write(format!("{dir}/fresh.pdf"), b"").unwrap();
+        let after = Instant::now();
+        downloads.events().unwrap();
+        let since = downloads.tracked[downloads.by_name(c"fresh.pdf").unwrap()].since;
+        // Never earlier than it came into being, however coarse the file system's clock, nor much later, where it keeps
+        // birth times.
+        if std::fs::metadata(format!("{dir}/fresh.pdf")).unwrap().created().is_ok() {
+            assert!(since >= before, "dated {:?} before it came into being", before.saturating_duration_since(since));
+            assert!(since <= after + BORN_WITHIN, "dated {:?} late", since.saturating_duration_since(after));
+        }
+    }
+
+    /// A move out of this directory takes the name from what it moved, not from a newer file made under that name
+    /// before the move was handled, and takes along the date recorded under that name.
+    #[test]
+    fn a_move_out_takes_only_its_own_file_s_name_and_date() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        std::fs::create_dir(format!("{dir}/elsewhere")).unwrap();
+        std::fs::write(format!("{dir}/again.pdf"), b"").unwrap();
+        std::fs::rename(format!("{dir}/again.pdf"), format!("{dir}/elsewhere/again.pdf")).unwrap();
+        std::fs::write(format!("{dir}/again.pdf"), b"").unwrap();
+        downloads.events().unwrap();
+        assert!(downloads.by_name(c"again.pdf").is_some(), "the newer file keeps its name");
+        downloads.reserved.insert(c"abandoned.pdf".to_owned(), Instant::now());
+        std::fs::write(format!("{dir}/abandoned.pdf"), b"").unwrap();
+        downloads.events().unwrap();
+        downloads.tracked.retain(|t| t.name.as_c_str() != c"abandoned.pdf");
+        std::fs::rename(format!("{dir}/abandoned.pdf"), format!("{dir}/elsewhere/abandoned.pdf")).unwrap();
+        downloads.events().unwrap();
+        assert!(!downloads.reserved.contains_key(c"abandoned.pdf"), "its date went with it");
+    }
+
+    /// A reservation no longer followed (abandoned to make room for newer files, or unlinked by the save that replaced
+    /// it before that move was handled) still dates what arrives at its name: a late save never passes for a newer
+    /// control lease's.
+    #[test]
+    fn a_save_arriving_at_a_reservation_no_longer_followed_is_dated_from_it_all_the_same() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        let abandoned = Instant::now().checked_sub(Duration::from_secs(900)).unwrap();
+        let raced = Instant::now().checked_sub(Duration::from_secs(1800)).unwrap();
+        downloads.reserved.insert(c"late.pdf".to_owned(), abandoned);
+        std::fs::write(format!("{dir}/raced.pdf"), b"").unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.a"), b"a late save").unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.b"), b"a raced save").unwrap();
+        downloads.events().unwrap();
+        let reservation = downloads.tracked.iter_mut().find(|t| t.name.as_c_str() == c"raced.pdf").unwrap();
+        reservation.since = raced;
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.a"), format!("{dir}/late.pdf")).unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.b"), format!("{dir}/raced.pdf")).unwrap();
+        // The replaced reservation, unlinked, is seen before the move that replaced it: it stays followed. So does one
+        // followed as delivered only complete.
+        let waiting = downloads.tracked.iter_mut().find(|t| t.name.as_c_str() == c"raced.pdf").unwrap();
+        waiting.phase = Phase::Waiting;
+        downloads.tick().unwrap();
+        downloads.events().unwrap();
+        let since = |shown: &str| {
+            downloads.tracked.iter().find_map(|t| match &t.phase {
+                Phase::Streaming(s) if s.shown == shown => Some(t.since),
+                _ => None,
+            })
+        };
+        assert_eq!(since("late.pdf"), Some(abandoned), "dated from its abandoned reservation");
+        assert_eq!(since("raced.pdf"), Some(raced), "dated from its reservation, unlinked before the move was seen");
+        assert!(downloads.reserved.is_empty(), "the reservations' records went once they arrived");
+        // A reservation deleted, followed or no longer followed, leaves no date for a newer file at its name.
+        downloads.reserved.insert(c"abandoned.pdf".to_owned(), abandoned);
+        std::fs::write(format!("{dir}/cancelled.pdf"), b"").unwrap();
+        std::fs::write(format!("{dir}/abandoned.pdf"), b"").unwrap();
+        downloads.events().unwrap();
+        downloads.tracked.retain(|t| t.name.as_c_str() != c"abandoned.pdf");
+        std::fs::remove_file(format!("{dir}/cancelled.pdf")).unwrap();
+        std::fs::remove_file(format!("{dir}/abandoned.pdf")).unwrap();
+        downloads.tick().unwrap();
+        downloads.events().unwrap();
+        assert!(downloads.reserved.is_empty(), "a deleted reservation leaves no record");
+        assert!(downloads.by_name(c"cancelled.pdf").is_none(), "nor is it followed");
+        // Moved out of this directory, it loses its name at once, and is let go of once its move could not still name
+        // it again.
+        std::fs::create_dir(format!("{dir}/elsewhere")).unwrap();
+        std::fs::write(format!("{dir}/away.pdf"), b"").unwrap();
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/away.pdf"), format!("{dir}/elsewhere/away.pdf")).unwrap();
+        downloads.events().unwrap();
+        downloads.tick().unwrap();
+        assert!(downloads.by_name(c"away.pdf").is_none(), "nor is one moved out");
+        let away = downloads.tracked.iter_mut().find(|t| t.unnamed.is_some()).unwrap();
+        away.unnamed = Instant::now().checked_sub(TEMPORARY_FOR);
+        let ino = away.ino;
+        downloads.tick().unwrap();
+        assert!(!downloads.tracked.iter().any(|t| t.ino == ino), "let go of");
+        assert!(!downloads.gate.held.lock().unwrap().contains_key(&ino), "and out of the gate's view");
+        // Moved out and deleted there before any tick: let go of at the next one, and its name dates nothing.
+        std::fs::write(format!("{dir}/gone.pdf"), b"").unwrap();
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/gone.pdf"), format!("{dir}/elsewhere/gone.pdf")).unwrap();
+        downloads.events().unwrap();
+        assert_eq!(downloads.timeout(), Some(TICK), "a tick comes to let go of it");
+        std::fs::remove_file(format!("{dir}/elsewhere/gone.pdf")).unwrap();
+        downloads.tick().unwrap();
+        assert!(downloads.by_name(c"gone.pdf").is_none() && downloads.tracked.iter().all(|t| !t.name.is_empty()));
+        // A temporary file deleted is let go of too, whatever it becomes before the next tick.
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.t"), b"temporary").unwrap();
+        downloads.events().unwrap();
+        std::fs::remove_file(format!("{dir}/.org.chromium.Chromium.t")).unwrap();
+        downloads.events().unwrap();
+        let i = downloads.tracked.iter().position(|t| matches!(t.phase, Phase::Temporary(_))).unwrap();
+        downloads.tracked[i].phase = Phase::Waiting;
+        downloads.tick().unwrap();
+        assert!(!downloads.tracked.iter().any(|t| matches!(t.phase, Phase::Waiting)), "the deleted file is let go of");
+        // Deleted and made again before either was handled: the newer one keeps its name.
+        std::fs::write(format!("{dir}/again.pdf"), b"").unwrap();
+        std::fs::remove_file(format!("{dir}/again.pdf")).unwrap();
+        std::fs::write(format!("{dir}/again.pdf"), b"").unwrap();
+        downloads.events().unwrap();
+        assert!(downloads.by_name(c"again.pdf").is_some(), "the newer reservation is still followed by its name");
+    }
+
+    /// After events were lost nothing can be dated: every file followed or found then, and whatever arrives at a
+    /// reservation found then, is taken as begun when the launcher started, never as a newer control lease's. An empty
+    /// file under a reserved name is still followed as a reservation.
+    #[test]
+    fn after_lost_events_every_file_is_dated_from_the_launcher_s_start() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        downloads.started = Instant::now().checked_sub(Duration::from_secs(600)).unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.a"), b"a download").unwrap();
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.a"), format!("{dir}/kept.pdf")).unwrap();
+        std::fs::write(format!("{dir}/found.pdf"), b"").unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.b"), b"a save").unwrap();
+        downloads.overflowed().unwrap();
+        let found = downloads.by_name(c"found.pdf").unwrap();
+        assert!(matches!(downloads.tracked[found].phase, Phase::Other), "followed as a reservation");
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.b"), format!("{dir}/found.pdf")).unwrap();
+        downloads.events().unwrap();
+        let since = |shown: &str| {
+            downloads.tracked.iter().find_map(|t| match &t.phase {
+                Phase::Streaming(s) if s.shown == shown => Some(t.since),
+                _ => None,
+            })
+        };
+        assert_eq!(since("kept.pdf"), Some(downloads.started), "renamed while events were lost");
+        assert_eq!(since("found.pdf"), Some(downloads.started), "arrived at a reservation found then");
+    }
+
+    /// A reservation deleted, then old enough to be abandoned before the next tick lets it go, leaves no record: none
+    /// takes a place a later reservation's date needs.
+    #[test]
+    fn a_deleted_reservation_is_never_recorded_as_abandoned() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        for n in 0..MAX_TRACKED - 1 {
+            downloads.reserved.insert(CString::new(format!("old {n}.pdf")).unwrap(), Instant::now());
+        }
+        std::fs::write(format!("{dir}/deleted.pdf"), b"").unwrap();
+        downloads.events().unwrap();
+        let old = Instant::now().checked_sub(crate::portal::SAVE_FOR + Duration::from_secs(1)).unwrap();
+        downloads.tracked.iter_mut().for_each(|t| t.since = old);
+        std::fs::remove_file(format!("{dir}/deleted.pdf")).unwrap();
+        downloads.events().unwrap();
+        downloads.forget_abandoned();
+        assert_eq!(downloads.reserved.len(), MAX_TRACKED - 1, "{:?}", downloads.reserved.keys().last());
+    }
+
+    /// A download renamed over its `.crdownload` reservation, then on to its final name, before any of it was handled,
+    /// is dated from that reservation all the same.
+    #[test]
+    fn a_download_moved_on_before_its_rename_was_handled_keeps_its_reservation_s_date() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        let reserved = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+        std::fs::write(format!("{dir}/quick.bin.crdownload"), b"").unwrap();
+        downloads.events().unwrap();
+        downloads.tracked.iter_mut().for_each(|t| t.since = reserved);
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.q"), b"whole").unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.q"), format!("{dir}/quick.bin.crdownload")).unwrap();
+        std::fs::rename(format!("{dir}/quick.bin.crdownload"), format!("{dir}/quick.bin")).unwrap();
+        downloads.events().unwrap();
+        let since = downloads.tracked.iter().find_map(|t| match &t.phase {
+            Phase::Streaming(s) if s.shown == "quick.bin" => Some(t.since),
+            _ => None,
+        });
+        assert_eq!(since, Some(reserved));
+        assert!(downloads.reserved.is_empty(), "its record went once it arrived");
+
+        // Found again by recovery after lost events under its in-progress name, then moved on before that rename was
+        // handled: dated from the launcher's start all the same.
+        downloads.started = Instant::now().checked_sub(Duration::from_secs(600)).unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.r"), b"partial").unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.r"), format!("{dir}/recovered.bin.crdownload")).unwrap();
+        downloads.overflowed().unwrap();
+        std::fs::rename(format!("{dir}/recovered.bin.crdownload"), format!("{dir}/recovered.bin")).unwrap();
+        downloads.events().unwrap();
+        let since = downloads.tracked.iter().find_map(|t| match &t.phase {
+            Phase::Streaming(s) if s.shown == "recovered.bin" => Some(t.since),
+            _ => None,
+        });
+        assert_eq!(since, Some(downloads.started));
+
+        // Cancelled instead: deleted under its in-progress name, it leaves no date for a later download of that name.
+        std::fs::write(format!("{dir}/gone.bin.crdownload"), b"").unwrap();
+        downloads.events().unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.g"), b"partial").unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.g"), format!("{dir}/gone.bin.crdownload")).unwrap();
+        std::fs::remove_file(format!("{dir}/gone.bin.crdownload")).unwrap();
+        downloads.events().unwrap();
+        assert!(downloads.reserved.is_empty(), "no date left for a later download of that name");
+
+        // With no room to record it, the session ends rather than date it anew.
+        for n in 0..MAX_TRACKED {
+            downloads.reserved.insert(CString::new(format!("old {n}.pdf")).unwrap(), Instant::now());
+        }
+        std::fs::write(format!("{dir}/full.bin.crdownload"), b"").unwrap();
+        downloads.events().unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.h"), b"whole").unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.h"), format!("{dir}/full.bin.crdownload")).unwrap();
+        std::fs::rename(format!("{dir}/full.bin.crdownload"), format!("{dir}/full.bin")).unwrap();
+        assert_eq!(
+            downloads.events(),
+            Err(format!("downloads: more than {MAX_TRACKED} reservations no longer followed"))
+        );
+    }
+
+    /// A download discarded already (refused, an earlier lease's) and found again by its final name after lost events
+    /// is removed when its rename is handled, never streamed again as a new one.
+    #[test]
+    fn a_discarded_download_found_after_lost_events_stays_discarded() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.d"), b"refused").unwrap();
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.d"), format!("{dir}/refused.bin.crdownload")).unwrap();
+        downloads.events().unwrap();
+        let i = downloads.by_name(c"refused.bin.crdownload").unwrap();
+        downloads.tracked[i].phase = Phase::Discarding;
+        std::fs::rename(format!("{dir}/refused.bin.crdownload"), format!("{dir}/refused.bin")).unwrap();
+        downloads.overflowed().unwrap();
+        downloads.events().unwrap();
+        assert!(!downloads.tracked.iter().any(|t| matches!(t.phase, Phase::Streaming(_))), "streamed again");
+        assert!(!std::path::Path::new(&format!("{dir}/refused.bin")).exists(), "removed once complete");
+
+        // Its last rename lost with the rest: recovery itself removes it.
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.e"), b"refused too").unwrap();
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.e"), format!("{dir}/lost.bin.crdownload")).unwrap();
+        downloads.events().unwrap();
+        let i = downloads.by_name(c"lost.bin.crdownload").unwrap();
+        downloads.tracked[i].phase = Phase::Discarding;
+        std::fs::rename(format!("{dir}/lost.bin.crdownload"), format!("{dir}/lost.bin")).unwrap();
+        // So is one whose own name ends as an in-progress one would.
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.f"), b"refused, oddly named").unwrap();
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.f"), format!("{dir}/odd.crdownload.crdownload")).unwrap();
+        downloads.events().unwrap();
+        let i = downloads.by_name(c"odd.crdownload.crdownload").unwrap();
+        downloads.tracked[i].phase = Phase::Discarding;
+        std::fs::rename(format!("{dir}/odd.crdownload.crdownload"), format!("{dir}/odd.crdownload")).unwrap();
+        downloads.overflowed().unwrap();
+        assert!(!std::path::Path::new(&format!("{dir}/lost.bin")).exists(), "removed by recovery");
+        assert!(!std::path::Path::new(&format!("{dir}/odd.crdownload")).exists(), "removed by recovery too");
+        assert!(downloads.reserved.is_empty(), "no date left for a later download of those names");
+    }
+
+    /// A download moved out of this directory before it was complete fails once its move could not still name it
+    /// again: its writer's close would never be seen here.
+    #[test]
+    fn a_download_moved_out_before_it_was_complete_fails() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        std::fs::create_dir(format!("{dir}/elsewhere")).unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.m"), b"partial").unwrap();
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.m"), format!("{dir}/moved.bin.crdownload")).unwrap();
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/moved.bin.crdownload"), format!("{dir}/elsewhere/moved.bin.crdownload"))
+            .unwrap();
+        downloads.events().unwrap();
+        downloads.tick().unwrap();
+        let i = downloads.tracked.iter().position(|t| matches!(t.phase, Phase::Streaming(_))).unwrap();
+        downloads.tracked[i].unnamed = Instant::now().checked_sub(TEMPORARY_FOR);
+        downloads.tick().unwrap();
+        assert!(!downloads.tracked.iter().any(|t| matches!(t.phase, Phase::Streaming(_))), "it failed");
+    }
+
+    /// A deleted file holds no place a newer file needs, even before the next tick lets go of it.
+    #[test]
+    fn a_deleted_file_makes_room_at_once() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        for n in 0..MAX_TRACKED {
+            std::fs::write(format!("{dir}/{n}.pdf"), b"").unwrap();
+        }
+        downloads.events().unwrap();
+        std::fs::remove_file(format!("{dir}/0.pdf")).unwrap();
+        std::fs::write(format!("{dir}/newer.pdf"), b"").unwrap();
+        downloads.events().unwrap();
+        assert!(downloads.by_name(c"newer.pdf").is_some());
+    }
+
+    /// A temporary file renamed over its `.crdownload` reservation before either creation was handled is streamed as
+    /// it is written, as any download is.
+    #[test]
+    fn a_download_renamed_before_its_creation_was_handled_still_streams() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        std::fs::write(format!("{dir}/fast.bin.crdownload"), b"").unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.f"), b"partial").unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.f"), format!("{dir}/fast.bin.crdownload")).unwrap();
+        downloads.events().unwrap();
+        assert!(
+            downloads.tracked.iter().any(|t| matches!(&t.phase, Phase::Streaming(s) if s.shown == "fast.bin")),
+            "streamed while it is written"
+        );
+    }
+
+    /// A reservation a save replaces dates it without taking another's record's place, however many are kept, and
+    /// even when its name holds nothing any more by then.
+    #[test]
+    fn a_save_replacing_its_reservation_forgets_no_other_s_date() {
+        let scratch = crate::Scratch::new("downloads");
+        let dir = scratch.path();
+        let mut downloads = watched(dir);
+        for n in 0..MAX_TRACKED {
+            downloads.reserved.insert(CString::new(format!("old {n}.pdf")).unwrap(), Instant::now());
+        }
+        std::fs::write(format!("{dir}/new.pdf"), b"").unwrap();
+        std::fs::write(format!("{dir}/moved on.pdf"), b"").unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.a"), b"a save").unwrap();
+        std::fs::write(format!("{dir}/.org.chromium.Chromium.b"), b"another").unwrap();
+        downloads.events().unwrap();
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.a"), format!("{dir}/new.pdf")).unwrap();
+        // One whose name holds nothing any more once its move is handled.
+        std::fs::rename(format!("{dir}/.org.chromium.Chromium.b"), format!("{dir}/moved on.pdf")).unwrap();
+        std::fs::remove_file(format!("{dir}/moved on.pdf")).unwrap();
+        downloads.events().unwrap();
+        assert_eq!(downloads.reserved.len(), MAX_TRACKED, "no record made room");
     }
 
     #[test]

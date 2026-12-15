@@ -184,8 +184,10 @@ The browser and the display share only a tmpfs directory holding the browser's W
   the copy, and the person's clipboard where their browser lets a page write it (a button offers it otherwise); the
   client never reads the person's clipboard. [Security](security.md#boundaries) (Clipboard) gives the checks, and
   [architecture](architecture.md#the-input-path) the code path.
-- **Downloads**: a file the page downloads reaches the person holding control as soon as it starts, of any size, in
-  their own browser's download manager, with its size when Chrome knows it; a cut download never shows as complete.
+- **Downloads**: a file the page downloads after the person holding control first pressed a key or a button, pasted or dropped in it
+  reaches them as soon as it starts, of any size, in their own browser's download manager, with its size when Chrome
+  knows it; a cut download never shows as complete. What the agent's work started never reaches a person taking
+  control: it ends with the agent's lease.
   While the person falls behind, the browser's tmpfs (256 MiB, the safety bound) holds a few tens of MiB of it, and at
   most 4 MiB of it wait in the admin application. [Security](security.md#boundaries) (Downloads) gives the checks, and
   [architecture](architecture.md#the-download-path) the code path.

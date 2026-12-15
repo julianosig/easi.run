@@ -69,11 +69,6 @@
   "copy.done": "クリップボードにコピーしました",
   "copy.offer": "ページがコピーした内容をコピー",
   "demos": "デモ",
-  "download.downloading": "ダウンロード中（ブラウザーのダウンロードを確認してください）",
-  "download.failed": "失敗",
-  "download.saved": "完了",
-  "download.starting": "開始中",
-  "downloads": "ダウンロード",
   "end.left": "退出しました。そのブラウザーは、中のデータもすべて含めて削除されます。",
   "end.lost": "接続が切れました。利用時間はサーバー上で進み続け、自動的に終了します。",
   "end.moved": "別の場所で開かれました。デモを別のタブまたはブラウザーで開いたため、このブラウザーは閉じられました。",
@@ -124,7 +119,6 @@
   "timeLeft": {
     "other": "残り{count}秒"
   },
-  "transfer.detail": "{size} · {state}",
   "uploadFailed.file": "{name} のアップロードに失敗しました",
   "uploadFailed.files": {
     "other": "{count} 件のファイルのアップロードに失敗しました"

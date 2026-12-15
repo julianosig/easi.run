@@ -315,11 +315,12 @@ impl Viewers {
         })
     }
 
-    /// Sends the end of a transfer the viewer `conn` started (a download it receives is gone) to it alone, whatever its
-    /// queue holds: it waits on it and may ask for nothing more, so it is never dropped, and since its queue can pass
-    /// [`CONTROL_LIMIT`] without it asking (a costly refresh on top of notices), it never disconnects the viewer
-    /// either. There is one per transfer the viewer started, so nobody else can make more of them; nor does it need a
-    /// first configuration, since a download offered before one may be started and end before it too.
+    /// Sends the end of a transfer the viewer `conn` started or was offered (a download it receives or lists is gone) to
+    /// it alone, whatever its queue holds: it waits on it and may ask for nothing more, so it is never dropped, and
+    /// since its queue can pass [`CONTROL_LIMIT`] without it asking (a costly refresh on top of notices), it never
+    /// disconnects the viewer either. There is one per transfer started, offer queued (an offer itself is a notice) or
+    /// first read of a download already gone, so nobody else can make more of them; nor does it need a first configuration, since a download offered before
+    /// one may be started and end before it too.
     pub fn send_end_to(&self, conn: u64, message: &Message) -> bool {
         self.send_with(conn, |mailbox, out| send(out, mailbox, message))
     }
@@ -333,8 +334,8 @@ impl Viewers {
         })
     }
 
-    /// Sends a small message the viewer `conn` did not ask for (a download offered, or gone before anyone received it,
-    /// a file chooser opened or closed: what the browser's launcher starts) to it alone, unless [`NOTICE_BUDGET`] bytes
+    /// Sends a small message the viewer `conn` did not ask for (a download offered, a file chooser opened or closed:
+    /// what the browser's launcher starts) to it alone, unless [`NOTICE_BUDGET`] bytes
     /// already wait for it; false when it did not go. It never disconnects the viewer, so the launcher cannot end a
     /// holder's connection, and with it the lease, by sending notices faster than the person's link takes them. It needs
     /// no first configuration: a lease granted on connecting offers the unread downloads at once, and none waits for one.
@@ -579,7 +580,7 @@ fn reader(
             // The agent's files link: revocations, and the file messages of a holder, and nothing else.
             if files_only {
                 match link {
-                    Link::Relay(message) if agent_file_message(&message) => {
+                    Link::Relay(message) if message.is_file_transfer() => {
                         if events.send(Event::Input { conn, message }).is_err() {
                             break 'read;
                         }
@@ -725,18 +726,6 @@ fn reader(
     mailbox.close();
     let _ = events.send(Event::Closed { conn });
     let _ = stream.shutdown(std::net::Shutdown::Both);
-}
-
-/// What the agent's files link may send: a holder's file messages, never other input.
-fn agent_file_message(message: &Message) -> bool {
-    matches!(
-        message,
-        Message::FileRead { .. }
-            | Message::FileCancel { .. }
-            | Message::UploadStart { .. }
-            | Message::UploadData { .. }
-            | Message::FileChoose { .. }
-    )
 }
 
 /// Handles one relayed client message; false closes the connection.

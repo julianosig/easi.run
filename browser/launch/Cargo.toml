@@ -9,7 +9,7 @@ publish.workspace = true
 affinity = { path = "../../affinity" }
 display-protocol = { path = "../../protocol" }
 locale = { path = "../../locale" }
-rustix = { version = "1", features = ["event", "fs", "net", "pipe", "process", "thread"] }
+rustix = { version = "1", features = ["event", "fs", "net", "pipe", "process", "thread", "time"] }
 serde_json = "1"
 sha2 = "0.11"
 tar = { version = "0.4", default-features = false }

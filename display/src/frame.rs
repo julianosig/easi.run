@@ -100,8 +100,7 @@ pub fn render(state: &mut State) {
 fn present_feedback(state: &mut State, scene: &[(WlSurface, crate::compose::Rect)]) {
     use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
     use smithay::wayland::presentation::{PresentationFeedbackCachedState, Refresh};
-    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-    let time = std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32);
+    let time = crate::monotonic();
     let millihertz = state.output.current_mode().map_or(60_000, |mode| mode.refresh.max(1));
     let refresh = Refresh::fixed(std::time::Duration::from_secs_f64(1000.0 / f64::from(millihertz)));
     state.presentation_seq += 1;

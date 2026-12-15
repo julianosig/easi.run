@@ -69,11 +69,6 @@
   "copy.done": "클립보드에 복사했어요",
   "copy.offer": "페이지가 복사한 내용 복사",
   "demos": "데모",
-  "download.downloading": "다운로드 중 (브라우저의 다운로드 목록을 확인하세요)",
-  "download.failed": "실패",
-  "download.saved": "완료",
-  "download.starting": "시작 중",
-  "downloads": "다운로드",
   "end.left": "나가셨어요. 이 브라우저는 안의 모든 내용과 함께 삭제되고 있어요.",
   "end.lost": "연결이 끊겼어요. 남은 시간은 서버에서 계속 흐르며 자동으로 끝나요.",
   "end.moved": "다른 곳에서 열렸어요. 데모를 다른 탭이나 브라우저에서 여셔서 이 세션은 닫혔어요.",
@@ -124,7 +119,6 @@
   "timeLeft": {
     "other": "{count}초 남음"
   },
-  "transfer.detail": "{size} · {state}",
   "uploadFailed.file": "{name} 업로드에 실패했어요",
   "uploadFailed.files": {
     "other": "{count}개 파일 업로드에 실패했어요"

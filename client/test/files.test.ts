@@ -100,3 +100,13 @@ test('after 32 finished downloads, a new one still makes room', () => {
   assert.equal(list().length, 32);
   assert.equal(list().at(-1), 'f33:starting');
 });
+
+test('with 32 unfinished downloads, one more is taken for the moment its older one takes to go', () => {
+  const { downloads, list } = setup();
+  for (let file = 1; file <= 34; file++) downloads.offer(offer(file));
+  assert.equal(list().length, 33);
+  assert.equal(list().at(-1), 'f33:starting');
+  downloads.gone({ type: 'file-gone', leaseEpoch: 3, file: 1 });
+  assert.equal(list().length, 32, 'back within the bound once the older one went');
+  assert.equal(list()[0], 'f2:starting');
+});

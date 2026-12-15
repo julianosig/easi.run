@@ -69,11 +69,6 @@
   "copy.done": "Disalin ke papan klip Anda",
   "copy.offer": "Salin yang disalin halaman",
   "demos": "Demo",
-  "download.downloading": "mengunduh (lihat unduhan peramban Anda)",
-  "download.failed": "gagal",
-  "download.saved": "selesai",
-  "download.starting": "memulai",
-  "downloads": "Unduhan",
   "end.left": "Anda keluar. Peramban tersebut sedang dihapus beserta semua isinya.",
   "end.lost": "Koneksi terputus. Waktu Anda tetap berjalan di server dan berakhir dengan sendirinya.",
   "end.moved": "Dibuka di tempat lain. Anda membuka demo di tab atau peramban lain, sehingga peramban ini ditutup.",
@@ -124,7 +119,6 @@
   "timeLeft": {
     "other": "{count} detik tersisa"
   },
-  "transfer.detail": "{size} · {state}",
   "uploadFailed.file": "Pengunggahan {name} gagal",
   "uploadFailed.files": {
     "other": "Pengunggahan {count} berkas gagal"

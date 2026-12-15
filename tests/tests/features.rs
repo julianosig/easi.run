@@ -53,8 +53,8 @@ async fn with_downloads_off_a_file_the_page_saves_is_never_offered_and_recording
     assert_eq!((&features["downloads"], &features["recording"]), (&json!(false), &json!(false)), "{features}");
     assert_eq!(features["clipboard"], json!(true), "{features}");
     // The click saves through the page's save dialog, and the page notes how that ended (a click before the page is
-    // live does nothing; the agent reads the page once control is back, and the person then holds it again, so a
-    // download still waiting would be offered to them).
+    // live does nothing; the agent reads the page once control is back, and the person then holds it again). Every
+    // offer made to the person, in either of their leases, is seen.
     // A save Chrome refused for want of the click's user activation never reached the download path: the page tries
     // it again at the next click.
     let tried =

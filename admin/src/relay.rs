@@ -56,32 +56,17 @@ const CREDIT_EVERY: u64 = FILE_WINDOW / 4;
 const AGENT_POINTER_EVERY: Duration = Duration::from_millis(100);
 use display_protocol::keys::{
     BACKSPACE as KEY_BACKSPACE, DELETE as KEY_DELETE, DOWN as KEY_DOWN, END as KEY_END, ENTER as KEY_ENTER,
-    ESC as KEY_ESC, HOME as KEY_HOME, INSERT as KEY_INSERT, LEFT as KEY_LEFT, LEFTALT as KEY_LEFTALT,
-    LEFTCTRL as KEY_LEFTCTRL, LEFTMETA as KEY_LEFTMETA, LEFTSHIFT as KEY_LEFTSHIFT, PAGEDOWN as KEY_PAGEDOWN,
-    PAGEUP as KEY_PAGEUP, RIGHT as KEY_RIGHT, RIGHTSHIFT as KEY_RIGHTSHIFT, TAB as KEY_TAB, UP as KEY_UP,
+    ESC as KEY_ESC, HOME as KEY_HOME, INSERT as KEY_INSERT, LEFT as KEY_LEFT, MODIFIERS, PAGEDOWN as KEY_PAGEDOWN,
+    PAGEUP as KEY_PAGEUP, RIGHT as KEY_RIGHT, TAB as KEY_TAB, UP as KEY_UP,
 };
-const KEY_RIGHTCTRL: u16 = 97;
-const KEY_RIGHTALT: u16 = 100;
-const KEY_RIGHTMETA: u16 = 126;
 const KEY_KPENTER: u16 = 96;
 /// The keypad from 7 to its decimal point: whether one moves the cursor or types depends on the remote Num Lock.
 const KEYPAD: std::ops::RangeInclusive<u16> = 71..=83;
-/// The modifier keys the typed-run record follows: bit `i` of [`Modifiers`] is `MODIFIERS[i]` held. Shift (the first
-/// two) picks a key's character; Ctrl, Alt or Meta held make a key press a shortcut.
-const MODIFIERS: [u16; 8] = [
-    KEY_LEFTSHIFT,
-    KEY_RIGHTSHIFT,
-    KEY_LEFTCTRL,
-    KEY_RIGHTCTRL,
-    KEY_LEFTALT,
-    KEY_RIGHTALT,
-    KEY_LEFTMETA,
-    KEY_RIGHTMETA,
-];
 
 /// The modifier keys one viewer holds down, at the lease epoch they were pressed under. The display releases every
 /// key at a lease change (grant, give-back, a lost holder, a takeover; each one moves the epoch on), and the release
-/// never comes from the viewer: input at a new epoch starts with every key up, here too.
+/// never comes from the viewer: input at a new epoch starts with every key up, here too. Bit `i` is `MODIFIERS[i]` held:
+/// Shift (the first two) picks a key's character; Ctrl, Alt or Meta held make a key press a shortcut.
 #[derive(Default)]
 struct Modifiers(u8, u32);
 
@@ -1010,6 +995,10 @@ fn key_down(redactions: &mut Redactions, held: &Modifiers, code: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use display_protocol::keys::{
+        LEFTALT as KEY_LEFTALT, LEFTCTRL as KEY_LEFTCTRL, LEFTSHIFT as KEY_LEFTSHIFT, RIGHTCTRL as KEY_RIGHTCTRL,
+        RIGHTSHIFT as KEY_RIGHTSHIFT,
+    };
 
     /// A client that stopped reading: nothing it is sent ever goes out.
     struct Stuck;

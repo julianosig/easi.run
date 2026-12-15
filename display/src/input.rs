@@ -333,21 +333,34 @@ pub fn person_input(state: &mut State, conn: u64, message: Message) {
     state.typing.behind.push_back((conn, message));
 }
 
+/// Whether `message`, from the person holding control, can ask the page for a download (a press of a key other than a
+/// modifier or a lock, or of a button, composed text, a paste, a drop): from then on, a download that begins may be
+/// theirs. A modifier or lock alone asks nothing, and a trackpad's pinch comes as a Control press.
+fn asks_the_page(message: &Message) -> bool {
+    use display_protocol::{KeyKind, PointerKind};
+    match message {
+        Message::Key { kind: KeyKind::Down, code, .. } => {
+            *code <= keys::MAX && !keys::MODIFIERS.contains(code) && !keys::LOCKS.contains(code)
+        }
+        Message::Key { kind: KeyKind::Text, .. }
+        | Message::Pointer { kind: PointerKind::Down, .. }
+        | Message::Clipboard { .. }
+        | Message::FileDrop { .. } => true,
+        _ => false,
+    }
+}
+
 fn apply_person_input(state: &mut State, conn: u64, message: Message) {
     use display_protocol::{KeyKind, PointerKind};
     let Some(epoch) = message.lease_epoch() else { return };
-    let file = matches!(
-        message,
-        Message::FileRead { .. }
-            | Message::FileCancel { .. }
-            | Message::UploadStart { .. }
-            | Message::UploadData { .. }
-            | Message::FileChoose { .. }
-    );
-    let held = if file { state.lease.holds_files(conn, epoch) } else { state.lease.holds(conn, epoch) };
+    let held =
+        if message.is_file_transfer() { state.lease.holds_files(conn, epoch) } else { state.lease.holds(conn, epoch) };
     if !held {
         tracing::warn!(conn, epoch, current = state.lease.epoch, "refused input from a connection without the lease");
         return;
+    }
+    if asks_the_page(&message) {
+        crate::files::person_acted(state);
     }
     match message {
         Message::Pointer { kind, button, x, y, .. } => {
@@ -953,8 +966,26 @@ pub fn keymap_with(base: &str, c: char) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LINE_BUDGET, MAX_STALL, TYPING_BUDGET, may_wait};
+    use super::{LINE_BUDGET, MAX_STALL, TYPING_BUDGET, asks_the_page, may_wait};
+    use display_protocol::{KeyKind, Message, PointerKind, keys};
     use std::time::Duration;
+
+    /// Only what can ask the page for something counts as the person's first action: a modifier or a lock key alone,
+    /// a release, a move or a wheel never do.
+    #[test]
+    fn only_a_press_that_can_ask_the_page_counts_as_an_action() {
+        let key = |kind, code| Message::Key { lease_epoch: 1, kind, code, text: String::new() };
+        let pointer = |kind| Message::Pointer { lease_epoch: 1, kind, button: 0, x: 1, y: 1 };
+        assert!(asks_the_page(&key(KeyKind::Down, keys::ENTER)));
+        assert!(asks_the_page(&pointer(PointerKind::Down)));
+        assert!(asks_the_page(&Message::Clipboard { lease_epoch: 1, text: "a".into() }));
+        for code in keys::MODIFIERS.into_iter().chain(keys::LOCKS) {
+            assert!(!asks_the_page(&key(KeyKind::Down, code)), "{code} alone");
+        }
+        assert!(!asks_the_page(&key(KeyKind::Up, keys::ENTER)));
+        assert!(!asks_the_page(&pointer(PointerKind::Move)));
+        assert!(!asks_the_page(&Message::Wheel { lease_epoch: 1, x: 1, y: 1, dx: 0, dy: 1 }));
+    }
 
     #[test]
     fn an_agent_s_text_waits_for_a_window_that_reads_slowly_by_the_clock_and_never_past_its_line_s_time() {

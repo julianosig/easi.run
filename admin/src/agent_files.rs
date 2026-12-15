@@ -28,7 +28,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use display_protocol::frame::Link;
-use display_protocol::{FILE_CHUNK, FILE_WINDOW, MAX_CHOSEN, MAX_FILE_NAME, MAX_UPLOAD, Message};
+use display_protocol::{FILE_CHUNK, FILE_WINDOW, MAX_CHOSEN, MAX_DOWNLOADS, MAX_FILE_NAME, MAX_UPLOAD, Message};
 use display_protocol::{UPLOAD_CHUNK, UPLOAD_WINDOW};
 use futures_util::StreamExt;
 use rand::Rng;
@@ -48,8 +48,6 @@ const TICKET_FOR: Duration = Duration::from_secs(300);
 /// Asks waiting at once, and unused file URLs, per session; past the URLs' bound the oldest goes.
 const MAX_ASKS: usize = 4;
 const MAX_TICKETS: usize = 8;
-/// Downloads remembered as offered, as many as the display keeps.
-const MAX_OFFERS: usize = 16;
 /// Pieces of a download waiting for its response: the display sends at most [`FILE_WINDOW`] past the credit.
 const PIECES: usize = (FILE_WINDOW / FILE_CHUNK as u64) as usize + 2;
 /// Credit is granted again once the response took this much more.
@@ -344,7 +342,9 @@ fn heard(session: &Session, message: Message) {
     match message {
         Message::FileOffer { file, size, name, .. } => {
             files.offers.retain(|o| o.file != file);
-            if files.offers.len() >= MAX_OFFERS {
+            // The display says which ones go (`FileGone`, behind any end still queued): this only bounds what a
+            // display that never says so could make the admin keep.
+            if files.offers.len() >= 2 * MAX_DOWNLOADS {
                 files.offers.remove(0);
             }
             session

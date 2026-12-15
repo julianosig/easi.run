@@ -181,25 +181,38 @@ event.
 
 **Downloads.** The display never opens a path the browser can write: the browser's launcher streams each download over
 one end of a Unix stream socket pair, which the display checks (a Unix stream socket) and reads only with
-`MSG_DONTWAIT`, a flag of each call, so the launcher cannot make the compositor block. The files global is granted
-once, to the launcher, before Chrome starts, and never on the agent's socket. What the launcher tells the holder
-unasked (a download offered or gone, a file chooser opened or closed) is dropped while the holder's queue is full,
-never ending the holder's connection, and so never its control. A download goes only to the connection
-holding control, at its lease epoch, checked by the display and again by the admin; the admin gives that viewer a
-single-use 256-bit ticket, and its download endpoint answers only the same login while that viewer still holds control
-at that epoch (the cookie is `SameSite=Strict`, and a `Sec-Fetch-Site` other than `same-origin` is refused), checks
-the lease and the login again before every piece, and errors instead of ending cleanly when anything is cut, so the person's browser
-never keeps a partial file as complete (`files::a_download_reaches_the_holder_byte_exact_and_nobody_else`,
-`files::a_download_fails_when_control_moves_and_is_not_offered_to_the_next_holder`). The response is an `attachment`
-of `application/octet-stream`, `no-store`, never rendered by the admin's origin (`admin/src/api.rs`). The person gets
-exactly the bytes of Chrome's final file or a failed download, never a mix of two of its writing sessions. The size comes from the
-launcher's own DevTools pipe (`--remote-debugging-pipe`, descriptors only Chrome inherits). On it the launcher
-enables only the `Page` domain of each page, for its download events, and opens the `https` page the display asks
-for in a tab of its own, closing the others; it never changes Chrome's download handling. A wrong size can only fail
-that download, since the response's last piece waits for the confirmed end. Inspecting pages needs
-`DeveloperToolsAvailability` 1; the DevTools frontend stays refused by policy
-(`security::devtools_shortcuts_open_nothing`), and without DevTools mode no other client has an endpoint. The browser's tmpfs stays the
-memory bound; the forwarder only paces Chrome's network to the person
+`MSG_DONTWAIT`, a flag of each call, so the launcher cannot make the compositor block. The files global is granted once,
+to the launcher, before Chrome starts, and never on the agent's socket. What the launcher tells the holder unasked (a
+download offered, a file chooser opened or closed) is dropped while the holder's queue is full, never ending the
+holder's connection, and so never its control; a download whose offer could not be queued is refused, and the end of one
+that was (`file-gone`) is never dropped, one per offer queued or first read of one already gone. A download goes only to
+the connection holding control, at its lease epoch, checked by the display and again by the admin, and only when it
+began in that lease, as the launcher dates it (`download_began`), and, for a person, after their first press of a key
+other than a modifier or lock, or of a button, paste or drop in it (the browser starts writing a download only once its
+response begins): one the agent's work started ends with the agent's lease, and one beginning in the person's lease
+before they did anything is refused, so neither reaches them. Nothing in the browser ties a download to the click that
+asked for it, so one the agent asked for whose response begins only after the person's first press is taken as theirs
+(asking before every download would close that, at a click each time). The launcher dates a download from its file's
+birth time, or that of the name reserved for it, which renames keep, taken a coarse clock tick (10 ms) late, so a
+person's own download Chromium begins within a tick of their press stays theirs (one the agent's work began within those
+10 ms before the person's first press may pass for theirs); where the file system keeps none (tmpfs on older kernels,
+such as Linux 5.15), from when it handles the file's creation, milliseconds later unless the launcher stalls across a
+takeover and the person's first press; the admin gives that viewer a single-use 256-bit ticket, and its download
+endpoint answers only the same login while that viewer still holds control at that epoch (the cookie is
+`SameSite=Strict`, and a `Sec-Fetch-Site` other than `same-origin` is refused), checks the lease and the login again
+before every piece, and errors instead of ending cleanly when anything is cut, so the person's browser never keeps a
+partial file as complete (`files::a_download_reaches_the_holder_byte_exact_and_nobody_else`,
+`files::a_download_fails_when_control_moves_and_is_not_offered_to_the_next_holder`,
+`files::exclusive::the_agent_s_download_never_reaches_a_person_taking_control_and_ends_with_its_lease`). The response is
+an `attachment` of `application/octet-stream`, `no-store`, never rendered by the admin's origin (`admin/src/api.rs`).
+The person gets exactly the bytes of Chrome's final file or a failed download, never a mix of two of its writing
+sessions. The size comes from the launcher's own DevTools pipe (`--remote-debugging-pipe`, descriptors only Chrome
+inherits). On it the launcher enables only the `Page` domain of each page, for its download events, and opens the
+`https` page the display asks for in a tab of its own, closing the others; it never changes Chrome's download handling.
+A wrong size can only fail that download, since the response's last piece waits for the confirmed end. Inspecting pages
+needs `DeveloperToolsAvailability` 1; the DevTools frontend stays refused by policy
+(`security::devtools_shortcuts_open_nothing`), and without DevTools mode no other client has an endpoint. The browser's
+tmpfs stays the memory bound; the forwarder only paces Chrome's network to the person
 (`files::a_download_far_larger_than_the_browsers_memory_streams_at_the_persons_pace`). Chrome still blocks dangerous
 file types.
 

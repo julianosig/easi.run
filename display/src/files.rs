@@ -5,9 +5,10 @@
 //! download streams in on a Unix stream socket the launcher writes as Chromium writes the file; the display only ever
 //! reads it with `MSG_DONTWAIT` (a flag of the call, not of the shared description, so the launcher cannot make the
 //! compositor block), holds at most one piece of it, and reads only as far as its receiver granted credit: the
-//! person's own browser, through the admin application's download endpoint, at their own pace. Downloads go to the
-//! person holding control, at that lease epoch; one nobody started receiving is offered to the next holder, one being
-//! received ends with the lease.
+//! person's own browser, through the admin application's download endpoint, at their own pace. A download belongs to the
+//! control lease it started in, as the launcher dates it: the person holding control then, at that lease epoch, or the
+//! agent while nobody did. It is offered to nobody else, and ends with that lease, received or not: what the agent's
+//! work started never reaches a person who takes control after it.
 
 use std::collections::HashMap;
 use std::os::fd::{AsFd, OwnedFd};
@@ -39,8 +40,8 @@ pub mod protocol {
 
 use protocol::easi_files_v1::{self, EasiFilesV1};
 
-/// Downloads known at once; past it the oldest one nobody receives goes.
-const MAX_STREAMS: usize = 16;
+/// Downloads known at once (see [`display_protocol::MAX_DOWNLOADS`]).
+const MAX_STREAMS: usize = display_protocol::MAX_DOWNLOADS;
 /// How often a download being received is read again while it waits on what no event announces (room in its viewer's
 /// queue, the launcher's end_download). One out of credit waits for credit, one whose source has nothing yet for its
 /// socket.
@@ -53,14 +54,47 @@ const END_WITHIN: Duration = Duration::from_secs(10);
 
 pub struct FilesGlobal;
 
+/// The control lease a download belongs to: the person's connection holding control (none while the agent has it),
+/// and the lease epoch.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Owner {
+    holder: Option<u64>,
+    epoch: u32,
+}
+
+/// The lease now. The agent's is one lease whatever its epoch: the admin grants it its own epoch at the start, and
+/// what the agent's work began is the agent's until a person takes control (which ends it).
+fn lease_now(state: &State) -> Owner {
+    Owner { holder: state.lease.holder, epoch: if state.lease.holder.is_some() { state.lease.epoch } else { 0 } }
+}
+
+/// Whether a download of the browser that began at `began` is the current lease's (a person's or the agent's). It
+/// began in that lease; and a person's began after they first acted in it (see [`person_acted`]): the browser starts
+/// writing a download only once its response began, which can be long after the click that asked for it, so one that
+/// comes before the person did anything is the previous holder's (most often the agent's) and is nobody's now.
+fn belongs(files: &Files, began: Duration) -> bool {
+    files.lease_since.is_none_or(|since| since <= began)
+        && (files.lease.holder.is_none() || files.acted.is_some_and(|acted| acted <= began))
+}
+
+/// The person holding control pressed a key or a button, pasted or dropped: downloads that begin from now on may be
+/// theirs.
+pub fn person_acted(state: &mut State) {
+    state.files.acted.get_or_insert_with(crate::monotonic);
+}
+
 /// A download: the socket it comes from, and how far the person received it.
 struct Stream {
     /// The launcher's id for it (none for a recording, which the display itself writes), and the person's.
     id: Option<u32>,
     file: u32,
+    /// The lease it belongs to, from its start: offered and given to nobody else, and gone with it.
+    owner: Owner,
     name: String,
     /// The size it was offered with, which it must have.
     offered: Option<u64>,
+    /// Whom its last offer was queued for (a connection and the lease epoch): who hears it is gone, unless a reader.
+    offered_to: Option<(u64, u32)>,
     socket: crate::relay::Held,
     /// Bytes read from the socket and not sent yet: less than one piece.
     piece: Vec<u8>,
@@ -79,12 +113,14 @@ struct Stream {
 }
 
 impl Stream {
-    fn new(id: Option<u32>, file: u32, name: String, offered: Option<u64>, socket: OwnedFd) -> Stream {
+    fn new(id: Option<u32>, file: u32, owner: Owner, name: String, offered: Option<u64>, socket: OwnedFd) -> Stream {
         Stream {
             id,
             file,
+            owner,
             name,
             offered,
+            offered_to: None,
             socket: crate::relay::Held::new(socket),
             piece: Vec::with_capacity(FILE_CHUNK),
             sent: 0,
@@ -133,6 +169,13 @@ pub struct Files {
     pub browser: Option<u32>,
     streams: Vec<Stream>,
     next_file: u32,
+    /// The launcher's dating of the download it announces next (`download_began`): its id, and when it began.
+    began: Option<(u32, Duration)>,
+    /// The lease files go to (see [`lease_now`]), when it began (none: when the display started), and when the person
+    /// holding it first acted (see [`person_acted`]), all on the monotonic clock ([`crate::monotonic`]).
+    lease: Owner,
+    lease_since: Option<Duration>,
+    acted: Option<Duration>,
     /// Pages the launcher was asked to open and has not answered for, by the display's own number for them: the
     /// connection and the admin's request number to answer, and when they were asked.
     opening: HashMap<u32, Opening>,
@@ -182,12 +225,27 @@ impl Dispatch2<EasiFilesV1, State> for FilesGlobal {
                     }
                     Ok(()) => {
                         let size = (known != 0).then_some(u64::from(size_hi) << 32 | u64::from(size_lo));
-                        if keep(state, Some(id), data, sanitized(&name), size).is_none() {
+                        // Dated by the launcher right before (`download_began`): one announced late is its lease's. A
+                        // launcher older than the dating can only be taken at its word that it begins now.
+                        let began = match state.files.began.take() {
+                            _ if files.version() < easi_files_v1::REQ_DOWNLOAD_BEGAN_SINCE => Some(crate::monotonic()),
+                            Some((dated, began)) if dated == id => Some(began),
+                            _ => None,
+                        };
+                        if !began.is_some_and(|began| belongs(&state.files, began)) {
+                            tracing::info!("a download that is not the current control lease's; refused");
+                            files.stop_download(id);
+                        } else if keep(state, Some(id), data, sanitized(&name), size).is_none() {
                             files.stop_download(id);
                         }
                     }
                     Err(why) => files.post_error(0u32, format!("a refused download: {why}")),
                 }
+            }
+            easi_files_v1::Request::DownloadBegan { id, nanos_hi, nanos_lo } => {
+                // On the monotonic clock the display reads too.
+                let began = Duration::from_nanos(u64::from(nanos_hi) << 32 | u64::from(nanos_lo));
+                state.files.began = Some((id, began));
             }
             easi_files_v1::Request::EndDownload { id, size_hi, size_lo } => {
                 if let Some(stream) = state.files.streams.iter_mut().find(|s| s.id == Some(id)) {
@@ -278,27 +336,32 @@ pub fn sanitized(name: &str) -> String {
     if out.is_empty() { "download".to_owned() } else { out }
 }
 
-/// Keeps a new download, making room by dropping the oldest one nobody receives, and offers it to the holder; its
-/// file number, or none when there is no room.
+/// Keeps a new download of the current lease, making room by dropping the oldest one nobody receives, and offers it to
+/// where files go now; its file number, or none when there is no room.
 fn keep(state: &mut State, id: Option<u32>, socket: OwnedFd, name: String, size: Option<u64>) -> Option<u32> {
-    if state.files.streams.len() >= MAX_STREAMS {
-        match state.files.streams.iter().position(|s| s.reader.is_none()) {
-            Some(oldest) => gone(state, oldest, true),
-            None => {
-                tracing::info!("no room for a download while others are being received; refused");
-                return None;
-            }
+    // The oldest one nobody receives makes room, once this one is offered.
+    let full = state.files.streams.len() >= MAX_STREAMS;
+    let oldest = state.files.streams.iter().position(|s| s.reader.is_none());
+    if full && oldest.is_none() {
+        tracing::info!("no room for a download while others are being received; refused");
+        return None;
+    }
+    let file = state.files.next_file.wrapping_add(1).max(1);
+    let mut stream = Stream::new(id, file, lease_now(state), name, size, socket);
+    // The agent's, while its files link is not up yet, is offered to it once it is (see [`offer_waiting`]). An offer
+    // dropped (the receiver's queue is full) would leave it to nobody: it is refused instead, and nothing made room.
+    if let Some(to) = state.lease.current() {
+        if !offer(state, to, &stream) {
+            tracing::info!("a download's offer could not be queued; refused");
+            return None;
         }
+        stream.offered_to = Some(to);
     }
-    let files = &mut state.files;
-    files.next_file = files.next_file.wrapping_add(1).max(1);
-    let file = files.next_file;
-    files.streams.push(Stream::new(id, file, name.clone(), size, socket));
-    // An offer that does not go now goes to the next holder (see [`lease_changed`]).
-    if let Some((conn, lease_epoch)) = state.lease.current() {
-        let offer = Message::FileOffer { lease_epoch, file, size, name };
-        state.hub.viewers.send_notice_to(conn, &offer);
+    if full && let Some(oldest) = oldest {
+        gone(state, oldest, true);
     }
+    state.files.next_file = file;
+    state.files.streams.push(stream);
     Some(file)
 }
 
@@ -323,61 +386,86 @@ pub fn fail_recording(state: &mut State, file: u32) {
     }
 }
 
-/// Ends the download at `index`: the person is told it is gone, and the launcher (unless it said so itself) that the
-/// display reads no more of it.
+/// Ends the download at `index`: whoever lists it (its receiver, or else whom it was last offered to) is told it is
+/// gone, and the launcher (unless it said so itself) that the display reads no more of it.
 fn gone(state: &mut State, index: usize, tell_launcher: bool) {
     let stream = state.files.streams.remove(index);
     if tell_launcher && let (Some(launcher), Some(id)) = (&state.files.launcher, stream.id) {
         launcher.stop_download(id);
     }
-    tell_gone(&state.hub.viewers, stream.reader, state.lease.current(), stream.file);
+    tell_gone(&state.hub.viewers, stream.reader.or(stream.offered_to), stream.file);
     // A recording whose download went (cancelled, unread, the lease moved) cannot go on.
     if stream.id.is_none() {
         crate::recording::download_gone(state, stream.file);
     }
 }
 
-/// Tells that `file` is gone: to its receiver, as the end of a transfer it started (its first read), never dropped nor
-/// a reason to disconnect it, since one that consumed all it was sent asks for nothing more and a dropped end would
-/// leave it waiting. Otherwise to `holder`, whom it was offered to, as a notice (the launcher can end downloads as fast
-/// as it starts them): one that missed it hears it again when it asks for the download.
-fn tell_gone(viewers: &Viewers, reader: Option<(u64, u32)>, holder: Option<(u64, u32)>, file: u32) {
-    if let Some((conn, lease_epoch)) = reader {
+/// Tells that `file` is gone to `to`, its receiver or else whom it was offered to: as an end, never dropped nor a
+/// reason to disconnect it, since whoever lists it waits on it (a receiver that consumed all it was sent asks for
+/// nothing more). Each follows an offer that was queued, or answers a first read the viewer sent of one already gone,
+/// so there are never more of them than offers and reads.
+fn tell_gone(viewers: &Viewers, to: Option<(u64, u32)>, file: u32) {
+    if let Some((conn, lease_epoch)) = to {
         viewers.send_end_to(conn, &Message::FileGone { lease_epoch, file });
-    } else if let Some((conn, lease_epoch)) = holder {
-        viewers.send_notice_to(conn, &Message::FileGone { lease_epoch, file });
     }
 }
 
-/// The lease moved: recordings end, whoever was reading them (they hold the previous holder's screen, camera and
-/// microphone); the browser's downloads being received by the previous holder end; the others are offered to the new
-/// holder.
+/// The lease moved, or the agent's files link went: recordings end, whoever was reading them (they hold the previous
+/// holder's screen, camera and microphone); so do the downloads of an earlier lease, received or not, and those being
+/// received where files no longer go; what is left is offered to where files go now.
 pub fn lease_changed(state: &mut State) {
+    let now = lease_now(state);
+    let files = &mut state.files;
+    if files.lease != now {
+        files.lease = now;
+        files.lease_since = Some(crate::monotonic());
+        files.acted = None;
+    }
     // Pages asked for by the previous holder: not theirs to open any more (the launcher's late answers find nothing).
     for (_, o) in std::mem::take(&mut state.files.opening) {
         answer_open(state, o.conn, o.request, false);
     }
-    while let Some(index) = state.files.streams.iter().position(|s| s.id.is_none()) {
-        let stream = state.files.streams.remove(index);
-        tell_gone(&state.hub.viewers, stream.reader, None, stream.file);
-        crate::recording::download_gone(state, stream.file);
-    }
     let current = state.lease.current();
-    while let Some(index) = state.files.streams.iter().position(|s| s.reader.is_some_and(|r| Some(r) != current)) {
+    while let Some(index) = state
+        .files
+        .streams
+        .iter()
+        .position(|s| s.id.is_none() || s.owner != now || s.reader.is_some_and(|r| Some(r) != current))
+    {
         gone(state, index, true);
     }
     offer_waiting(state);
 }
 
-/// Offers every download nobody receives to whoever files go to now (see `Lease::current`).
-pub fn offer_waiting(state: &State) {
-    if let Some((conn, lease_epoch)) = state.lease.current() {
-        for stream in state.files.streams.iter().filter(|s| s.reader.is_none()) {
-            let offer =
-                Message::FileOffer { lease_epoch, file: stream.file, size: stream.offered, name: stream.name.clone() };
-            state.hub.viewers.send_notice_to(conn, &offer);
+/// Offers every download of the lease nobody receives yet to where files go now (see `Lease::current`).
+pub fn offer_waiting(state: &mut State) {
+    let now = lease_now(state);
+    let Some(to) = state.lease.current() else { return };
+    let mut unoffered = Vec::new();
+    for index in 0..state.files.streams.len() {
+        let stream = &state.files.streams[index];
+        if stream.reader.is_some() || stream.owner != now {
+            continue;
+        }
+        if offer(state, to, stream) {
+            state.files.streams[index].offered_to = Some(to);
+        } else {
+            unoffered.push(stream.file);
         }
     }
+    // One whose offer could not be queued would be left to nobody: it goes (told only to whom an earlier offer went).
+    for file in unoffered {
+        if let Some(index) = state.files.streams.iter().position(|s| s.file == file) {
+            gone(state, index, true);
+        }
+    }
+}
+
+/// Offers `stream` to `to` (a connection and the lease epoch); false when the offer could not be queued (the
+/// receiver's queue is full).
+fn offer(state: &State, (conn, lease_epoch): (u64, u32), stream: &Stream) -> bool {
+    let offer = Message::FileOffer { lease_epoch, file: stream.file, size: stream.offered, name: stream.name.clone() };
+    state.hub.viewers.send_notice_to(conn, &offer)
 }
 
 /// Pages waiting for the launcher at once; one waiting past [`PAGE_OPEN_WAIT`] is answered as not opened.
@@ -820,8 +908,14 @@ fn answer_open(state: &State, conn: u64, request: u32, opened: bool) {
 /// The holder consumed `file` up to `offset` (the lease was already checked): more may be sent.
 pub fn read(state: &mut State, conn: u64, file: u32, offset: u64) {
     let epoch = state.lease.epoch;
-    let Some(index) = state.files.streams.iter().position(|s| s.file == file) else {
-        state.hub.viewers.send_control_to(conn, &Message::FileGone { lease_epoch: epoch, file });
+    // Another's download is one this connection does not know: it is left as it is.
+    let now = lease_now(state);
+    let Some(index) = state.files.streams.iter().position(|s| s.file == file && s.owner == now) else {
+        // Credit for one that ended meanwhile is late: its end (or its failure) is already on its way, and a `FileGone`
+        // ahead of it would overtake its last pieces. Only a first read hears it is gone, as an end (see `tell_gone`).
+        if offset == 0 {
+            tell_gone(&state.hub.viewers, Some((conn, epoch)), file);
+        }
         return;
     };
     let stream = &mut state.files.streams[index];
@@ -846,9 +940,12 @@ pub fn read(state: &mut State, conn: u64, file: u32, offset: u64) {
 
 /// The holder no longer wants `file`.
 pub fn cancel(state: &mut State, conn: u64, file: u32) {
-    let epoch = state.lease.epoch;
-    if let Some(index) =
-        state.files.streams.iter().position(|s| s.file == file && s.reader.is_none_or(|r| r == (conn, epoch)))
+    let (epoch, now) = (state.lease.epoch, lease_now(state));
+    if let Some(index) = state
+        .files
+        .streams
+        .iter()
+        .position(|s| s.file == file && s.owner == now && s.reader.is_none_or(|r| r == (conn, epoch)))
     {
         gone(state, index, true);
     }
@@ -1046,14 +1143,17 @@ mod tests {
     #[test]
     fn a_recording_written_whole_waits_for_its_reader_only_so_long() {
         let (socket, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
-        let mut stream = Stream::new(None, 1, "a".into(), None, socket.into());
+        let mut stream = Stream::new(None, 1, Owner { holder: None, epoch: 0 }, "a".into(), None, socket.into());
         assert!(matches!(unread(&mut stream), Next::Unread), "still being written");
         stream.size = Some(10);
         assert!(matches!(unread(&mut stream), Next::Credit(_)), "written: its wait begins");
         stream.waiting = Instant::now().checked_sub(NO_CREDIT_FOR);
         assert!(matches!(unread(&mut stream), Next::Fail), "and ends");
         let (socket, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
-        let mut offered = Stream { size: Some(10), ..Stream::new(Some(1), 1, "a".into(), None, socket.into()) };
+        let mut offered = Stream {
+            size: Some(10),
+            ..Stream::new(Some(1), 1, Owner { holder: None, epoch: 0 }, "a".into(), None, socket.into())
+        };
         offered.waiting = Instant::now().checked_sub(NO_CREDIT_FOR);
         assert!(matches!(unread(&mut offered), Next::Unread), "a page's download waits for the person");
     }
@@ -1061,26 +1161,52 @@ mod tests {
     #[test]
     fn a_download_waits_on_its_receiver_only_so_long() {
         let (socket, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
-        let mut stream = Stream { reader: Some((1, 1)), ..Stream::new(Some(1), 1, "a".into(), None, socket.into()) };
+        let mut stream = Stream {
+            reader: Some((1, 1)),
+            ..Stream::new(Some(1), 1, Owner { holder: None, epoch: 0 }, "a".into(), None, socket.into())
+        };
         assert!(wait_on_receiver(&mut stream).is_some_and(|left| left <= NO_CREDIT_FOR));
         assert!(stream.waiting.is_some(), "the clock starts once it waits on the receiver");
         stream.waiting = Instant::now().checked_sub(NO_CREDIT_FOR);
         assert_eq!(wait_on_receiver(&mut stream), None);
     }
 
-    /// A receiver that consumed all it was sent (here, nothing) asks for nothing more: however many notices fill its
-    /// queue, it hears that its download is gone. One only offered the download misses it and hears it again once it
-    /// asks.
+    /// Whoever lists a download, receiving it or only offered it, hears that it is gone however many notices fill its
+    /// queue: nothing else would end it there.
     #[test]
-    fn a_download_being_received_is_told_it_is_gone_past_the_notices() {
+    fn a_download_is_told_it_is_gone_past_the_notices() {
         let viewers = Viewers::default();
         let mut queued = viewers.never_reading(7);
         let offer = Message::FileOffer { lease_epoch: 1, file: 9, size: None, name: "a".into() };
         while viewers.send_notice_to(7, &offer) {}
         queued();
-        tell_gone(&viewers, Some((7, 1)), Some((7, 1)), 1);
-        tell_gone(&viewers, None, Some((7, 1)), 2);
-        assert_eq!(queued(), [Message::FileGone { lease_epoch: 1, file: 1 }]);
+        tell_gone(&viewers, Some((7, 1)), 1);
+        tell_gone(&viewers, Some((7, 1)), 2);
+        assert_eq!(
+            queued(),
+            [Message::FileGone { lease_epoch: 1, file: 1 }, Message::FileGone { lease_epoch: 1, file: 2 }]
+        );
+    }
+
+    /// A download belongs to the lease it began in, a person's only once they pressed something in it: the agent's,
+    /// even announced late, never reaches a person who took control after it, nor the agent once control came back.
+    #[test]
+    fn a_download_is_the_lease_s_it_began_in_and_a_person_s_only_after_they_acted() {
+        let at = Duration::from_millis;
+        let mut files = Files::default();
+        assert!(belongs(&files, at(5)), "the first lease is the agent's");
+        files.lease = Owner { holder: Some(7), epoch: 1 };
+        files.lease_since = Some(at(10));
+        assert!(!belongs(&files, at(5)), "begun under the agent, announced after the takeover");
+        assert!(!belongs(&files, at(20)), "begun before the person did anything");
+        files.acted = Some(at(30));
+        assert!(!belongs(&files, at(20)), "still begun before they acted");
+        assert!(belongs(&files, at(40)), "begun after their click");
+        files.lease = Owner::default();
+        files.lease_since = Some(at(50));
+        files.acted = None;
+        assert!(!belongs(&files, at(40)), "begun in the person's lease, announced once the agent has control");
+        assert!(belongs(&files, at(60)), "the agent's again");
     }
 
     #[test]

@@ -601,6 +601,37 @@ mod exclusive {
         admin.call(Method::PUT, "/api/agent-files", Some(defaults)).await.expect("the defaults");
     }
 
+    /// A download the agent's click started belongs to the agent's lease: a person taking control is never offered it
+    /// (their browser would fetch it at once), and it ends with that lease, so nobody is offered it once control is
+    /// back with the agent either.
+    #[tokio::test]
+    #[ignore = "needs the bench stack: scripts/e2e.sh"]
+    async fn the_agent_s_download_never_reaches_a_person_taking_control_and_ends_with_its_lease() {
+        let admin = Admin::login().await;
+        let session = admin.create(DOWNLOAD).await;
+        admin.wait_title(&session, "Download").await;
+        click_until(&admin, &session, |files| files["downloads"][0]["id"].as_u64()).await;
+
+        let person = admin.watch(&session, 0).await;
+        person.wait_lease(LeaseHolder::Agent).await;
+        admin.take(&session, &person).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let offered = {
+            let s = person.seen.lock().unwrap();
+            !s.offers.is_empty() || !s.links.is_empty()
+        };
+        assert!(!offered, "the person taking control was offered the agent's download");
+        admin.hand_back(&session, &person).await;
+        person.wait_lease(LeaseHolder::Agent).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let listed = tool(&admin, &session, "list_files", json!({})).await.expect("list_files");
+        assert_eq!(listed["downloads"], json!([]), "the agent's download outlived its lease: {listed}");
+        assert!(person.seen.lock().unwrap().offers.is_empty(), "the person was offered it after all");
+
+        person.close().await;
+        admin.stop(&session).await;
+    }
+
     #[tokio::test]
     #[ignore = "needs the bench stack: scripts/e2e.sh"]
     async fn a_chats_files_go_through_its_own_container_and_their_urls_open_nothing_elsewhere() {

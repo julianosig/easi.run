@@ -299,19 +299,20 @@ pub fn watch(
     }
 }
 
-/// An inotify descriptor told of every file created, moved, opened, closed after writing, or removed in `dir` (a removal
-/// only wakes the loop, to let go of a file nothing else would wake it for), `dir` itself, and the launcher's own
-/// unwatched directory inside it.
-fn watching(dir: &str) -> Result<(OwnedFd, OwnedFd, OwnedFd), String> {
-    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+/// What the downloads directory is watched for: every file created, moved, opened, closed after writing, or removed.
+pub const WATCHED: rustix::fs::inotify::WatchFlags = rustix::fs::inotify::WatchFlags::CREATE
+    .union(rustix::fs::inotify::WatchFlags::MOVED_FROM)
+    .union(rustix::fs::inotify::WatchFlags::MOVED_TO)
+    .union(rustix::fs::inotify::WatchFlags::OPEN)
+    .union(rustix::fs::inotify::WatchFlags::CLOSE_WRITE)
+    .union(rustix::fs::inotify::WatchFlags::DELETE);
+
+/// An inotify descriptor told of what [`WATCHED`] names in `dir` (a removal also lets go of a reservation, and wakes the
+/// loop for a file nothing else would wake it for), `dir` itself, and the launcher's own unwatched directory inside it.
+pub fn watching(dir: &str) -> Result<(OwnedFd, OwnedFd, OwnedFd), String> {
+    use rustix::fs::inotify::{self, CreateFlags};
     let notify = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).map_err(|e| format!("inotify: {e}"))?;
-    let mask = WatchFlags::CREATE
-        | WatchFlags::MOVED_FROM
-        | WatchFlags::MOVED_TO
-        | WatchFlags::OPEN
-        | WatchFlags::CLOSE_WRITE
-        | WatchFlags::DELETE;
-    inotify::add_watch(&notify, dir, mask).map_err(|e| format!("{dir}: {e}"))?;
+    inotify::add_watch(&notify, dir, WATCHED).map_err(|e| format!("{dir}: {e}"))?;
     let dir_fd = rustix::fs::open(dir, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())
         .map_err(|e| format!("{dir}: {e}"))?;
     let aside = ".launcher";

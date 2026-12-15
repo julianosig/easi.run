@@ -191,6 +191,11 @@ fn main() {
     }
 }
 
+/// Now on the monotonic clock (`CLOCK_MONOTONIC`), as the browser's launcher and Wayland's presentation times read it.
+pub fn monotonic() -> std::time::Duration {
+    std::time::Duration::try_from(rustix::time::clock_gettime(rustix::time::ClockId::Monotonic)).unwrap_or_default()
+}
+
 /// The kernel-attested uid of a Unix-socket peer. The peer's pid is 0 when it lives in another PID namespace (another
 /// container), which this tolerates; only the uid is used.
 pub fn peer_uid(stream: &impl std::os::fd::AsFd) -> Option<u32> {

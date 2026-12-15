@@ -71,11 +71,6 @@
   "copy.done": "In deine Zwischenablage kopiert",
   "copy.offer": "Kopieren, was die Seite kopiert hat",
   "demos": "Demos",
-  "download.downloading": "wird heruntergeladen (siehe Downloads deines Browsers)",
-  "download.failed": "fehlgeschlagen",
-  "download.saved": "abgeschlossen",
-  "download.starting": "startet",
-  "downloads": "Downloads",
   "end.left": "Du hast die Sitzung verlassen. Dieser Browser wird samt allem darin gelöscht.",
   "end.lost": "Verbindung verloren. Deine Zeit läuft auf dem Server weiter und endet von selbst.",
   "end.moved": "Woanders geöffnet. Du hast die Demo in einem anderen Tab oder Browser geöffnet, deshalb wurde dieser geschlossen.",
@@ -127,7 +122,6 @@
     "one": "{count} Sekunde übrig",
     "other": "{count} Sekunden übrig"
   },
-  "transfer.detail": "{size} · {state}",
   "uploadFailed.file": "Der Upload von {name} ist fehlgeschlagen",
   "uploadFailed.files": {
     "one": "Der Upload von {count} Datei ist fehlgeschlagen",
