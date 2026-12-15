@@ -1,6 +1,38 @@
 {
   "releases": [
     {
+      "commit": "c061ff18605a1ce7f75f6eb020e46e01a23c8c2c",
+      "date": "2026-12-15",
+      "changes": [
+        {
+          "en": "When you take control, a download the agent started never reaches your browser: only the ones that start after your first click or key press are yours, and the agent’s unfinished ones end with its control.",
+          "pt-BR": "Quando você assume o controle, um download que o agente começou nunca chega ao seu navegador: só são seus os que começam depois do seu primeiro clique ou tecla, e os do agente que não terminaram acabam junto com o controle dele.",
+          "es": "Cuando tomas el control, una descarga que empezó el agente nunca llega a tu navegador: solo son tuyas las que empiezan después de tu primer clic o tecla, y las del agente sin terminar acaban con su control.",
+          "fr": "Quand vous prenez le contrôle, un téléchargement lancé par l’agent n’arrive jamais dans votre navigateur : seuls ceux qui commencent après votre premier clic ou votre première touche sont à vous, et ceux de l’agent encore inachevés s’arrêtent avec son contrôle.",
+          "de": "Wenn du die Steuerung übernimmst, erreicht ein Download, den der Agent begonnen hat, nie deinen Browser: Nur die Downloads, die nach deinem ersten Klick oder Tastendruck beginnen, gehören dir, und die unfertigen des Agenten enden mit seiner Steuerung.",
+          "id": "Saat Anda mengambil alih kendali, unduhan yang dimulai agen tidak pernah sampai ke browser Anda: hanya unduhan yang dimulai setelah klik atau tombol pertama Anda yang menjadi milik Anda, dan unduhan agen yang belum selesai berakhir bersama kendalinya.",
+          "hi": "जब आप नियंत्रण लेते हैं, तो एजेंट का शुरू किया हुआ डाउनलोड कभी आपके ब्राउज़र तक नहीं पहुँचता: सिर्फ़ वही डाउनलोड आपके हैं जो आपके पहले क्लिक या कुंजी दबाने के बाद शुरू होते हैं, और एजेंट के अधूरे डाउनलोड उसके नियंत्रण के साथ ही ख़त्म हो जाते हैं।",
+          "ja": "操作を引き継いだとき、エージェントが始めたダウンロードがあなたのブラウザーに届くことはありません。あなたのものになるのは最初のクリックやキー入力の後に始まったダウンロードだけで、エージェントの未完了のダウンロードはその操作の終わりとともに終了します。",
+          "ko": "제어를 넘겨받으면 에이전트가 시작한 다운로드는 절대 내 브라우저로 오지 않아요. 첫 클릭이나 키 입력 이후에 시작된 다운로드만 내 것이 되고, 에이전트의 끝나지 않은 다운로드는 에이전트의 제어와 함께 끝나요.",
+          "ru": "Когда вы берёте управление, загрузка, начатая агентом, никогда не попадает в ваш браузер: вашими считаются только загрузки, начавшиеся после вашего первого щелчка или нажатия клавиши, а незавершённые загрузки агента заканчиваются вместе с его управлением.",
+          "zh-CN": "当你接管控制时，智能体开始的下载永远不会进入你的浏览器：只有在你第一次点击或按键之后开始的下载才属于你，智能体未完成的下载会随其控制结束而终止。"
+        },
+        {
+          "en": "The session screen no longer lists downloads by name: each one goes straight to your browser, whose own downloads list shows it.",
+          "pt-BR": "A tela da sessão não lista mais os downloads pelo nome: cada um vai direto para o seu navegador, cuja própria lista de downloads o mostra.",
+          "es": "La pantalla de la sesión ya no muestra las descargas por nombre: cada una va directo a tu navegador, cuya propia lista de descargas la muestra.",
+          "fr": "L’écran de la session n’affiche plus les téléchargements par leur nom : chacun va directement dans votre navigateur, dont la propre liste de téléchargements l’affiche.",
+          "de": "Der Sitzungsbildschirm listet Downloads nicht mehr mit Namen auf: Jeder geht direkt an deinen Browser, dessen eigene Download-Liste ihn zeigt.",
+          "id": "Layar sesi tidak lagi menampilkan unduhan berdasarkan nama: setiap unduhan langsung masuk ke browser Anda, yang daftar unduhannya sendiri menampilkannya.",
+          "hi": "सेशन की स्क्रीन अब डाउनलोड को नाम से नहीं दिखाती: हर डाउनलोड सीधे आपके ब्राउज़र में जाता है, जिसकी अपनी डाउनलोड सूची उसे दिखाती है।",
+          "ja": "セッション画面にダウンロードの名前が並ばなくなりました。各ダウンロードはそのままブラウザーに送られ、ブラウザー自身のダウンロード一覧に表示されます。",
+          "ko": "이제 세션 화면에 다운로드가 이름으로 나열되지 않아요. 각 다운로드는 바로 브라우저로 가고, 브라우저의 다운로드 목록에 표시돼요.",
+          "ru": "Экран сеанса больше не показывает загрузки по именам: каждая сразу уходит в ваш браузер, и её показывает его собственный список загрузок.",
+          "zh-CN": "会话界面不再按名称列出下载：每个下载都会直接进入你的浏览器，由浏览器自己的下载列表显示。"
+        }
+      ]
+    },
+    {
       "commit": "c385010affeebc2553a51929cf23d4496ae2bde0",
       "date": "2026-12-12",
       "changes": [
