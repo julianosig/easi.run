@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "commit": "e1108b1633b2ab04b07fc1132b7ea78c82091d14",
+      "date": "2026-12-19",
+      "changes": [
+        {
+          "en": "Cua Driver 0.77.0, whose fixes include reading a field back after typing to confirm the text landed, ending a click’s confirmation once its page changes, and measuring a page’s elements in CSS pixels on a zoomed or scaled screen.",
+          "pt-BR": "Cua Driver 0.77.0, cujas correções incluem ler o campo depois de digitar para confirmar que o texto entrou, encerrar a confirmação de um clique assim que a página muda e medir os elementos da página em pixels CSS numa tela com zoom ou escala.",
+          "es": "Cua Driver 0.77.0, cuyas correcciones incluyen leer el campo después de escribir para confirmar que el texto entró, terminar la confirmación de un clic en cuanto cambia su página y medir los elementos de la página en píxeles CSS en una pantalla con zoom o escala.",
+          "fr": "Cua Driver 0.77.0, dont les corrections relisent un champ après la saisie pour confirmer que le texte y est, arrêtent la confirmation d’un clic dès que sa page change, et mesurent les éléments d’une page en pixels CSS sur un écran zoomé ou mis à l’échelle.",
+          "de": "Cua Driver 0.77.0, dessen Korrekturen ein Feld nach dem Tippen erneut lesen, um zu bestätigen, dass der Text angekommen ist, die Bestätigung eines Klicks beenden, sobald sich seine Seite ändert, und die Elemente einer Seite auf einem gezoomten oder skalierten Bildschirm in CSS-Pixeln messen.",
+          "id": "Cua Driver 0.77.0, yang perbaikannya mencakup membaca ulang kolom setelah mengetik untuk memastikan teksnya masuk, menghentikan konfirmasi klik begitu halamannya berubah, dan mengukur elemen halaman dalam piksel CSS pada layar yang di-zoom atau diskalakan.",
+          "hi": "Cua Driver 0.77.0, जिसके सुधारों में टाइप करने के बाद फ़ील्ड को दोबारा पढ़कर पक्का करना कि टेक्स्ट पहुँचा, पेज बदलते ही क्लिक की पुष्टि का इंतज़ार ख़त्म करना, और ज़ूम या स्केल की गई स्क्रीन पर पेज के एलिमेंट को CSS पिक्सेल में मापना शामिल है।",
+          "ja": "Cua Driver 0.77.0 に更新しました。入力後にフィールドを読み直して文字が入ったことを確かめる、ページが変わったらクリックの確認をすぐ終える、拡大やスケーリングされた画面でページの要素を CSS ピクセルで測る、といった修正が含まれます。",
+          "ko": "Cua Driver 0.77.0으로 업데이트했어요. 입력한 뒤 필드를 다시 읽어 텍스트가 들어갔는지 확인하고, 페이지가 바뀌면 클릭 확인을 바로 끝내고, 확대나 배율이 적용된 화면에서 페이지 요소를 CSS 픽셀로 재는 수정이 포함돼요.",
+          "ru": "Cua Driver 0.77.0, в исправлениях которого поле перечитывается после ввода, чтобы подтвердить, что текст попал в него, подтверждение щелчка завершается, как только меняется его страница, а элементы страницы на масштабированном экране измеряются в пикселях CSS.",
+          "zh-CN": "Cua Driver 0.77.0，其修复包括：输入后重新读取字段以确认文字已输入，页面一变化就结束对点击的确认，以及在缩放的屏幕上以 CSS 像素测量页面元素。"
+        }
+      ]
+    },
+    {
       "commit": "62e8cb5069eb8037223276086ee85825b7bd2027",
       "date": "2026-12-18",
       "changes": [
