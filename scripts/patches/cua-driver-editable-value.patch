@@ -1,8 +1,8 @@
 diff --git a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
-index 1c1dbee..81a6636 100644
+index a8164a64f7..c0e25c3030 100644
 --- a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
 +++ b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
-@@ -542,19 +542,42 @@ mod text_read_range_tests {
+@@ -527,14 +527,19 @@ mod text_read_range_tests {
  /// non-empty Text content (the typed string, or the terminal buffer). A
  /// SpinButton implements Text and Value, so it keeps its numeric value.
  /// Callers pass `has_editable: false` for password fields and `true` for a
@@ -24,6 +24,8 @@ index 1c1dbee..81a6636 100644
          return value;
      }
      Some(text_content.to_owned())
+@@ -546,6 +551,24 @@ fn is_password_role(role_lower: &str) -> bool {
+     role_lower.contains("password")
  }
  
 +/// A value as one row of `tree_markdown` shows it: a text area's line
@@ -47,9 +49,9 @@ index 1c1dbee..81a6636 100644
  /// The `(value, name)` the walk records for a node from its Text content.
  ///
  /// An editable text widget's typed content is its value, reported separately
-@@ -676,9 +699,33 @@ mod editable_text_value_tests {
-         );
-     }
+@@ -659,9 +682,33 @@ mod promote_text_content_tests {
+ mod editable_text_value_tests {
+     use super::editable_text_value;
  
 +    #[test]
 +    fn chromium_state_editable_without_editable_text_iface_reports_value() {
@@ -81,7 +83,7 @@ index 1c1dbee..81a6636 100644
          assert_eq!(
              editable_text_value(false, false, None, "static label"),
              None
-@@ -2204,6 +2251,12 @@ async fn collect_visited_bounded_opts<'a>(
+@@ -2288,6 +2335,12 @@ async fn collect_visited_bounded_opts<'a>(
          };
          let focused = matches!(state_r.as_ref(), Some(Ok(s)) if s.contains(State::Focused));
          let role_lower = role.to_ascii_lowercase();
@@ -94,7 +96,7 @@ index 1c1dbee..81a6636 100644
          // Chromium puts the Document interface on nearly every node; only a
          // document's own URI names the rendered page, so read it there alone.
          let has_document = ifaces.contains(Interface::Document)
-@@ -2318,9 +2371,11 @@ async fn collect_visited_bounded_opts<'a>(
+@@ -2402,9 +2455,11 @@ async fn collect_visited_bounded_opts<'a>(
          // and the display name of an unnamed text widget (see
          // `promote_text_content`).
          let terminal = is_terminal_role(&role_lower);
@@ -107,7 +109,7 @@ index 1c1dbee..81a6636 100644
              has_value,
              value,
              text_content,
-@@ -2332,6 +2387,7 @@ async fn collect_visited_bounded_opts<'a>(
+@@ -2416,6 +2471,7 @@ async fn collect_visited_bounded_opts<'a>(
          let is_control = has_action
              || has_value
              || has_editable
@@ -115,7 +117,7 @@ index 1c1dbee..81a6636 100644
              || (has_component && is_control_role(&role_lower));
          let mut description = String::new();
          if is_control {
-@@ -2342,7 +2398,9 @@ async fn collect_visited_bounded_opts<'a>(
+@@ -2426,7 +2482,9 @@ async fn collect_visited_bounded_opts<'a>(
          // An unnamed value/editable control: its `LABELLED_BY` relation names
          // it (GTK grids, Qt forms with buddies). One relation read plus one
          // name read, only for the controls that need it.
@@ -126,7 +128,7 @@ index 1c1dbee..81a6636 100644
              if let Some(label) = labelled_by_name(conn, &acc).await {
                  name = label;
              }
-@@ -2885,7 +2943,7 @@ fn indexed_row_body(
+@@ -2982,7 +3040,7 @@ fn indexed_row_body(
  ) -> String {
      let attrs = indexed_row_attrs(enabled, actions);
      let val_part = match value {

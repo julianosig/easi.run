@@ -249,7 +249,7 @@ median minus its median from composition to the client's draw.
 
 What the agent's page read (`get_browser_state` with `snapshot_format: "semantic_v2"`, the read through Chrome's
 debugging endpoint that a session with Developer tools opens, on the administrator's route) takes on a dense page, with
-the driver the agent image carries (Cua Driver 0.73.7 built with the patches in [`scripts/patches`](../scripts/patches),
+the driver the agent image carries (Cua Driver 0.77.0 built with the patches in [`scripts/patches`](../scripts/patches),
 [`scripts/patches/cua-driver-occlusion.patch`](../scripts/patches/cua-driver-occlusion.patch) the one that changes this
 read) and with that version's release binary, unchanged. [`bench/runner/agent_read.py`](../bench/runner/agent_read.py) opens a session with Developer
 tools on [`bench/fixtures/feed.html`](../bench/fixtures/feed.html), a social feed of `n` posts (an avatar, names and a
@@ -269,17 +269,20 @@ and the sessions' agent image must carry the driver the root Dockerfile pins.
 ADMIN_PASSWORD=... python3 bench/runner/agent_read.py --out bench/results/<date>-agent-read
 ```
 
-Measured on 2026-12-08 on the host above, 4 turns of 3 timed reads for each driver and page, with Cua Driver 0.73.4
-([`bench/results/2026-12-08-agent-read/`](../bench/results/2026-12-08-agent-read/)); 0.73.5 to 0.73.7 change none of
-the code this read runs on Linux:
+Measured on 2026-12-19 on the host above, 4 turns of 3 timed reads for each driver and page, with Cua Driver 0.77.0
+([`bench/results/2026-12-19-agent-read/`](../bench/results/2026-12-19-agent-read/)); a build ran on the host during
+part of it, which the release's p95 at 200 posts shows:
 
 | Posts | Elements | First piece: release, median (p95) | Patched | Through the admin | Speedup | Whole page: release, patched | Whole page |
 |---|---|---|---|---|---|---|---|
-| 50 | 1,162 | 4.61 s (4.81 s) | 0.30 s (0.35 s) | 0.29 s | 15.4x | 4.76 s, 0.45 s (10.6x) | the same (4 pieces) |
-| 100 | 2,312 | 9.36 s (9.60 s) | 0.60 s (0.65 s) | 0.61 s | 15.6x | 9.84 s, 1.07 s (9.2x) | the same (8 pieces) |
-| 200 | 4,612 | 19.35 s (19.97 s) | 1.34 s (1.60 s) | 1.17 s | 14.5x | 20.44 s, 2.70 s (7.6x) | the same (16 pieces) |
-| 400 | 9,212 | 39.12 s (39.68 s) | 2.65 s (3.18 s) | 2.63 s | 14.7x | 44.70 s, 7.97 s (5.6x) | the same (31 pieces) |
+| 50 | 1,162 | 4.40 s (4.69 s) | 0.27 s (0.31 s) | 0.31 s | 16.2x | 4.58 s, 0.41 s (11.2x) | the same (4 pieces) |
+| 100 | 2,312 | 8.83 s (8.87 s) | 0.54 s (0.58 s) | 0.54 s | 16.5x | 9.16 s, 0.98 s (9.3x) | the same (8 pieces) |
+| 200 | 4,612 | 19.14 s (24.38 s) | 1.31 s (2.05 s) | 1.23 s | 14.6x | 20.48 s, 2.73 s (7.5x) | the same (16 pieces) |
+| 400 | 9,212 | 36.50 s (42.78 s) | 2.50 s (2.98 s) | 2.39 s | 14.6x | 41.05 s, 6.91 s (5.9x) | the same (31 pieces) |
 
+The same run on 2026-12-08, with Cua Driver 0.73.4
+([`bench/results/2026-12-08-agent-read/`](../bench/results/2026-12-08-agent-read/)), measured the release's medians 1 to
+7% higher and the patched driver's 2 to 10% higher, so the speedup stayed (14.5x to 15.6x).
 The same run on 2026-11-25, with Cua Driver 0.62.1
 ([`bench/results/2026-11-25-agent-read/`](../bench/results/2026-11-25-agent-read/)), measured the release's and the patched driver's
 medians 5 to 13% lower, alike, so the speedup stayed (the reads through the admin within 8%, either way), and the one on 2026-11-21, with 0.56.9 and the

@@ -360,10 +360,12 @@ an admin of another release so before replacing it): the admin streams the archi
   browser container, framed as `protocol/src/profile.rs` says. A restored profile with the pages its last run had open
   (Chrome's `Sessions` files) starts Chrome with `--restore-last-session` instead of the session's URL; only that first
   launch restores, so a Chrome that closes on its own opens again at the URL.
-- The agent is the Cua Driver's MCP server. `admin/src/agent.rs` reaches it through the controller's `agent_attach`
-  operation: one fixed exec of `agent-mcp`, as the agent's user, over its standard input and output. The controller
-  accepts no other command. Its privileged Wayland protocols are `display/src/wlr_toplevels.rs`, `screencopy.rs`,
-  `virtual_keyboard.rs`, and smithay's `ext_foreign_toplevel_list_v1` and virtual pointer; `display/src/inject.rs` serves the `cua-inject v1` socket.
+- The agent is the Cua Driver's MCP server, serving its whole tool registry (`--legacy-mcp`: since 0.77.0 it otherwise
+  packs its tools into four routers for chat clients, and the admin offers agents the registry's tools by name).
+  `admin/src/agent.rs` reaches it through the controller's `agent_attach` operation: one fixed exec of `agent-mcp`, as
+  the agent's user, over its standard input and output. The controller accepts no other command. Its privileged Wayland
+  protocols are `display/src/wlr_toplevels.rs`, `screencopy.rs`, `virtual_keyboard.rs`, and smithay's
+  `ext_foreign_toplevel_list_v1` and virtual pointer; `display/src/inject.rs` serves the `cua-inject v1` socket.
 - A keyboard line of that socket (a key, a shortcut, text, from the driver or from the admin on the agent's behalf) is
   answered, and the line behind it applied, only once the browser has handled its keys (`settle` in
   `display/src/input.rs`). While a page has the keyboard, Chrome sends it every key at once and learns only from the

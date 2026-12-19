@@ -46,7 +46,7 @@ here is the MIT License with that author as the copyright holder.
   08bc0b7674e53239083988c961057fe59f6265e2).
 
 The Cua Driver's own texts, in `cua-driver-rs-<version>/`, are its repository's (https://github.com/trycua/cua at the
-release's tag `cua-driver-rs-v<version>`, fb3fb6b9a05ac64c9a3775e226814aab2718a0c9 for 0.73.7):
+release's tag `cua-driver-rs-v<version>`, ea6ca39d49e3337f21ac71e08587926f2393f55d for 0.77.0):
 `LICENSE.md` (MIT, the root license, which LICENSING.md says covers Cua Driver) and
 `libs/cua-driver/rust/THIRD_PARTY_NOTICES.md`, and `Inter-OFL.txt`, from
 `libs/cua-driver/rust/crates/cursor-overlay/assets/`, the license of the Inter font the binary embeds there. Its `rust-crates.md` is written from that tag's

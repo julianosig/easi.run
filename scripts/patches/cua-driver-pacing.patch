@@ -1,8 +1,8 @@
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/action_outcome.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/action_outcome.rs
-index 832f66bf9..1548de40e 100644
+index 5b18719add..14ebfff7ec 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/action_outcome.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/action_outcome.rs
-@@ -21,6 +21,9 @@ use super::refusal::BrowserRefusal;
+@@ -22,6 +22,9 @@ use super::refusal::BrowserRefusal;
  /// Why a click that opened a page-owned dialog asks for a page action.
  const DIALOG_OPENED: &str = "the click opened a page-owned JavaScript dialog; resolve it with browser_dialog, then refresh page state";
  
@@ -12,8 +12,8 @@ index 832f66bf9..1548de40e 100644
  /// One browser input call: the CDP transport it uses and the delivery mode
  /// the caller asked for. Both come from the request, so a refusal carries
  /// them as well as a delivered action does.
-@@ -75,6 +78,19 @@ impl BrowserAction {
-             .expect("a dialog-blocked browser action record satisfies the stable contract")
+@@ -106,6 +109,19 @@ impl BrowserAction {
+             .expect("a typing record satisfies the stable contract")
      }
  
 +    /// easi.run: typing that landed whole (`delivered` characters), after
@@ -32,7 +32,7 @@ index 832f66bf9..1548de40e 100644
      /// Only the first `delivered` characters of a typing request landed.
      pub(crate) fn partial(self, delivered: u32) -> ActionExecutionRecord {
          self.record(ActionEffect::Partial)
-@@ -102,6 +118,22 @@ impl BrowserAction {
+@@ -133,6 +149,22 @@ impl BrowserAction {
      pub(crate) fn finish(self, outcome: Result<ToolResult, BrowserRefusal>) -> ToolResult {
          match outcome {
              Ok(result) => result,
@@ -55,7 +55,7 @@ index 832f66bf9..1548de40e 100644
              Err(refusal) => refusal
                  .to_tool_result()
                  .with_action_record(self.refused(&refusal)),
-@@ -109,6 +141,14 @@ impl BrowserAction {
+@@ -140,6 +172,14 @@ impl BrowserAction {
      }
  }
  
@@ -72,7 +72,7 @@ index 832f66bf9..1548de40e 100644
  fn requested_delivery(args: &Value) -> RequestedDelivery {
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/human.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/human.rs
 new file mode 100644
-index 000000000..ee3f2887f
+index 0000000000..ee3f2887f5
 --- /dev/null
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/human.rs
 @@ -0,0 +1,966 @@
@@ -1043,7 +1043,7 @@ index 000000000..ee3f2887f
 +    }
 +}
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs
-index c84f43766..89bb2197f 100644
+index c84f43766c..2b5e6ebf0a 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs
 @@ -138,19 +138,16 @@ pub(crate) async fn confirm_ref_point(
@@ -1071,10 +1071,103 @@ index c84f43766..89bb2197f 100644
          return refusal;
      };
      refusal.message = format!(
-@@ -162,6 +159,38 @@ pub(crate) async fn refuse_in_focus_emulation(
+@@ -162,6 +159,131 @@ pub(crate) async fn refuse_in_focus_emulation(
      refusal.with_detail(detail)
  }
  
++/// easi.run: what a press reaches through the element under it: the nearest
++/// enclosing link, button, field or element with a control's role.
++macro_rules! control_of {
++    () => {
++        "a[href],button,input,select,textarea,summary,label,[role=button],[role=link],\
++         [role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],\
++         [role=radio],[role=switch],[role=tab],[role=option],[onclick]"
++    };
++}
++
++/// easi.run: the control a press on this node reaches, or null.
++const CONTROL_AT: &str = concat!(
++    "function() { /* cua_hover_control */ ",
++    "const el = this.nodeType === 1 ? this : this.parentElement; ",
++    "return el ? el.closest('",
++    control_of!(),
++    "') : null; }"
++);
++
++/// easi.run: whether a press on this node reaches a control inside `target`
++/// other than `target` itself and `before` (the one there before the
++/// pointer came): one the pointer's hover revealed.
++const CONTROL_REVEALED: &str = concat!(
++    "function(before, target) { /* cua_hover_revealed */ ",
++    "const el = this.nodeType === 1 ? this : this.parentElement; ",
++    "const control = el ? el.closest('",
++    control_of!(),
++    "') : null; ",
++    "return Boolean(control && control !== before && control !== target ",
++    "&& target.contains(control)); }"
++);
++
++/// easi.run: the control a press at `point` (viewport CSS pixels) would
++/// reach, as a remote object, if the page has one there.
++pub(crate) async fn control_at(
++    conn: &CdpConnection,
++    cdp_session: &str,
++    point: (f64, f64),
++) -> Option<String> {
++    let node = resolve_object(conn, cdp_session, node_at(conn, cdp_session, point).await?).await?;
++    let reply = conn
++        .call(
++            Some(cdp_session),
++            "Runtime.callFunctionOn",
++            json!({ "objectId": node, "functionDeclaration": CONTROL_AT }),
++        )
++        .await
++        .ok()?;
++    reply
++        .pointer("/result/objectId")
++        .and_then(Value::as_str)
++        .map(str::to_owned)
++}
++
++/// easi.run: whether a press at `point` now reaches a control inside
++/// `target` (a remote object) that was not there before the pointer came
++/// (`before`, from [`control_at`]): a card's "Quick add" its hover shows.
++/// A hover that only redraws what was there (an icon swapped in the ref's
++/// own button) reaches the same control, and a page that does not answer
++/// says nothing here (the ref's own proof stands).
++pub(crate) async fn hover_revealed_a_control(
++    conn: &CdpConnection,
++    cdp_session: &str,
++    point: (f64, f64),
++    before: Option<&str>,
++    target: &str,
++) -> bool {
++    let Some(backend) = node_at(conn, cdp_session, point).await else {
++        return false;
++    };
++    let Some(node) = resolve_object(conn, cdp_session, backend).await else {
++        return false;
++    };
++    let before = match before {
++        Some(object) => json!({ "objectId": object }),
++        None => json!({ "value": null }),
++    };
++    conn.call(
++        Some(cdp_session),
++        "Runtime.callFunctionOn",
++        json!({
++            "objectId": node,
++            "functionDeclaration": CONTROL_REVEALED,
++            "arguments": [before, { "objectId": target }],
++            "returnByValue": true,
++        }),
++    )
++    .await
++    .ok()
++    .and_then(|reply| reply.pointer("/result/value").and_then(Value::as_bool))
++        == Some(true)
++}
++
 +/// easi.run: the page's top node at `point` (viewport CSS pixels), if it
 +/// has one there: what a press there would reach.
 +pub(crate) async fn node_at(
@@ -1111,7 +1204,7 @@ index c84f43766..89bb2197f 100644
      conn: &CdpConnection,
      cdp_session: &str,
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/mod.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/mod.rs
-index 1f462433c..afe823ad5 100644
+index bc9149ec64..c2d69da39a 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/mod.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/mod.rs
 @@ -45,6 +45,7 @@ pub mod cdp_ws;
@@ -1123,7 +1216,7 @@ index 1f462433c..afe823ad5 100644
  mod keyed_gates;
  pub mod managed_policy;
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/pointer.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/pointer.rs
-index 5bcd49b4f..b5ea28270 100644
+index 5bcd49b4f8..b5ea282702 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/pointer.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/pointer.rs
 @@ -23,6 +23,7 @@ use crate::tool_args::ArgsExt;
@@ -1462,35 +1555,34 @@ index 5bcd49b4f..b5ea28270 100644
          }
          Ok(())
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/tools.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/tools.rs
-index f94c39690..b62a79d7d 100644
+index 21371f21c4..2fbce42511 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/tools.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/tools.rs
-@@ -29,7 +29,10 @@ use super::engine::{
+@@ -29,7 +29,11 @@ use super::engine::{
      BrowserEngine, BrowserTabScreenshot, CaptureTabScreenshotError, TabScreenshotRequest,
      ViewportClip, DIALOG_SUBSCRIPTION_TIMEOUT,
  };
 -use super::input::{confirm_ref_point, ref_point, refuse_in_focus_emulation, trusted_ref_point};
 +use super::human;
 +use super::input::{
-+    confirm_ref_point, node_at, ref_point, refuse_in_focus_emulation, trusted_ref_point,
++    confirm_ref_point, control_at, hover_revealed_a_control, ref_point, refuse_in_focus_emulation,
++    trusted_ref_point,
 +};
  use super::motion_policy::BrowserMotionPolicy;
  use super::platform::{
      BrowserVisualActionKind, PrepareAction, PrepareProfile, PrepareProfileMode, PrepareRequest,
-@@ -1981,12 +1984,6 @@ impl BrowserClickTool {
-                 }),
+@@ -2085,10 +2089,6 @@ impl BrowserClickTool {
              None => None,
          };
+         let key = uuid::Uuid::new_v4().to_string();
 -        let before = match readback_object.as_deref() {
--            Some(object_id) => {
--                read_dom_click_state(conn, cdp, object_id, DOM_CLICK_BASELINE_DEADLINE).await
--            }
+-            Some(object_id) => read_dom_click_state(conn, cdp, object_id, &key, true).await,
 -            None => None,
 -        };
          let ref_targeted = backend_node_id.is_some();
  
          if let Err(error) = conn
-@@ -2005,16 +2002,114 @@ impl BrowserClickTool {
+@@ -2107,16 +2107,114 @@ impl BrowserClickTool {
              ));
          }
          tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -1503,11 +1595,11 @@ index f94c39690..b62a79d7d 100644
 +        // last thing before the press, since a hover may cover it; both give
 +        // up at a dialog the hover opened. The button then stays down for a
 +        // moment (see human.rs).
-+        // What a press at the point would reach before the pointer gets
-+        // there: a hover that puts another element there (a card's "Quick
-+        // add") must not turn the click into a click on it.
-+        let under_before = match backend_node_id {
-+            Some(_) => node_at(conn, cdp, (x, y)).await,
++        // The control a press at the point would reach before the pointer
++        // gets there: a hover that reveals another one there (a card's
++        // "Quick add") must not turn the click into a click on it.
++        let control_before = match readback_object {
++            Some(_) => control_at(conn, cdp, (x, y)).await,
 +            None => None,
 +        };
 +        let (_, travelled) = human::approach(conn, cdp_target_id, cdp, (x, y)).await;
@@ -1520,8 +1612,7 @@ index f94c39690..b62a79d7d 100644
 +                let checks = async {
 +                    let before = match readback_object.as_deref() {
 +                        Some(object_id) => {
-+                            read_dom_click_state(conn, cdp, object_id, DOM_CLICK_BASELINE_DEADLINE)
-+                                .await
++                            read_dom_click_state(conn, cdp, object_id, &key, true).await
 +                        }
 +                        None => None,
 +                    };
@@ -1529,15 +1620,16 @@ index f94c39690..b62a79d7d 100644
 +                        Some(backend) => confirm_ref_point(conn, cdp, backend, (x, y)).await.err(),
 +                        None => None,
 +                    };
-+                    if let (None, Some(was)) = (&miss, under_before) {
-+                        let now = node_at(conn, cdp, (x, y)).await;
-+                        if now.is_some_and(|now| now != was && Some(now) != backend_node_id) {
++                    if let (None, Some(target)) = (&miss, readback_object.as_deref()) {
++                        let point = (x, y);
++                        let before = control_before.as_deref();
++                        if hover_revealed_a_control(conn, cdp, point, before, target).await {
 +                            miss = Some(BrowserRefusal::new(
 +                                BrowserRefusalCode::BrowserRefStale,
 +                                format!(
-+                                    "the hover put another element under the ref's point \
-+                                     ({x:.0}, {y:.0}) as the pointer arrived; nothing was \
-+                                     pressed. Read the page again and click what you mean"
++                                    "the hover revealed another control inside the ref under \
++                                     its point ({x:.0}, {y:.0}) as the pointer arrived; nothing \
++                                     was pressed. Read the page again and click what you mean"
 +                                ),
 +                            ));
 +                        }
@@ -1611,7 +1703,7 @@ index f94c39690..b62a79d7d 100644
                  Some(cdp),
                  "Input.dispatchMouseEvent",
                  json!({
-@@ -2022,39 +2117,69 @@ impl BrowserClickTool {
+@@ -2124,39 +2222,69 @@ impl BrowserClickTool {
                      "x": x,
                      "y": y,
                      "button": "left",
@@ -1701,7 +1793,7 @@ index f94c39690..b62a79d7d 100644
          if let Some(error) = delivery_error {
              // Trusted input is the contract; we never silently fall back to
              // synthetic events. Focus emulation has already been unwound.
-@@ -2067,8 +2192,10 @@ impl BrowserClickTool {
+@@ -2169,8 +2297,10 @@ impl BrowserClickTool {
              ));
          }
          if let Some(error) = cleanup_error {
@@ -1713,7 +1805,7 @@ index f94c39690..b62a79d7d 100644
                  format!(
                      "trusted click was acknowledged but CDP focus emulation could not be restored ({error}); delivery is unknown and must not be retried automatically"
                  ),
-@@ -2080,7 +2207,7 @@ impl BrowserClickTool {
+@@ -2182,7 +2312,7 @@ impl BrowserClickTool {
          } else {
              ActualDelivery::Background
          };
@@ -1722,7 +1814,7 @@ index f94c39690..b62a79d7d 100644
              "status": "ok",
              "route": "trusted",
              "delivery_mode": if foreground { "foreground" } else { "background" },
-@@ -2091,6 +2218,20 @@ impl BrowserClickTool {
+@@ -2193,6 +2323,20 @@ impl BrowserClickTool {
              "x": x,
              "y": y,
          });
@@ -1743,7 +1835,7 @@ index f94c39690..b62a79d7d 100644
          let Some(open) = opened else {
              let text = format!("clicked ({x:.0}, {y:.0}) in {tab_id}");
              if !ref_targeted {
-@@ -2102,14 +2243,26 @@ impl BrowserClickTool {
+@@ -2204,14 +2348,26 @@ impl BrowserClickTool {
                      .with_structured(structured)
                      .with_action_record(action_record));
              }
@@ -1753,7 +1845,7 @@ index f94c39690..b62a79d7d 100644
 +                page_changed: false,
 +            };
              let observation = match readback_object.as_deref() {
--                Some(object_id) => observe_dom_click(conn, cdp, object_id, before).await,
+-                Some(object_id) => observe_dom_click(conn, cdp, object_id, &key, before).await,
 -                None => DomClickObservation {
 -                    effect: effect_from_value_readback(false, false, false),
 -                    readback_available: false,
@@ -1763,7 +1855,7 @@ index f94c39690..b62a79d7d 100644
 +                // hover's request answered), which is then the result.
 +                Some(object_id) => {
 +                    let observed =
-+                        async { Ok(observe_dom_click(conn, cdp, object_id, before).await) };
++                        async { Ok(observe_dom_click(conn, cdp, object_id, &key, before).await) };
 +                    human::until_dialog(conn, cdp_target_id, observed)
 +                        .await
 +                        .unwrap_or_else(|_| unread())
@@ -1776,7 +1868,7 @@ index f94c39690..b62a79d7d 100644
              let text = match observation.effect {
                  ActionEffect::Confirmed => {
                      format!("{text}; bounded semantic readback confirmed a target-state change")
-@@ -2129,16 +2282,7 @@ impl BrowserClickTool {
+@@ -2231,16 +2387,7 @@ impl BrowserClickTool {
                  .with_structured(structured)
                  .with_action_record(action_record));
          };
@@ -1794,7 +1886,7 @@ index f94c39690..b62a79d7d 100644
      }
  }
  
-@@ -2361,14 +2505,39 @@ enum EnterDelivery {
+@@ -2523,14 +2670,39 @@ enum EnterDelivery {
  /// Press Enter as a complete keyDown/char/keyUp sequence.
  async fn press_enter(
      conn: &CdpConnection,
@@ -1838,7 +1930,7 @@ index f94c39690..b62a79d7d 100644
      *delivery = EnterDelivery::Pressed;
      Ok(())
  }
-@@ -2494,8 +2663,10 @@ impl BrowserTypeTool {
+@@ -2656,8 +2828,10 @@ impl BrowserTypeTool {
          let def = ToolDef {
              name: "browser_type".into(),
              description: "Type text into an exactly-bound tab via the Input domain. \
@@ -1851,7 +1943,7 @@ index f94c39690..b62a79d7d 100644
                  at the caret, so typing into a field that already holds text appends \
                  to it; pass replace=true to set the field instead, or to clear it by \
                  typing an empty string. On a single-line input, a trailing newline \
-@@ -2515,8 +2686,10 @@ impl BrowserTypeTool {
+@@ -2677,8 +2851,10 @@ impl BrowserTypeTool {
                      "mode": {
                          "type": "string",
                          "enum": ["insert_text", "keystrokes"],
@@ -1864,7 +1956,7 @@ index f94c39690..b62a79d7d 100644
                      },
                      "replace": {
                          "type": "boolean",
-@@ -2746,7 +2919,12 @@ impl BrowserTypeTool {
+@@ -2914,7 +3090,12 @@ impl BrowserTypeTool {
          let requested_chars = text.chars().count();
          let mut replaced_chars = 0usize;
          let mut enter = EnterDelivery::NotSent;
@@ -1878,7 +1970,7 @@ index f94c39690..b62a79d7d 100644
              // Replacement and the trailing Enter are key-path input, which an
              // inactive tab drops without focus emulation.
              let emulate_focus = replace || submit_enter;
-@@ -2817,40 +2995,61 @@ impl BrowserTypeTool {
+@@ -2985,40 +3166,61 @@ impl BrowserTypeTool {
                      }
                  }
              } else {
@@ -1960,7 +2052,7 @@ index f94c39690..b62a79d7d 100644
                  return Err(BrowserRefusal::new(
                      BrowserRefusalCode::BrowserInputTrustUnavailable,
                      format!(
-@@ -2858,31 +3057,44 @@ impl BrowserTypeTool {
+@@ -3026,31 +3228,44 @@ impl BrowserTypeTool {
                      ),
                  ));
              }
@@ -2023,7 +2115,7 @@ index f94c39690..b62a79d7d 100644
                  if matches!(
                      ready,
                      Ok(ref value) if value["result"]["value"].as_bool() == Some(true)
-@@ -2890,16 +3102,16 @@ impl BrowserTypeTool {
+@@ -3058,16 +3273,16 @@ impl BrowserTypeTool {
                      focus_ready = true;
                      break;
                  }
@@ -2047,7 +2139,7 @@ index f94c39690..b62a79d7d 100644
                  return Err(BrowserRefusal::new(
                      BrowserRefusalCode::BrowserInputTrustUnavailable,
                      format!(
-@@ -2915,21 +3127,13 @@ impl BrowserTypeTool {
+@@ -3083,21 +3298,13 @@ impl BrowserTypeTool {
              // trusted-input path is ready. Edge on Linux can otherwise drop
              // the first one or two characters while still returning success.
              tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -2075,7 +2167,7 @@ index f94c39690..b62a79d7d 100644
                  return Err(BrowserRefusal::new(
                      BrowserRefusalCode::BrowserRefStale,
                      format!("the exact editable ref became stale before trusted typing: {error}"),
-@@ -2984,58 +3188,21 @@ impl BrowserTypeTool {
+@@ -3152,58 +3359,21 @@ impl BrowserTypeTool {
                      }
                  }
              }
@@ -2144,13 +2236,28 @@ index f94c39690..b62a79d7d 100644
                  result = Err(error);
              }
              (result, delivered)
-@@ -3043,9 +3210,13 @@ impl BrowserTypeTool {
- 
-         let enter_pressed = enter == EnterDelivery::Pressed;
+@@ -3213,15 +3383,26 @@ impl BrowserTypeTool {
+         // Read the field back in the same call, so a caller learns whether the
+         // text landed without a separate page read. Not after Enter: the page
+         // may already be submitting, and the field may be gone or cleared.
+-        let text_present = if typed.is_ok() && read_back {
+-            typed_text_present(conn, cdp, &object_id, &text).await
++        // easi.run: not under a dialog the typing opened, and given up at one
++        // that opens meanwhile, which is then told with the result (as a
++        // click's is), so the caller answers it before reading the page.
++        let text_present = if typed.is_ok()
++            && read_back
++            && conn.dialog_state(&validated.tab.cdp_target_id).is_none()
++        {
++            let read = async { Ok(typed_text_present(conn, cdp, &object_id, &text).await) };
++            human::until_dialog(conn, &validated.tab.cdp_target_id, read)
++                .await
++                .ok()
++                .flatten()
+         } else {
+             None
+         };
          let delivered_count = u32::try_from(delivered_chars).unwrap_or(u32::MAX);
-+        // easi.run: a dialog the last key's or the insert's handler opened a
-+        // moment after its answer is told with the result (as a click's is),
-+        // so the caller answers it before reading the blocked page.
 +        let dialog = conn.dialog_state(&validated.tab.cdp_target_id);
          match typed {
              Ok(()) => Ok(ToolResult::text(format!(
@@ -2159,7 +2266,7 @@ index f94c39690..b62a79d7d 100644
                  if replace {
                      format!(", replacing {replaced_chars} char(s)")
                  } else {
-@@ -3055,7 +3226,14 @@ impl BrowserTypeTool {
+@@ -3231,7 +3412,14 @@ impl BrowserTypeTool {
                      " and pressed Enter"
                  } else {
                      ""
@@ -2175,25 +2282,19 @@ index f94c39690..b62a79d7d 100644
              ))
              .with_structured(json!({
                  "status": "ok",
-@@ -3076,13 +3254,14 @@ impl BrowserTypeTool {
+@@ -3252,7 +3440,10 @@ impl BrowserTypeTool {
                  // real Enter rather than typed; say so instead of counting it.
                  "enter_pressed": enter_pressed,
              }))
--            .with_action_record(
--                action
+-            .with_action_record(action.typed(text_present, delivered_count))),
 +            .with_action_record(match dialog {
 +                Some(_) => action.typed_then_dialog(delivered_count),
-+                None => action
-                     .unverifiable(ActualDelivery::Background)
-                     .delivered_count(delivered_count)
-                     .build()
-                     .expect("a typing record satisfies the stable contract"),
--            )),
++                None => action.typed(text_present, delivered_count),
 +            })),
              Err(e) => {
                  let refusal = BrowserRefusal::new(
                  BrowserRefusalCode::BrowserInputIncomplete,
-@@ -3090,17 +3269,25 @@ impl BrowserTypeTool {
+@@ -3260,17 +3451,25 @@ impl BrowserTypeTool {
                      format!(
                          "trusted Input typed all {requested_chars} character(s), but the \
                           trailing Enter key press failed partway, so the page may or may not \
@@ -2222,7 +2323,7 @@ index f94c39690..b62a79d7d 100644
                      )
                  },
              )
-@@ -3110,6 +3297,14 @@ impl BrowserTypeTool {
+@@ -3280,6 +3479,14 @@ impl BrowserTypeTool {
                  "enter_pressed": enter_pressed,
                  "enter_uncertain": enter == EnterDelivery::Uncertain,
                  "retryable": false,
@@ -2238,10 +2339,10 @@ index f94c39690..b62a79d7d 100644
                  if delivered_count == 0 {
                      return Err(refusal);
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/v2_tests.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/v2_tests.rs
-index fce941719..d0e451cb6 100644
+index 594174d713..30746891b2 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/v2_tests.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/v2_tests.rs
-@@ -75,8 +75,24 @@ pub(super) struct FixtureState {
+@@ -78,8 +78,27 @@ pub(super) struct FixtureState {
      dialog_vanished: bool,
      /// The trusted mouse event (`mousePressed` or `mouseReleased`) that opens
      /// a confirm() dialog. Like Chromium, the renderer then answers no input
@@ -2258,6 +2359,9 @@ index fce941719..d0e451cb6 100644
 +    /// easi.run: a trusted `mouseMoved` puts this node (a descendant of the
 +    /// ref) on top at every point, as a hover-revealed control does.
 +    hover_reveals: Option<i64>,
++    /// easi.run: what `hover_reveals` puts on top is a control of its own (a
++    /// button inside the ref), not a redraw of what was there.
++    hover_reveal_is_control: bool,
 +    /// easi.run: a trusted `mousePressed` answers an error, as Chrome does
 +    /// for an event it did not dispatch.
 +    mouse_press_fails: bool,
@@ -2267,7 +2371,7 @@ index fce941719..d0e451cb6 100644
      renderer_blocked: bool,
      /// Something outside the driver detaches the dialog's Page session on
      /// the next attach. While `dialog_blocks_page`, the renderer cannot
-@@ -195,6 +211,11 @@ impl Default for FixtureState {
+@@ -205,6 +224,12 @@ impl Default for FixtureState {
              click_opens_dialog: false,
              dialog_vanished: false,
              trusted_click_opens_dialog: None,
@@ -2276,10 +2380,11 @@ index fce941719..d0e451cb6 100644
 +            mouse_press_fails: false,
 +            mouse_press_hangs: false,
 +            hover_reveals: None,
++            hover_reveal_is_control: false,
              renderer_blocked: false,
              detach_dialog_session: false,
              dialog_blocks_page: false,
-@@ -905,6 +926,26 @@ fn fixture_handler(state: SharedState) -> MockHandler {
+@@ -929,6 +954,26 @@ fn fixture_handler(state: SharedState) -> MockHandler {
                      MockReply::err(-32000, "No node with given id")
                  }
              }
@@ -2306,7 +2411,7 @@ index fce941719..d0e451cb6 100644
              "Input.dispatchKeyEvent"
                  if st.fail_enter_char
                      && call.params["type"] == "char"
-@@ -930,26 +971,33 @@ fn fixture_handler(state: SharedState) -> MockHandler {
+@@ -954,26 +999,33 @@ fn fixture_handler(state: SharedState) -> MockHandler {
                  MockReply::hang()
              }
              "Input.dispatchMouseEvent"
@@ -2354,7 +2459,33 @@ index fce941719..d0e451cb6 100644
                  MockReply::ok(json!({}))
              }
              "Emulation.setFocusEmulationEnabled"
-@@ -4316,7 +4364,7 @@ async fn foreground_delivery_mode_accepts_window_activation_for_trusted_click()
+@@ -1072,6 +1124,25 @@ fn fixture_handler(state: SharedState) -> MockHandler {
+                     MockReply::ok(json!({ "result": { "value": !st.multiline_field } }))
+                 }
+             }
++            "Runtime.callFunctionOn"
++                if call.params["functionDeclaration"]
++                    .as_str()
++                    .is_some_and(|declaration| declaration.contains("cua_hover_control")) =>
++            {
++                MockReply::ok(
++                    json!({ "result": { "type": "object", "objectId": "control-before" } }),
++                )
++            }
++            "Runtime.callFunctionOn"
++                if call.params["functionDeclaration"]
++                    .as_str()
++                    .is_some_and(|declaration| declaration.contains("cua_hover_revealed")) =>
++            {
++                let revealed = st.hover_reveal_is_control
++                    && st.hover_reveals.is_some()
++                    && st.covering_node == st.hover_reveals;
++                MockReply::ok(json!({ "result": { "value": revealed } }))
++            }
+             "Runtime.callFunctionOn" => {
+                 st.dom_click_focused = true;
+                 if st.dom_click_changes_readback {
+@@ -4431,7 +4502,7 @@ async fn foreground_delivery_mode_accepts_window_activation_for_trusted_click()
      assert_eq!(s["status"], "ok", "{s}");
      assert_eq!(s["route"], "trusted");
      assert_eq!(s["delivery_mode"], "foreground");
@@ -2363,7 +2494,7 @@ index fce941719..d0e451cb6 100644
      assert_eq!(mouse.len(), 2, "press and release: {mouse:?}");
      let public = public_action_result(&foreground);
      assert_eq!(public["delivery"]["mode"], "foreground", "{public}");
-@@ -4365,8 +4413,26 @@ async fn synthetic_scroll_awaits_page_readback_without_changing_routes() {
+@@ -4480,8 +4551,26 @@ async fn synthetic_scroll_awaits_page_readback_without_changing_routes() {
      assert!(recorded_calls(&f, "Target.activateTarget").is_empty());
  }
  
@@ -2391,7 +2522,7 @@ index fce941719..d0e451cb6 100644
          .into_iter()
          .map(|(_, params)| (params["x"].as_f64().unwrap(), params["y"].as_f64().unwrap()))
          .collect()
-@@ -4445,8 +4511,9 @@ async fn trusted_ref_click_hit_tests_a_scrolled_page_in_document_coordinates() {
+@@ -4560,8 +4649,9 @@ async fn trusted_ref_click_hit_tests_a_scrolled_page_in_document_coordinates() {
      let s = structured(&result);
      assert_eq!(s["status"], "ok", "{s}");
      let hit = recorded_calls(&f, "DOM.getNodeForLocation");
@@ -2403,7 +2534,7 @@ index fce941719..d0e451cb6 100644
      for (_, params) in &hit {
          assert_eq!(
              (params["x"].clone(), params["y"].clone()),
-@@ -4522,7 +4589,9 @@ fn assert_refused_after_focus_cover(f: &Fixture, result: &ToolResult) {
+@@ -4637,7 +4727,9 @@ fn assert_refused_after_focus_cover(f: &Fixture, result: &ToolResult) {
          s["refusal"]["detail"]["trusted_delivery_attempted"], false,
          "{s}"
      );
@@ -2414,7 +2545,7 @@ index fce941719..d0e451cb6 100644
      // Focus emulation was entered, then restored after the refusal.
      let focus: Vec<Value> = recorded_calls(f, "Emulation.setFocusEmulationEnabled")
          .into_iter()
-@@ -4627,11 +4696,31 @@ async fn trusted_ref_drag_presses_where_the_origin_is_after_the_destination_scro
+@@ -4742,11 +4834,31 @@ async fn trusted_ref_drag_presses_where_the_origin_is_after_the_destination_scro
  
      let s = structured(&result);
      assert_eq!(s["status"], "ok", "{s}");
@@ -2451,7 +2582,7 @@ index fce941719..d0e451cb6 100644
  }
  
  #[tokio::test]
-@@ -5159,10 +5248,12 @@ async fn typing_into_composed_shadow_input_uses_the_tab_session() {
+@@ -5317,10 +5429,12 @@ async fn typing_into_composed_shadow_input_uses_the_tab_session() {
      assert_eq!(s["status"], "ok", "{s}");
      assert_eq!(s["frame"], "main");
  
@@ -2468,7 +2599,7 @@ index fce941719..d0e451cb6 100644
      assert!(
          !recorded_calls(&f, "Runtime.callFunctionOn").is_empty(),
          "editability must be checked on the node itself"
-@@ -5188,11 +5279,12 @@ async fn typing_into_an_oopif_input_routes_to_the_child_session() {
+@@ -5403,11 +5517,12 @@ async fn typing_into_an_oopif_input_routes_to_the_child_session() {
      assert_eq!(s["status"], "ok", "{s}");
      assert_eq!(s["frame"], "oopif");
  
@@ -2485,7 +2616,7 @@ index fce941719..d0e451cb6 100644
      );
      let focuses = recorded_calls(&f, "DOM.focus");
      assert!(focuses
-@@ -5228,7 +5320,7 @@ async fn partial_keystrokes_report_exact_delivered_prefix() {
+@@ -5443,7 +5558,7 @@ async fn partial_keystrokes_report_exact_delivered_prefix() {
  }
  
  #[tokio::test]
@@ -2494,7 +2625,7 @@ index fce941719..d0e451cb6 100644
      let f = fixture().await;
      let (target, tab) = bind(&f).await;
      let snap = snapshot(&f, &target, &tab).await;
-@@ -5247,22 +5339,24 @@ async fn keystrokes_use_char_events_for_text_delivery() {
+@@ -5462,22 +5577,24 @@ async fn keystrokes_use_char_events_for_text_delivery() {
      assert_eq!(structured(&result)["status"], "ok");
  
      let events = recorded_calls(&f, "Input.dispatchKeyEvent");
@@ -2532,7 +2663,7 @@ index fce941719..d0e451cb6 100644
      let focus_emulation = recorded_calls(&f, "Emulation.setFocusEmulationEnabled");
      assert_eq!(focus_emulation.len(), 2);
      assert_eq!(focus_emulation[0].1["enabled"], true);
-@@ -5787,7 +5881,7 @@ async fn trusted_click_returns_when_a_dialog_opens_on(opener: &'static str) {
+@@ -5984,7 +6101,7 @@ async fn trusted_click_returns_when_a_dialog_opens_on(opener: &'static str) {
          .as_str()
          .expect("dialog id")
          .to_owned();
@@ -2541,7 +2672,7 @@ index fce941719..d0e451cb6 100644
          .into_iter()
          .map(|(_, p)| p["type"].clone())
          .collect();
-@@ -5988,7 +6082,7 @@ async fn trusted_ref_click_confirms_a_target_state_change() {
+@@ -6190,7 +6307,7 @@ async fn trusted_ref_click_confirms_a_target_state_change() {
      assert_eq!(public["delivery"]["mode"], "background", "{public}");
      assert_eq!(public["evidence"][0]["kind"], "value_readback", "{public}");
      assert!(public["escalation"].is_null(), "{public}");
@@ -2550,7 +2681,7 @@ index fce941719..d0e451cb6 100644
      assert_eq!(mouse.len(), 2, "press and release: {mouse:?}");
  }
  
-@@ -6087,7 +6181,7 @@ async fn trusted_ref_click_whose_node_does_not_resolve_is_unverifiable_without_e
+@@ -6289,7 +6406,7 @@ async fn trusted_ref_click_whose_node_does_not_resolve_is_unverifiable_without_e
      let public = public_action_result(&result);
      assert_eq!(public["effect"], "unverifiable", "{public}");
      assert!(public["evidence"].is_null(), "{public}");
@@ -2559,7 +2690,7 @@ index fce941719..d0e451cb6 100644
  }
  
  fn enter_event(params: &Value, phase: &str) {
-@@ -6124,26 +6218,40 @@ async fn insert_text_trailing_newline_presses_enter_on_a_single_line_field() {
+@@ -6326,26 +6443,40 @@ async fn insert_text_trailing_newline_presses_enter_on_a_single_line_field() {
          "the summary must say Enter was pressed: {result:?}"
      );
  
@@ -2613,7 +2744,7 @@ index fce941719..d0e451cb6 100644
      let calls: Vec<(String, Value)> = f
          .state
          .lock()
-@@ -6160,12 +6268,16 @@ async fn insert_text_trailing_newline_presses_enter_on_a_single_line_field() {
+@@ -6362,12 +6493,16 @@ async fn insert_text_trailing_newline_presses_enter_on_a_single_line_field() {
              })
              .expect("focus emulation toggled")
      };
@@ -2634,7 +2765,7 @@ index fce941719..d0e451cb6 100644
  }
  
  #[tokio::test]
-@@ -6186,6 +6298,8 @@ async fn insert_text_keeps_a_trailing_newline_in_a_multiline_field() {
+@@ -6388,6 +6523,8 @@ async fn insert_text_keeps_a_trailing_newline_in_a_multiline_field() {
      assert_eq!(s["enter_pressed"], false, "{s}");
      assert_eq!(s["requested_chars"], 5, "{s}");
  
@@ -2643,7 +2774,7 @@ index fce941719..d0e451cb6 100644
      let inserts = recorded_calls(&f, "Input.insertText");
      assert_eq!(inserts.len(), 1);
      assert_eq!(inserts[0].1["text"], "line\n");
-@@ -6212,12 +6326,12 @@ async fn keystrokes_trailing_newline_presses_a_real_enter() {
+@@ -6414,12 +6551,12 @@ async fn keystrokes_trailing_newline_presses_a_real_enter() {
      assert_eq!(s["delivered_chars"], 1, "{s}");
  
      let events = recorded_calls(&f, "Input.dispatchKeyEvent");
@@ -2662,7 +2793,7 @@ index fce941719..d0e451cb6 100644
  }
  
  #[tokio::test]
-@@ -6239,17 +6353,19 @@ async fn keystrokes_newline_in_a_multiline_field_carries_the_enter_key_code() {
+@@ -6441,17 +6578,19 @@ async fn keystrokes_newline_in_a_multiline_field_carries_the_enter_key_code() {
      assert_eq!(s["requested_chars"], 3, "{s}");
      assert_eq!(s["delivered_chars"], 3, "{s}");
  
@@ -2688,7 +2819,7 @@ index fce941719..d0e451cb6 100644
      let (target, tab) = bind(&f).await;
      let snap = snapshot(&f, &target, &tab).await;
      let input_ref = ref_of(&snap, "main", "Shadow Input");
-@@ -6269,7 +6385,408 @@ async fn a_failed_enter_after_insert_text_is_reported_not_counted() {
+@@ -6471,7 +6610,432 @@ async fn a_failed_enter_after_insert_text_is_reported_not_counted() {
      assert_eq!(refusal["detail"]["enter_pressed"], false);
      // The failed keyDown may still have reached the page.
      assert_eq!(refusal["detail"]["enter_uncertain"], true, "{refusal}");
@@ -2754,7 +2885,11 @@ index fce941719..d0e451cb6 100644
 +/// before any press: the caller reads the page and clicks what it means.
 +#[tokio::test]
 +async fn a_click_is_not_turned_onto_what_its_hover_revealed() {
-+    let f = fixture_with(|state| state.hover_reveals = Some(777)).await;
++    let f = fixture_with(|state| {
++        state.hover_reveals = Some(777);
++        state.hover_reveal_is_control = true;
++    })
++    .await;
 +    let (target, tab) = bind(&f).await;
 +    let snap = snapshot(&f, &target, &tab).await;
 +    let main_ref = ref_of(&snap, "main", "main-btn");
@@ -2769,6 +2904,26 @@ index fce941719..d0e451cb6 100644
 +    assert_eq!(s["status"], "refused", "{s}");
 +    assert_eq!(s["refusal"]["code"], "browser_ref_stale", "{s}");
 +    assert!(mouse_presses(&f).is_empty(), "nothing pressed");
++}
++
++/// easi.run: a hover that only redraws what is under the point (an icon
++/// swapped in the ref's own button) leaves the click to go on.
++#[tokio::test]
++async fn a_click_goes_on_when_its_hover_only_redraws_the_ref() {
++    let f = fixture_with(|state| state.hover_reveals = Some(778)).await;
++    let (target, tab) = bind(&f).await;
++    let snap = snapshot(&f, &target, &tab).await;
++    let main_ref = ref_of(&snap, "main", "main-btn");
++
++    let result = BrowserClickTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "ref": main_ref,
++            "delivery_mode": "foreground", "session": SESSION
++        }))
++        .await;
++    let s = structured(&result);
++    assert_eq!(s["status"], "ok", "{s}");
++    assert_eq!(mouse_presses(&f).len(), 2, "press and release");
 +}
 +
 +/// easi.run: a double click sends its second click only where its ref still
@@ -3099,7 +3254,7 @@ index fce941719..d0e451cb6 100644
  
  fn needs_setup_focus(reproofs_left: usize, reproof_owner: Option<i64>) -> Arc<FixtureFocus> {
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint.rs
-index 9b3c610bd..5459ec4dd 100644
+index 2a08b0e70b..2f8c925eff 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint.rs
 @@ -223,6 +223,50 @@ impl<'a> Ctx<'a> {
@@ -3153,7 +3308,7 @@ index 9b3c610bd..5459ec4dd 100644
      /// `get_browser_state` in bind mode, which needs the native window.
      fn bind_page(&self) -> Option<NextCall> {
          Some(NextCall {
-@@ -983,6 +1027,15 @@ fn browser_consent_required(c: &Ctx) -> RecoveryHint {
+@@ -1040,6 +1084,15 @@ fn browser_consent_required(c: &Ctx) -> RecoveryHint {
      .call(named.or_else(|| c.attach_browser()))
  }
  
@@ -3169,7 +3324,7 @@ index 9b3c610bd..5459ec4dd 100644
  fn browser_input_trust_unavailable(c: &Ctx) -> RecoveryHint {
      let alternative = c
          .refusal_detail()
-@@ -1039,7 +1092,10 @@ fn effect_hint(c: &Ctx, effect: &str) -> Option<RecoveryHint> {
+@@ -1096,7 +1149,10 @@ fn effect_hint(c: &Ctx, effect: &str) -> Option<RecoveryHint> {
      if browser {
          let text = match (c.tool, noop) {
              ("browser_type", false) => {
@@ -3181,7 +3336,7 @@ index 9b3c610bd..5459ec4dd 100644
              }
              (_, true) => {
                  "The page probably did not react. Read it again with get_browser_state and pick a fresh \
-@@ -1125,6 +1181,11 @@ pub fn recovery_for(
+@@ -1182,6 +1238,11 @@ pub fn recovery_for(
      let refused = is_error
          || effect == Some("refused")
          || structured.get("status").and_then(Value::as_str) == Some("refused");
@@ -3194,10 +3349,10 @@ index 9b3c610bd..5459ec4dd 100644
          let code = code_of(structured)?;
          let rule = RULES.iter().find(|rule| rule.codes.contains(&code))?;
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint/tests.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint/tests.rs
-index 292f7d61d..5475e69cc 100644
+index 6f2748ab00..eaa94b28e0 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint/tests.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint/tests.rs
-@@ -655,6 +655,49 @@ fn incomplete_browser_typing_reports_the_counts() {
+@@ -752,6 +752,49 @@ fn incomplete_browser_typing_reports_the_counts() {
      );
  }
  
@@ -3247,7 +3402,7 @@ index 292f7d61d..5475e69cc 100644
  #[test]
  fn unverifiable_actions_read_what_changed() {
      let seed = window_seed();
-@@ -724,7 +767,7 @@ fn unverifiable_browser_actions_read_the_page() {
+@@ -821,7 +864,7 @@ fn unverifiable_browser_actions_read_the_page() {
      );
      assert!(typed
          .hint
@@ -3257,10 +3412,10 @@ index 292f7d61d..5475e69cc 100644
  
  #[test]
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/tool.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/tool.rs
-index 7c87c7f34..a2c06fc88 100644
+index c1c30c6cac..7eaf1792a3 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/tool.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/tool.rs
-@@ -7956,6 +7956,39 @@ resources:
+@@ -8067,6 +8067,39 @@ resources:
          }));
      }
  
@@ -3300,3 +3455,23 @@ index 7c87c7f34..a2c06fc88 100644
      #[tokio::test]
      async fn element_tokens_resolve_only_in_the_runtime_that_published_them() {
          let pid = 8_675_309;
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
+index c0e25c3030..07f0790e88 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
+@@ -686,7 +686,14 @@ mod editable_text_value_tests {
+     fn chromium_state_editable_without_editable_text_iface_reports_value() {
+         // The walk passes an `entry` with State::Editable as editable.
+         assert_eq!(
+-            super::promote_text_content("entry", true, false, None, "Emulation Desktop Proof".into(), "Note".into()),
++            super::promote_text_content(
++                "entry",
++                true,
++                false,
++                None,
++                "Emulation Desktop Proof".into(),
++                "Note".into()
++            ),
+             (Some("Emulation Desktop Proof".into()), "Note".into())
+         );
+     }

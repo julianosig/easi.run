@@ -14,8 +14,10 @@ fn main() {
     let runtime = "/tmp/runtime";
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(runtime);
     let mut command = Command::new(DRIVER);
-    // Its own stdio server, whatever a preference says, as the controller's exec expects.
-    command.args(["mcp", "--direct"]);
+    // Its own stdio server, whatever a preference says, as the controller's exec expects, with its whole tool registry
+    // (`--legacy-mcp`, as the driver tells programs that wrap it): since 0.77.0 it otherwise packs its tools into four
+    // routers for chat clients, and the admin offers agents the registry's own tools, each by name.
+    command.args(["mcp", "--direct", "--legacy-mcp"]);
     // A person chose Developer tools for this session: the driver may use Chrome's debugging endpoint for its page
     // tools, in the mode that takes the risk at launch. Which tools an agent reaches stays the admin's to say. (A script
     // on a page, `run_javascript`, is not the driver's: the admin sends it to the browser's launcher.)

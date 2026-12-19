@@ -1,6 +1,8 @@
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/semantic.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/semantic.rs
+index 2ef3272b1b..7f46224131 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/semantic.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/semantic.rs
-@@ -587,6 +587,29 @@
+@@ -644,6 +644,29 @@ pub(crate) fn compose_accessibility_tree(
  }
  
  fn apply_page_occlusion(nodes: &mut [SemanticNode], dom: &DomIndex, layout: &LayoutIndex) {
@@ -30,7 +32,7 @@
      for node in nodes {
          if node.visibility != BrowserVisibility::InViewport {
              continue;
-@@ -600,27 +623,11 @@
+@@ -657,27 +680,11 @@ fn apply_page_occlusion(nodes: &mut [SemanticNode], dom: &DomIndex, layout: &Lay
          let (Some(target_bounds), Some(target_paint)) = (target.bounds, target.paint_order) else {
              continue;
          };

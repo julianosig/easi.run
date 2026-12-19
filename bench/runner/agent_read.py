@@ -48,6 +48,7 @@ RELEASE_SHA256 = {
     "0.62.1": "2900f9860f62e9d95994243f68695fb08d930800d1e7045ca5d98c16023631c0",
     "0.73.4": "173d5d473374457231f88721dd50781495e7cd297ab3f4c417c4713932e5435e",
     "0.73.7": "dd1fe766084961b7b13117b87321d7fc501ace870eb2d50330ef94921ba1081e",
+    "0.77.0": "e933536b476c778008f545bdd39e08aa0274fd8d4a6e7ca5dc80bf386949efb9",
 }
 RELEASE_URL = ("https://github.com/trycua/cua/releases/download/cua-driver-rs-v{v}/"
                "cua-driver-rs-{v}-linux-x86_64-binary.tar.gz")
@@ -160,7 +161,7 @@ def beside(agent, name, binary):
     if binary is not None:
         command += ["--mount", f"type=bind,src={binary},dst=/opt/release/cua-driver,readonly"]
         program = "/opt/release/cua-driver"
-    return command + ["--entrypoint", program, agent["Config"]["Image"], "mcp", "--direct"]
+    return command + ["--entrypoint", program, agent["Config"]["Image"], "mcp", "--direct", "--legacy-mcp"]
 
 
 class Driver:

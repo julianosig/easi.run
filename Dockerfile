@@ -15,9 +15,9 @@ ARG BROWSER_BASE=browser-base
 # (scripts/driver.sh), so that no other build compiles it again. CUA_DRIVER names what the agent image takes it from:
 # that image by digest, or the `driver` stage, which builds it here (`--build-arg CUA_DRIVER=driver`). Its recipe is
 # the version and commit below and the patches in scripts/patches; the agent image refuses a driver built from another.
-ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.73.7-fb3fb6b9a05a-dd48fc55f52a@sha256:f797ef9fffc16c7a603e187d58f38884c0e159e54b9eb6e7c31c82e930663951
-ARG CUA_DRIVER_VERSION=0.73.7
-ARG CUA_DRIVER_COMMIT=fb3fb6b9a05ac64c9a3775e226814aab2718a0c9
+ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.77.0-ea6ca39d49e3-fcbf1d2b6c67@sha256:cad22e102f7e7d98666b846394d193887bc91e77830ee5755177871cd131ba00
+ARG CUA_DRIVER_VERSION=0.77.0
+ARG CUA_DRIVER_COMMIT=ea6ca39d49e3337f21ac71e08587926f2393f55d
 
 # The workspace as cargo reads it: its manifest and lock file, every member's manifest, sources and build script (cargo
 # loads each member, built or not), the patched dependencies, and the Wayland protocol the crates generate code from;
@@ -178,7 +178,7 @@ RUN for patch in /tmp/patches/cua-driver-*.patch; do git apply "$patch" || exit 
 FROM scratch AS driver
 COPY --from=driver-build /cua/ /cua/
 COPY scripts/patches/ /cua/patches/
-COPY scripts/notices/cua-driver-rs-0.73.7/ /usr/share/doc/easi.run/cua-driver/
+COPY scripts/notices/cua-driver-rs-0.77.0/ /usr/share/doc/easi.run/cua-driver/
 
 # The driver the agent image takes (CUA_DRIVER, above), only if it was built from this file's recipe: a version, a
 # commit or a patch changed here without the image published of them fails the build, and names the way out.
@@ -197,7 +197,7 @@ RUN manifest=$(cd /tmp/patches && LC_ALL=C sha256sum cua-driver-*.patch) \
 
 # The driver's X11 and keymap libraries (all MIT/X11 or BSD), with their dpkg records and copyright files.
 FROM debian-base AS agent-files
-ARG PACKAGES="libx11-6 libxi6 libxext6 libxcb1 libxau6 libxdmcp6 libxkbcommon0 xkb-data libx11-data"
+ARG PACKAGES="libx11-6 libxi6 libxext6 libxtst6 libxcb1 libxau6 libxdmcp6 libxkbcommon0 xkb-data libx11-data"
 # Every file and symbolic link each package installs, without manual pages and lintian overrides; any failed step
 # fails the build, so the image never lacks a library the driver loads only at run time.
 RUN set -eu; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $PACKAGES; \
@@ -223,7 +223,7 @@ COPY --from=build --chmod=0111 /out/agent-mcp /usr/local/bin/agent-mcp
 COPY --from=build --chmod=0111 /out/agent-idle /usr/local/bin/agent-idle
 # The Cua Driver's own license and third-party notices, and those of the crates it links (scripts/notices/README.md).
 COPY --from=build /out/notices/agent/ /usr/share/doc/easi.run/
-COPY scripts/notices/cua-driver-rs-0.73.7/ /usr/share/doc/easi.run/cua-driver/
+COPY scripts/notices/cua-driver-rs-0.77.0/ /usr/share/doc/easi.run/cua-driver/
 USER 10005:10005
 ENTRYPOINT ["/usr/local/bin/agent-idle"]
 

@@ -14,7 +14,7 @@ Everything in the runtime images: the admin, the controller, and the images each
 
 ### Agent driver
 
-- `cua-driver`: Cua Driver (`cua-driver-rs`) 0.73.7, MIT (Cua AI, Inc.; its repository's LICENSE.md and its Cargo workspace's license); the `cua-driver` binary, built by the root Dockerfile's `driver` target from that release's source, pinned by its commit, with the patches in scripts/patches (there, or once for that recipe and published as the image `CUA_DRIVER` pins by digest, which the agent image's build checks against the recipe), and copied alone into the agent image, so no package in the SBOM carries it.
+- `cua-driver`: Cua Driver (`cua-driver-rs`) 0.77.0, MIT (Cua AI, Inc.; its repository's LICENSE.md and its Cargo workspace's license); the `cua-driver` binary, built by the root Dockerfile's `driver` target from that release's source, pinned by its commit, with the patches in scripts/patches (there, or once for that recipe and published as the image `CUA_DRIVER` pins by digest, which the agent image's build checks against the recipe), and copied alone into the agent image, so no package in the SBOM carries it.
 
 ### Client
 
@@ -141,7 +141,7 @@ Rust crates linked: 73; all permissive: yes.
 | libsqlite3-0 | 3.46.1-7+deb13u2 | SQLite, public domain |
 | libssl3t64 | 3.5.10-1~deb13u1 | OpenSSL 3, Apache-2.0; the GPL term covers old documentation |
 | libsystemd0 | 257.13-1~deb13u1 | libsystemd, LGPL-2.1+ |
-| libtdb1 | 2:1.4.13+samba4.22.11+dfsg-0+deb13u2 | TDB, LGPL-3.0+ |
+| libtdb1 | 2:1.4.13+samba4.22.11+dfsg-0+deb13u3 | TDB, LGPL-3.0+ |
 | libthai-data | 0.1.29-2 | libthai data, LGPL-2.1+ |
 | libthai0 | 0.1.29-2+b1 | libthai, LGPL-2.1+ |
 | libudev1 | 257.13-1~deb13u1 | libudev, LGPL-2.1+ |
@@ -157,7 +157,7 @@ Rust crates linked: 55; all permissive: yes.
 
 ### `agent`
 
-24 packages in the SBOM.
+25 packages in the SBOM.
 
 | Package | Version | What ships |
 |---|---|---|

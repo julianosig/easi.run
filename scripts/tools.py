@@ -37,6 +37,9 @@ UNSERVED = (
      "Omit for the default (uncapped)."),
     ("Default 250, or the saved get_window_state.max_elements (5 000 with full_output:true)",
      "Default 250 (5 000 with full_output:true)"),
+    ("Without an explicit or saved timeout, a window's first snapshot",
+     "Without an explicit timeout, a window's first snapshot"),
+    ("Set get_window_state.timeout_ms to change the default for all reads. ", ""),
 )
 
 

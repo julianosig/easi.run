@@ -1,0 +1,142 @@
+{
+  "machine": "Measured 2026-12-19 on x86_64, 96 CPUs, Linux 6.12.63+deb13-amd64: Cua Driver 0.77.0, its release's binary (SHA-256 d78d0ab9e28a) and the pinned one the sessions' agent image (sha256:448fb9e4a591) carries (SHA-256 57e61c5b7c3e), each under the agent's limits; 4 turns of 3 timed reads for each driver and page.",
+  "version": "0.77.0",
+  "pinned_driver": "ghcr.io/julianosig/easi.run-driver:0.77.0-ea6ca39d49e3-4edde204baf7@sha256:ea1a212ff9d1f94dbd21a6ae35594e2b595865295e2d6ccae796abfe09170ae2",
+  "agent_image_id": "sha256:448fb9e4a5913622ba05d04e575795a614c5cda50fb198c469de4dc239847554",
+  "drivers": {
+    "release": {
+      "version": "cua-driver 0.77.0",
+      "sha256": "d78d0ab9e28a86d7929825ef5cac678cb1548d68160c799a690ce628ba3b8a21"
+    },
+    "patched": {
+      "version": "cua-driver 0.77.0",
+      "sha256": "57e61c5b7c3efe028551821b479a62561412f9e69ba95c13d026b117f1cfb7d8"
+    }
+  },
+  "pages": [
+    {
+      "posts": 50,
+      "release": {
+        "median_ms": 4404.25,
+        "p95_ms": 4689.4,
+        "runs": 12
+      },
+      "patched": {
+        "median_ms": 271.55,
+        "p95_ms": 307.0,
+        "runs": 12
+      },
+      "admin": {
+        "median_ms": 308.9,
+        "p95_ms": 384.3,
+        "runs": 3
+      },
+      "release_whole": {
+        "median_ms": 4575.4,
+        "runs": 4
+      },
+      "patched_whole": {
+        "median_ms": 410.65,
+        "runs": 4
+      },
+      "failed": 0,
+      "nodes": 1162,
+      "pieces": 4,
+      "same_page": true,
+      "speedup": 16.2
+    },
+    {
+      "posts": 100,
+      "release": {
+        "median_ms": 8831.349999999999,
+        "p95_ms": 8869.6,
+        "runs": 12
+      },
+      "patched": {
+        "median_ms": 535.55,
+        "p95_ms": 584.7,
+        "runs": 12
+      },
+      "admin": {
+        "median_ms": 535.7,
+        "p95_ms": 554.0,
+        "runs": 3
+      },
+      "release_whole": {
+        "median_ms": 9159.65,
+        "runs": 4
+      },
+      "patched_whole": {
+        "median_ms": 980.15,
+        "runs": 4
+      },
+      "failed": 0,
+      "nodes": 2312,
+      "pieces": 8,
+      "same_page": true,
+      "speedup": 16.5
+    },
+    {
+      "posts": 200,
+      "release": {
+        "median_ms": 19142.15,
+        "p95_ms": 24375.5,
+        "runs": 12
+      },
+      "patched": {
+        "median_ms": 1312.8,
+        "p95_ms": 2048.4,
+        "runs": 12
+      },
+      "admin": {
+        "median_ms": 1226.6,
+        "p95_ms": 1273.6,
+        "runs": 3
+      },
+      "release_whole": {
+        "median_ms": 20482.300000000003,
+        "runs": 4
+      },
+      "patched_whole": {
+        "median_ms": 2726.9,
+        "runs": 4
+      },
+      "failed": 0,
+      "nodes": 4612,
+      "pieces": 16,
+      "same_page": true,
+      "speedup": 14.6
+    },
+    {
+      "posts": 400,
+      "release": {
+        "median_ms": 36501.649999999994,
+        "p95_ms": 42783.4,
+        "runs": 12
+      },
+      "patched": {
+        "median_ms": 2498.85,
+        "p95_ms": 2978.9,
+        "runs": 12
+      },
+      "admin": {
+        "median_ms": 2385.9,
+        "p95_ms": 2390.7,
+        "runs": 3
+      },
+      "release_whole": {
+        "median_ms": 41048.3,
+        "runs": 4
+      },
+      "patched_whole": {
+        "median_ms": 6910.049999999999,
+        "runs": 4
+      },
+      "failed": 0,
+      "nodes": 9212,
+      "pieces": 31,
+      "same_page": true,
+      "speedup": 14.6
+    }
+  ]
+}
