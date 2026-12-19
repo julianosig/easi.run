@@ -1642,12 +1642,41 @@ async fn developer_tools_let_an_agent_run_a_script_on_the_page() {
     let mut prepare = native.clone();
     prepare["strategy"] = json!({"kind": "existing_profile"});
     admin.agent(&session, "browser_prepare", prepare).await.expect("the grant");
-    admin.agent(&session, "get_browser_state", native).await.expect("the window's tabs");
+    let bound = admin.agent(&session, "get_browser_state", native).await.expect("the window's tabs");
+    assert_bound(&bound);
     assert_eq!(run("1 + 1".into()).await, format!("{label}2"));
     // Reading a page is the same here.
     let read = admin.agent(&session, "inspect_page", json!({"selector": "h1"})).await.expect("the heading");
     assert_eq!(read["structuredContent"]["elements"][0]["attributes"]["id"], "top", "{read}");
+    // A Chrome opened again once the last window closed holds the endpoint the agent reaches, as the one before did
+    // (the launcher hands it on: browser/launch forward.rs), so the driver proves it and binds to it.
+    admin.agent(&session, "close_window", json!({})).await.expect("the last window closed");
+    let again = |w: &[Value]| {
+        let other = w.first().filter(|w| w["pid"].as_u64().is_some_and(|new| new != pid))?;
+        other["title"].as_str().filter(|title| title.contains("Inspect"))?;
+        common::first_window(w)
+    };
+    let (pid, window) = admin.wait_windows(&session, "Chrome opened again", again).await;
+    let native = json!({"pid": pid, "window_id": window, "session": "again"});
+    let mut prepare = native.clone();
+    prepare["strategy"] = json!({"kind": "existing_profile"});
+    let prepared = admin.agent(&session, "browser_prepare", prepare).await.expect("the grant again");
+    assert_eq!(prepared["structuredContent"]["status"], "ok", "{prepared}");
+    let bound = admin.agent(&session, "get_browser_state", native).await.expect("the new window's tabs");
+    assert_bound(&bound);
+    let script = json!({"javascript": "document.title + 40 + 2", "pid": pid, "window_id": window});
+    let ran = admin.agent(&session, "run_javascript", script).await.expect("a script in the new Chrome");
+    assert!(ran.to_string().contains("Inspect402"), "{ran}");
     admin.stop(&session).await;
+}
+
+/// The driver bound exactly to a window's tabs, which it lists: what `get_browser_state` answers with `pid` and
+/// `window_id` once `browser_prepare` granted the window. A refusal is an answer too, in `structuredContent.status`.
+fn assert_bound(bound: &Value) {
+    let bound = &bound["structuredContent"];
+    assert_eq!(bound["status"], "ok", "{bound}");
+    assert_eq!(bound["binding_quality"], "exact", "{bound}");
+    assert!(bound["tabs"].as_array().is_some_and(|tabs| !tabs.is_empty()), "{bound}");
 }
 
 /// A person who takes control while an agent's script still runs gets control at once: the script is given up, its

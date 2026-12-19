@@ -5,7 +5,9 @@
 //!   Connections are bounded to what the descriptor limit leaves room for, and what comes from the network waits at the
 //!   downloads' gate (see `gate`);
 //! - the CDP socket, in a session started with CDP: the relay's connections go to Chrome's DevTools on loopback, at
-//!   most 32 at once, without the gate.
+//!   most 32 at once, without the gate;
+//! - the DevTools endpoint, in DevTools mode: the agent's driver's connections, from the browser container's own
+//!   namespace, go to Chrome's DevTools in Chrome's, the same way (see `bind_devtools`).
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -75,24 +77,35 @@ impl Drop for Slot {
 
 /// A socket whose writing half closes on its own, so the other side reads its end while answering still flows.
 trait HalfClose {
-    fn close_writing(&self);
+    fn close(&self, how: Shutdown);
 }
 
 impl HalfClose for TcpStream {
-    fn close_writing(&self) {
-        let _ = self.shutdown(Shutdown::Write);
+    fn close(&self, how: Shutdown) {
+        let _ = self.shutdown(how);
     }
 }
 
 impl HalfClose for UnixStream {
-    fn close_writing(&self) {
-        let _ = self.shutdown(Shutdown::Write);
+    fn close(&self, how: Shutdown) {
+        let _ = self.shutdown(how);
     }
+}
+
+/// What of a carried connection ends once `far` stops sending.
+#[derive(Clone, Copy)]
+enum Ends {
+    /// The writing toward `near` alone: `near` may still send, as a proxied request after its peer's half-close.
+    Half,
+    /// All of it, `near`'s reading included: DevTools that closed (Chrome exited) takes nothing more, and a client that
+    /// keeps its side open (the driver's pooled connection to a Chrome that closed) would otherwise hold the
+    /// connection's slot for good.
+    Whole,
 }
 
 /// Carries a connection between `near` and `far` until both directions end, each on its own thread over the same two
 /// sockets; what comes back from `far` waits at `gate`, if any.
-fn both_ways<N, F>(near: &N, far: &F, gate: Option<&Gate>)
+fn both_ways<N, F>(near: &N, far: &F, gate: Option<&Gate>, ends: Ends)
 where
     N: HalfClose + Sync,
     F: HalfClose + Sync,
@@ -102,12 +115,15 @@ where
     std::thread::scope(|scope| {
         let up = std::thread::Builder::new().stack_size(64 * 1024).spawn_scoped(scope, || {
             copy(near, far, None);
-            far.close_writing();
+            far.close(Shutdown::Write);
         });
         // Without the second thread the connection cannot be carried; dropping both ends after the scope closes it.
         if up.is_ok() {
             copy(far, near, gate);
-            near.close_writing();
+            near.close(match ends {
+                Ends::Half => Shutdown::Write,
+                Ends::Whole => Shutdown::Both,
+            });
         }
     });
 }
@@ -145,7 +161,7 @@ fn serve(client: TcpStream, socket: &str, gate: &Gate) {
     // which Chromium's delayed ACK holds back up to 40 ms. The proxy's side is a Unix socket, which has no such delay.
     let _ = client.set_nodelay(true);
     let Ok(upstream) = UnixStream::connect(socket) else { return };
-    both_ways(&client, &upstream, Some(gate));
+    both_ways(&client, &upstream, Some(gate), Ends::Half);
 }
 
 /// Serves `listen` until the process ends, on its own thread.
@@ -164,7 +180,8 @@ pub fn start(listen: &str, socket: &str, gate: Arc<Gate>) -> std::io::Result<()>
     )
 }
 
-/// Chrome's DevTools, in DevTools mode: the port `--remote-debugging-port` listens on, on loopback.
+/// Chrome's DevTools, in DevTools mode: the port `--remote-debugging-port` listens on, on loopback, and the driver's
+/// endpoint's.
 const DEVTOOLS_PORT: u16 = 9222;
 /// CDP connections at once, as the relay bounds them.
 const MAX_CDP_CONNECTIONS: usize = 32;
@@ -174,34 +191,77 @@ const MAX_CDP_CONNECTIONS: usize = 32;
 /// rather than fails.
 const DEVTOOLS_WITHIN: Duration = Duration::from_secs(30);
 
-/// Carries one CDP connection from the relay to Chrome's DevTools, unchanged.
-fn serve_cdp(relay: UnixStream) {
+/// Chrome's DevTools on its loopback, waited for up to `DEVTOOLS_WITHIN`; `None`, said on `client`'s behalf, if it never
+/// answered.
+fn devtools(client: &str) -> Option<TcpStream> {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], DEVTOOLS_PORT));
     let deadline = std::time::Instant::now() + DEVTOOLS_WITHIN;
-    let devtools = loop {
+    loop {
         // Each attempt bounded by what is left, so a Chrome that stalls its accepts cannot hold the slot past the wait.
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         match TcpStream::connect_timeout(&address, left.max(Duration::from_millis(1))) {
-            Ok(devtools) => break devtools,
+            Ok(devtools) => {
+                let _ = devtools.set_nodelay(true);
+                return Some(devtools);
+            }
             Err(_) if deadline > std::time::Instant::now() + Duration::from_millis(200) => {
                 std::thread::sleep(Duration::from_millis(200));
             }
-            Err(e) => return eprintln!("browser-launch: CDP: Chrome's DevTools did not answer: {e}"),
+            Err(e) => {
+                eprintln!("browser-launch: {client}: Chrome's DevTools did not answer: {e}");
+                return None;
+            }
         }
-    };
-    let _ = devtools.set_nodelay(true);
-    both_ways(&relay, &devtools, None);
+    }
 }
 
-/// Serves the session's CDP socket at `path` until the process ends: mode 0660 in its directory's group, which only the
-/// relay and the browser's own uid hold, so only they may connect (the volume's directory is the browser's, mode 0750).
-pub fn start_cdp(path: &str) -> std::io::Result<()> {
+/// Carries one CDP connection from the relay to Chrome's DevTools, unchanged.
+fn serve_cdp(relay: UnixStream) {
+    if let Some(devtools) = devtools("CDP") {
+        both_ways(&relay, &devtools, None, Ends::Whole);
+    }
+}
+
+/// The endpoint the agent's driver reaches Chrome's DevTools at in DevTools mode: 127.0.0.1 at DevTools' own port, in
+/// the browser container's namespace, which the agent shares. The launcher binds it there before it moves itself and
+/// Chrome into their own namespace, whose link makes Chrome read online (see netns), and carries each connection to
+/// Chrome's DevTools in that namespace unchanged. Chrome inherits it too (main.rs), and only holds it: the driver takes
+/// an endpoint only from a listening socket Chrome's processes hold, and this one is the only listener at that port the
+/// agent can see.
+pub fn bind_devtools() -> std::io::Result<TcpListener> {
+    TcpListener::bind(std::net::SocketAddr::from(([127, 0, 0, 1], DEVTOOLS_PORT)))
+}
+
+/// Serves the DevTools endpoint until the process ends, on its own thread, at most 32 connections at once.
+pub fn start_devtools(endpoint: TcpListener) -> std::io::Result<()> {
+    serve_each(
+        "devtools-forward",
+        MAX_CDP_CONNECTIONS,
+        move || endpoint.accept().map(|(client, _)| client),
+        |client: TcpStream| {
+            let _ = client.set_nodelay(true);
+            if let Some(devtools) = devtools("DevTools endpoint") {
+                both_ways(&client, &devtools, None, Ends::Whole);
+            }
+        },
+    )
+}
+
+/// Binds the session's CDP socket at `path`: mode 0660 in its directory's group, which only the relay and the browser's
+/// own uid hold, so only they may connect (the volume's directory is the browser's, mode 0750). Bound in the container's
+/// own user namespace, before the launcher leaves it, since the group is not mapped in the launcher's (see netns).
+pub fn bind_cdp(path: &str) -> std::io::Result<std::os::unix::net::UnixListener> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let _ = std::fs::remove_file(path);
     let listener = std::os::unix::net::UnixListener::bind(path)?;
     let parent = std::path::Path::new(path).parent().unwrap_or(std::path::Path::new("/"));
     std::os::unix::fs::chown(path, None, Some(std::fs::metadata(parent)?.gid()))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
+    Ok(listener)
+}
+
+/// Serves the session's CDP socket until the process ends, on its own thread.
+pub fn start_cdp(listener: std::os::unix::net::UnixListener) -> std::io::Result<()> {
     serve_each("cdp-forward", MAX_CDP_CONNECTIONS, move || listener.accept().map(|(relay, _)| relay), serve_cdp)
 }
 
@@ -244,6 +304,35 @@ mod tests {
         assert_eq!(answer, b"echo:ping");
         echo.join().unwrap();
         forwarder.join().unwrap();
+    }
+
+    #[test]
+    fn a_devtools_connection_ends_whole_once_devtools_closes() {
+        // DevTools answers once, then closes (Chrome exited); the client keeps its own side open and sends nothing more,
+        // as the driver's pooled connection can: the connection ends all the same, and with it its slot.
+        let devtools = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = devtools.local_addr().unwrap();
+        let chrome = std::thread::spawn(move || {
+            let (mut stream, _) = devtools.accept().unwrap();
+            stream.write_all(b"bye").unwrap();
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (accepted, _) = listener.accept().unwrap();
+        let far = TcpStream::connect(address).unwrap();
+        let (done, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            both_ways(&accepted, &far, None, Ends::Whole);
+            done.send(()).unwrap();
+        });
+        // A connection that never ends fails here, not by hanging the run.
+        client.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let mut answer = Vec::new();
+        client.read_to_end(&mut answer).unwrap();
+        assert_eq!(answer, b"bye");
+        ended.recv_timeout(std::time::Duration::from_secs(5)).expect("the connection ended");
+        chrome.join().unwrap();
+        drop(client);
     }
 
     #[test]

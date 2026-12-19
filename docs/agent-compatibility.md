@@ -196,7 +196,8 @@ The resulting design choice: DevTools is a per-session choice, off by default.
   coordinates, `type_text` and `press_key`/`hotkey` through `cua-inject`, desktop-scope `scroll`, and
   `get_desktop_state` (measured in kiosk mode). Chrome now shows its tab strip and omnibox, so the agent navigates as
   a person does (`Ctrl+L`, typing, `Enter`).
-- **With DevTools.** Chrome listens on its container's loopback only. The driver runs in a separate `agent`
+- **With DevTools.** Chrome listens on loopback only, in its own namespace; the driver reaches it through the
+  launcher's endpoint on the browser container's loopback, which Chrome also holds. The driver runs in a separate `agent`
   container with Chrome's uid and no capability, which Chrome's uid cannot reach into; [security](security.md#boundaries)
   (Agent) and [topology](topology.md) say how it is kept apart. Measured working: `browser_prepare` (`listening_socket_pid` ownership proof),
   `binding_quality: exact`, `browser_type`, `browser_click`, `browser_navigate` to an HTTPS page, plus everything of

@@ -3,6 +3,8 @@
 //! launcher therefore moves itself, before it starts any thread, into a new user and network namespace that has an
 //! online link: a veth pair whose two ends only reach each other, with an address on one of them. Nothing leaves it;
 //! Chrome still reaches only the proxy, through the launcher's loopback forwarder, which then runs in this namespace.
+//! In DevTools mode too: the endpoint the agent's driver reaches stays in the container's namespace, bound before the
+//! launcher leaves it (`forward::bind_devtools`).
 //!
 //! The user namespace maps only the launcher's own uid and gid, unchanged, so every peer-credential check outside it
 //! (the display, the proxy, the buses) still sees uid 10001. The launcher drops every capability it holds in the new

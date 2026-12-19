@@ -31,9 +31,10 @@ address family would escape the profile's check; `tests/tests/seccomp.rs`, such 
 root, no shell, and **no network at all** (`security::socket_inventories_show_only_the_intended_endpoints`,
 `security::the_browser_reaches_nothing_but_the_proxy`). Its only egress is a loopback forwarder to the proxy's Unix
 socket, and the proxy accepts only uid A on that socket (`proxy::tests::the_unix_listener_serves_only_its_client_uid`).
-Without DevTools, Chrome and the forwarder run in a user and network namespace of the launcher's whose only
-interfaces are its loopback and a veth pair reaching nothing but itself, so Chrome reads online; that namespace maps
-only uid and gid A and the launcher drops every capability in it before Chrome starts (`browser/launch/src/netns.rs`).
+Chrome and the forwarder run in a user and network namespace of the launcher's whose only interfaces are its loopback
+and a veth pair reaching nothing but itself, so Chrome reads online; that namespace maps only uid and gid A and the
+launcher drops every capability in it before Chrome starts (`browser/launch/src/netns.rs`). In DevTools mode too: the
+endpoint the agent reaches stays in the browser container's own namespace (see Agent, below).
 The profile, downloads and uploads live in the browser container's tmpfs, inside its memory limit, which leaves it no
 swap, and go with the session; a persistent session also saves its profile, encrypted, when it is stopped (see
 **Persistent sessions** below). Every session container, the admin, the controller and `init` run with a core limit
@@ -458,7 +459,16 @@ the local MCP clients never may, and turning the switch off refuses the token's 
 keep their mode, as does one the admin starts again after a restart (see Resume). A person who chooses it, or lets a token choose it, lets an agent run scripts in that session's
 pages, where they can read a password field's value and what the page holds, so the redaction above does not cover what
 a script does with them, and a debugging port listens, which a page may notice. The agent then runs as uid A in its own
-container, in the browser's network namespace (it shares the browser's PID namespace in every mode). Its main process
+container, in the browser container's network namespace (it shares the browser's PID namespace in every mode), where
+the one listener is the launcher's DevTools endpoint, 127.0.0.1:9222: bound there before the launcher and Chrome moved
+into their own namespace, it carries each connection unchanged to Chrome's DevTools on Chrome's loopback, and Chrome
+inherits it too, only holding it, so the driver's check that the endpoint is Chrome's (a listener Chrome's processes
+hold) still holds. The agent does not share Chrome's loopback, so the proxy forwarder is out of its reach
+(`security::socket_inventories_show_only_the_intended_endpoints`). As Chrome's uid outside Chrome's user namespace, the
+driver holds that namespace's capabilities, as the buses do: it may trace the processes started in it, which are
+Chrome's (and the sound daemon's), whose DevTools it already drives, so it gains no more than a page that took Chrome
+over; it cannot enter the namespace (Docker's default seccomp profile refuses `setns` without `CAP_SYS_ADMIN`), and the
+launcher, started outside it, stays non-dumpable to it. Its main process
 and the driver run execute-only binaries, so the kernel marks both non-dumpable and Chrome's uid gets `EACCES` on their
 `/proc/<pid>/{root,fd,environ}` (`security::chromes_uid_cannot_reach_into_the_agent_through_proc`).
 

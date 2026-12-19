@@ -331,14 +331,24 @@ async fn socket_inventories_show_only_the_intended_endpoints() {
     let (tcp, udp, _) = inventory("agent");
     assert!(tcp.is_empty() && udp.is_empty(), "the agent's sockets: tcp {tcp:?} udp {udp:?}");
     admin.stop(&id).await;
-    // With Developer tools the agent shares Chrome's network namespace, to reach its debugging endpoint: what listens
-    // there is Chrome's (the proxy forwarder, 127.0.0.1:3128, and the endpoint, 127.0.0.1:9222), none of the driver's.
+    // With Developer tools the agent shares the browser container's network namespace, to reach the debugging
+    // endpoint: what listens there is that endpoint alone (127.0.0.1:9222), the launcher's, none of the driver's. Chrome
+    // and the proxy forwarder stay in Chrome's own namespace, as without Developer tools, where DevTools listens too.
     let devtools = session(&admin, true).await;
     let (tcp, udp, _) = inventory_of(&devtools, "agent");
-    let tcp: BTreeSet<&str> = tcp.lines().collect();
-    // Both Chrome's, so the namespace looked into is Chrome's, and nothing else.
-    assert_eq!(tcp, BTreeSet::from(["0100007F:0C38", "0100007F:2406"]), "listeners beside the agent");
+    assert_eq!(tcp.trim(), "0100007F:2406", "listeners beside the agent");
     assert!(udp.is_empty(), "UDP sockets beside the agent: {udp}");
+    let (ok, text) = in_browser(&devtools, true, &[], &["sh", "-c", script]);
+    assert!(ok, "{text}");
+    let parts: Vec<String> = text.split("---\n").map(|p| p.trim().to_owned()).collect();
+    let listeners: BTreeSet<&str> = parts[0].lines().collect();
+    assert_eq!(
+        listeners,
+        BTreeSet::from(["0100007F:0C38", "0100007F:2406"]),
+        "Chrome's listeners with Developer tools"
+    );
+    assert!(parts[1].is_empty(), "Chrome's namespace has a UDP socket with Developer tools: {}", parts[1]);
+    assert_eq!(parts[5], "192.168.1.100", "Chrome's IPv4 addresses with Developer tools");
     admin.stop(&devtools).await;
 }
 
@@ -698,7 +708,13 @@ async fn chromium_keeps_its_sandbox_and_blocks_internal_schemes() {
 
 /// What the stealth probe fixture (bench/fixtures/stealth.html) reports, as `name -> value` (JSON text).
 async fn probe(admin: &Admin, query: &str) -> std::collections::HashMap<String, String> {
-    let id = admin.create(&format!("https://fixture.bench/stealth.html{query}")).await;
+    probe_in(admin, query, false).await
+}
+
+/// The stealth fixture's report, `query` appended to its address, in a session of its own with or without `devtools`.
+async fn probe_in(admin: &Admin, query: &str, devtools: bool) -> std::collections::HashMap<String, String> {
+    let url = format!("https://fixture.bench/stealth.html{query}");
+    let id = admin.create_with(json!({"url": url, "devtools": devtools})).await;
     report(admin, &id).await
 }
 
@@ -729,8 +745,14 @@ async fn pages_see_an_ordinary_chrome() {
     let seen = probe(&admin, "").await;
     let value = |k: &str| seen.get(k).cloned().unwrap_or_default();
     assert_eq!(value("webdriver"), "false", "{seen:?}");
-    // Online, as on a desktop with a network (the browser's own namespace has a link; see browser/launch netns.rs).
+    // Online, as on a desktop with a network (the browser's own namespace has a link; see browser/launch netns.rs),
+    // with Developer tools too, whose endpoint the launcher carries into that namespace.
     assert_eq!(value("onLine"), "true", "{seen:?}");
+    let debugged = probe_in(&admin, "", true).await;
+    assert_eq!(debugged.get("onLine").map(String::as_str), Some("true"), "with Developer tools: {debugged:?}");
+    // Its network estimate is a connected one's too: offline, Chrome reports a round trip of 0.
+    let estimate: Value = serde_json::from_str(debugged.get("connection").map_or("null", String::as_str)).unwrap();
+    assert!(estimate[1].as_f64().is_some_and(|rtt| rtt > 0.0), "the estimate with Developer tools: {debugged:?}");
     // Colour emoji, and Chinese, Japanese and Korean text, draw with real glyphs.
     assert_eq!(value("emojiColor"), "true", "{seen:?}");
     assert_eq!(value("cjkGlyphs"), "[true,true,true]", "{seen:?}");

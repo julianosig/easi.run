@@ -5,10 +5,11 @@
 //!
 //! Environment: `BROWSER_URL`, `BROWSER_PROXY_SOCKET` (the proxy's Unix socket, which the loopback forwarder reaches),
 //! `BROWSER_SIZE` (`WIDTHxHEIGHT`), `BROWSER_TIMEZONE` (an IANA name), `BROWSER_LANGUAGES` (BCP 47 tags, preferred
-//! first, comma-separated), `BROWSER_DEVTOOLS` (`1` opens DevTools on loopback), `BROWSER_PROFILE` (`1`: the session
-//! starts from a saved profile, which Chrome waits for and which is saved at the session's end, see `profile`),
+//! first, comma-separated), `BROWSER_DEVTOOLS` (`1` opens DevTools on loopback, see `forward::bind_devtools`),
+//! `BROWSER_PROFILE` (`1`: the session starts from a saved profile, which Chrome waits for and which is saved at the
+//! session's end, see `profile`),
 //! `BROWSER_CDP_SOCKET` (DevTools mode only: the socket the session's CDP relay reaches Chrome's DevTools through, see
-//! `forward::start_cdp`), `BROWSER_MAX_TABS` (the tabs a session may keep, 1 to 100: a new one past them closes as it
+//! `forward::bind_cdp`), `BROWSER_MAX_TABS` (the tabs a session may keep, 1 to 100: a new one past them closes as it
 //! opens, and the agent is told; unset, no limit), and in
 //! the bench profile `BROWSER_BENCH_SPKI` and `BROWSER_KIOSK` (`1`: kiosk mode, the page alone on the screen as on the
 //! benchmark's baseline).
@@ -230,13 +231,14 @@ fn chromium_arguments((width, height): (u32, u32), devtools: bool, restore: bool
     Ok(args)
 }
 
-/// Holds descriptors 3 and 4 from the start (on /dev/null, closed on exec), before any thread or child exists, so
-/// nothing else takes them and only Chromium inherits its DevTools pipe there.
-fn reserve_pipe_fds() -> Result<[OwnedFd; 2], String> {
+/// Holds descriptors 3, 4 and 5 from the start (on /dev/null, closed on exec), before any thread or child exists, so
+/// nothing else takes them and only Chromium inherits its DevTools pipe there, and in DevTools mode the endpoint the
+/// agent's driver reaches (see `forward::bind_devtools`).
+fn reserve_inherited_fds() -> Result<[OwnedFd; 3], String> {
     let open = || null().map_err(|e| format!("/dev/null: {e}"));
-    let reserved = [open()?, open()?];
-    if reserved[0].as_raw_fd() != 3 || reserved[1].as_raw_fd() != 4 {
-        return Err("descriptors 3 and 4 were not free for Chromium's DevTools pipe".into());
+    let reserved = [open()?, open()?, open()?];
+    if reserved.iter().map(|fd| fd.as_raw_fd()).ne([3, 4, 5]) {
+        return Err("descriptors 3, 4 and 5 were not free for Chromium's DevTools pipe and endpoint".into());
     }
     Ok(reserved)
 }
@@ -245,17 +247,24 @@ fn null() -> rustix::io::Result<OwnedFd> {
     rustix::fs::open("/dev/null", rustix::fs::OFlags::RDWR | rustix::fs::OFlags::CLOEXEC, rustix::fs::Mode::empty())
 }
 
-/// Spawns Chromium with its DevTools pipe on descriptors 3 (commands) and 4 (messages): the pipe ends are placed there
-/// just for the spawn, then 3 and 4 go back to /dev/null, closed on exec, whatever happened. The launcher keeps the
-/// other ends.
-fn spawn_with_pipe(command: &mut Command, reserved: &mut [OwnedFd; 2]) -> Result<(Child, OwnedFd, OwnedFd), String> {
+/// Spawns Chromium with its DevTools pipe on descriptors 3 (commands) and 4 (messages), and in DevTools mode the
+/// driver's endpoint on 5, which Chromium only holds: the launcher accepts on it. They are placed there just for the
+/// spawn, then 3, 4 and 5 go back to /dev/null, closed on exec, whatever happened. The launcher keeps the pipe's other
+/// ends.
+fn spawn_with_pipe(
+    command: &mut Command,
+    reserved: &mut [OwnedFd; 3],
+    endpoint: Option<&std::net::TcpListener>,
+) -> Result<(Child, OwnedFd, OwnedFd), String> {
     use rustix::pipe::{PipeFlags, pipe_with};
     let pipe = || pipe_with(PipeFlags::CLOEXEC).map_err(|e| format!("DevTools pipe: {e}"));
     let ((commands_in, commands), (messages, messages_out)) = (pipe()?, pipe()?);
-    let placed = rustix::io::dup2(&commands_in, &mut reserved[0])
-        .and_then(|()| rustix::io::dup2(&messages_out, &mut reserved[1]));
+    let [commands_fd, messages_fd, endpoint_fd] = reserved;
+    let placed = rustix::io::dup2(&commands_in, commands_fd)
+        .and_then(|()| rustix::io::dup2(&messages_out, messages_fd))
+        .and_then(|()| endpoint.map_or(Ok(()), |endpoint| rustix::io::dup2(endpoint, endpoint_fd)));
     let spawned = placed
-        .map_err(|e| format!("DevTools pipe: {e}"))
+        .map_err(|e| format!("DevTools pipe and endpoint: {e}"))
         .and_then(|()| command.spawn().map_err(|e| format!("chromium: {e}")));
     let restored = null().and_then(|null| {
         for fd in reserved.iter_mut() {
@@ -264,7 +273,7 @@ fn spawn_with_pipe(command: &mut Command, reserved: &mut [OwnedFd; 2]) -> Result
         }
         Ok(())
     });
-    restored.map_err(|e| format!("descriptors 3 and 4: {e}"))?;
+    restored.map_err(|e| format!("descriptors 3, 4 and 5: {e}"))?;
     Ok((spawned?, commands, messages))
 }
 
@@ -335,7 +344,7 @@ fn screen_size() -> Result<(u32, u32), String> {
 }
 
 fn run() -> Result<ExitCode, String> {
-    let mut reserved = reserve_pipe_fds()?;
+    let mut reserved = reserve_inherited_fds()?;
     let (width, height) = screen_size()?;
     let languages = languages()?;
     // A saved profile appears whole, once the admin restored it (see `profile`).
@@ -368,12 +377,18 @@ fn run() -> Result<ExitCode, String> {
     let wayland = browser::wayland_socket();
     wait_for(&[&wayland, &browser::audio_fifo(), &socket], PEERS_WITHIN)?;
     share_accessibility_bus()?;
-    // Then Chrome's own network namespace with an online link (see netns), before any thread starts. Not with DevTools:
-    // the agent's driver would have to join it, and every process of this uid outside it holds its namespace's
-    // capabilities, so the driver would rest on the buses' integrity; there Chrome reads offline, as without a link.
-    if !devtools {
-        netns::isolate()?;
-    }
+    // In DevTools mode, the endpoint the agent's driver reaches Chrome's DevTools at, in the container's own namespace,
+    // which the driver shares: bound before the launcher leaves it (see forward::bind_devtools).
+    let endpoint =
+        if devtools { Some(forward::bind_devtools().map_err(|e| format!("DevTools endpoint: {e}"))?) } else { None };
+    // A session that asked for CDP: its relay reaches Chrome's DevTools through this socket alone (DevTools mode only).
+    let cdp = match std::env::var("BROWSER_CDP_SOCKET") {
+        Ok(_) if !devtools => return Err("BROWSER_CDP_SOCKET needs DevTools mode".into()),
+        Ok(path) => Some(forward::bind_cdp(&path).map_err(|e| format!("CDP socket: {e}"))?),
+        Err(_) => None,
+    };
+    // Then Chrome's own network namespace with an online link (see netns), before any thread starts.
+    netns::isolate()?;
     // Non-dumpable from here, before Chrome starts and pages send it anything: the kernel makes no core dump of the
     // launcher, whatever the host's core pattern (a collector the pattern pipes crashes to gets them at any core limit
     // but 1), and no other process of its uid may read its memory. Not before: a non-dumpable process may not write its
@@ -381,12 +396,12 @@ fn run() -> Result<ExitCode, String> {
     profile::non_dumpable()?;
     let gate = gate::Gate::new(DOWNLOAD_DIR);
     forward::start(FORWARDER, &socket, gate.clone()).map_err(|e| format!("proxy forwarder: {e}"))?;
-    // A session that asked for CDP: its relay reaches Chrome's DevTools through this socket alone (DevTools mode only).
-    if let Ok(cdp) = std::env::var("BROWSER_CDP_SOCKET") {
-        if !devtools {
-            return Err("BROWSER_CDP_SOCKET needs DevTools mode".into());
-        }
-        forward::start_cdp(&cdp).map_err(|e| format!("CDP socket: {e}"))?;
+    if let Some(endpoint) = &endpoint {
+        let accepting = endpoint.try_clone().map_err(|e| format!("DevTools endpoint: {e}"))?;
+        forward::start_devtools(accepting).map_err(|e| format!("DevTools endpoint: {e}"))?;
+    }
+    if let Some(cdp) = cdp {
+        forward::start_cdp(cdp).map_err(|e| format!("CDP socket: {e}"))?;
     }
     children.push(("the sound daemon", pulseaudio()?));
     wait_for(&[PULSE_SOCKET], Duration::from_secs(10))?;
@@ -456,7 +471,7 @@ fn run() -> Result<ExitCode, String> {
         // Chrome measures each site's own files again rather than trust a count that no longer holds.
         profile::forget_counts();
         let generation = sizes.renew();
-        let (chromium, commands, messages) = spawn_with_pipe(&mut command, &mut reserved)?;
+        let (chromium, commands, messages) = spawn_with_pipe(&mut command, &mut reserved, endpoint.as_ref())?;
         cdp::start(sizes.clone(), pages.clone(), generation, commands, messages);
         shared.started(chromium.id());
         Ok(chromium)

@@ -43,8 +43,8 @@ Six roles, by default each with its own uid ([`topology.md`](topology.md) has th
   is never used), its D-Bus session and accessibility (AT-SPI) buses, and a PulseAudio daemon as uid A that writes
   Chrome's mixed sound to the display's FIFO. Read-only root, no capability, `no-new-privileges`, the browser seccomp
   profile, noexec tmpfs storage, 2 GiB, 2 CPUs (both configurable; [measured](benchmark.md#browser-limits)). It joins
-  **no** network: its only egress is a loopback forwarder to the proxy's Unix socket, and outside DevTools mode Chrome
-  reads online in a namespace of its launcher's that reaches nothing else ([security](security.md#boundaries)).
+  **no** network: its only egress is a loopback forwarder to the proxy's Unix socket, and Chrome reads online in a
+  namespace of its launcher's that reaches nothing else ([security](security.md#boundaries)).
 - **`proxy`** (uid C): an HTTP proxy on the egress network that accepts only uid A on its Unix socket, refuses every
   non-public destination (a rebinding name's included) and any port but 443, and logs each tunnel. Production
   policy has no exception but the destinations and ports the administrator names (`PRIVATE_NETWORK_ALLOW`, plain
@@ -58,8 +58,9 @@ Six roles, by default each with its own uid ([`topology.md`](topology.md) has th
   socket in a volume shared only with the admin application.
 - **`agent`** (uid E): the Cua Driver, sharing only the browser's PID namespace and the bus sockets, with no network.
   With DevTools enabled for a session (a per-session choice, off by default; see
-  [`agent-compatibility.md`](agent-compatibility.md)), it runs as uid A instead, non-dumpable, in the browser's network
-  namespace, because the driver proves ownership of Chrome's DevTools endpoint through `/proc/<chromium>/fd`.
+  [`agent-compatibility.md`](agent-compatibility.md)), it runs as uid A instead, non-dumpable, in the browser
+  container's network namespace, where the launcher's DevTools endpoint reaches Chrome's, because the driver proves
+  ownership of Chrome's DevTools endpoint through `/proc/<chromium>/fd`.
 - **`admin`** (uid D): the web application (§6). It publishes its HTTPS port on loopback, and, when the media's direct
   path (§3.5) is on, its UDP port (on loopback unless `ADMIN_UDP_BIND` says every address, as the installer sets it); it reaches the display only through the stream socket, and has no
   Docker access.

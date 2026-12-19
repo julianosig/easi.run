@@ -11,7 +11,7 @@ bot and fingerprint detectors judge it.
   session asks for one, only the launcher's private DevTools pipe, for download sizes, the pages a session opens, the agent's reading
   of a page (`inspect_page`) and, where the session has Developer tools, its scripts).
 - **WebGL** on Mesa's llvmpipe through ANGLE, a real (software) renderer, never SwiftShader.
-- **Online** in every session without DevTools: Chrome runs in a network namespace whose only link reaches nothing,
+- **Online** in every session, with DevTools too: Chrome runs in a network namespace whose only link reaches nothing,
   so `navigator.onLine` is true and the network quality estimate is measured from real requests
   (`navigator.connection.rtt`), while every byte still leaves only through the session's proxy
   ([security](security.md#boundaries)).

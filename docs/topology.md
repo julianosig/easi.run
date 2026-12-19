@@ -54,11 +54,14 @@ Networks:
   and a resolver it could query; with no network its namespace has only loopback, and there is no gateway, no DNS, and
   no UDP at all. Chrome's proxy is `http://127.0.0.1:3128`, the browser launcher's forwarder, which carries each
   connection unchanged to the proxy's Unix socket, which accepts only uid 10001.
-  Without DevTools, the launcher then runs itself and Chrome in their own user namespace (only uid and gid 10001,
-  unchanged) and network namespace, whose links are loopback and a veth pair `eth0`/`eth1` with `192.168.1.100/24` on
-  `eth0`, no IPv6 address but loopback's, and no route beyond that subnet: Chrome sees an online link (otherwise it reads
-  offline, `navigator.onLine` false), and nothing in that namespace reaches anything but the forwarder. The buses start
-  before, in the container's namespace, so their peers' uids stay what they are.
+  The launcher then runs itself and Chrome in their own user namespace (only uid and gid 10001, unchanged) and network
+  namespace, whose links are loopback and a veth pair `eth0`/`eth1` with `192.168.1.100/24` on `eth0`, no IPv6 address
+  but loopback's, and no route beyond that subnet: Chrome sees an online link (otherwise it reads offline,
+  `navigator.onLine` false), and no connection leaves that namespace but through the forwarder (what listens in it is
+  the forwarder and, in DevTools mode, Chrome's own DevTools, both on loopback). The buses start before,
+  in the container's namespace, so their peers' uids stay what they are. In DevTools mode the launcher first binds
+  `127.0.0.1:9222` in the container's namespace, which the agent shares, and carries each connection to Chrome's
+  DevTools at the same port in Chrome's; Chrome inherits that listener (descriptor 5) and never accepts on it.
 
 Volumes (local driver, `type=tmpfs`, `noexec,nosuid,nodev`):
 - `<instance>-<id>-wayland`: `uid=10002,gid=10011,mode=0750`. The browser's Wayland socket and the sound FIFO `audio`
