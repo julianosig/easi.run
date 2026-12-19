@@ -1043,7 +1043,7 @@ index 0000000000..ee3f2887f5
 +    }
 +}
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs
-index c84f43766c..2b5e6ebf0a 100644
+index c84f43766c..f385e209b9 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs
 @@ -138,19 +138,16 @@ pub(crate) async fn confirm_ref_point(
@@ -1071,27 +1071,34 @@ index c84f43766c..2b5e6ebf0a 100644
          return refusal;
      };
      refusal.message = format!(
-@@ -162,6 +159,131 @@ pub(crate) async fn refuse_in_focus_emulation(
+@@ -162,6 +159,138 @@ pub(crate) async fn refuse_in_focus_emulation(
      refusal.with_detail(detail)
  }
  
 +/// easi.run: what a press reaches through the element under it: the nearest
-+/// enclosing link, button, field or element with a control's role.
++/// enclosing link, button, field, or element with a control's role or that
++/// takes the focus. Both checks below also take an element with a click
++/// handler of its own (`onclick`), which React sets on each one it handles.
 +macro_rules! control_of {
 +    () => {
 +        "a[href],button,input,select,textarea,summary,label,[role=button],[role=link],\
 +         [role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],\
-+         [role=radio],[role=switch],[role=tab],[role=option],[onclick]"
++         [role=radio],[role=switch],[role=tab],[role=option],[onclick],[tabindex],\
++         [contenteditable]"
 +    };
 +}
 +
-+/// easi.run: the control a press on this node reaches, or null.
++/// easi.run: the control a press on this node reaches, or null. It goes up
++/// the way the click does: from a label to the slot that shows it (a web
++/// component's button), and from a shadow root to its host.
 +const CONTROL_AT: &str = concat!(
 +    "function() { /* cua_hover_control */ ",
-+    "const el = this.nodeType === 1 ? this : this.parentElement; ",
-+    "return el ? el.closest('",
++    "for (let node = this; node; ",
++    "node = node.assignedSlot || node.parentNode || node.host || null) { ",
++    "if (node.matches && node.matches('",
 +    control_of!(),
-+    "') : null; }"
++    "') || node.onclick) return node; } ",
++    "return null; }"
 +);
 +
 +/// easi.run: whether a press on this node reaches a control inside `target`
@@ -1099,12 +1106,12 @@ index c84f43766c..2b5e6ebf0a 100644
 +/// pointer came): one the pointer's hover revealed.
 +const CONTROL_REVEALED: &str = concat!(
 +    "function(before, target) { /* cua_hover_revealed */ ",
-+    "const el = this.nodeType === 1 ? this : this.parentElement; ",
-+    "const control = el ? el.closest('",
++    "for (let node = this; node && node !== target; ",
++    "node = node.assignedSlot || node.parentNode || node.host || null) { ",
++    "if (node.matches && node.matches('",
 +    control_of!(),
-+    "') : null; ",
-+    "return Boolean(control && control !== before && control !== target ",
-+    "&& target.contains(control)); }"
++    "') || node.onclick) return node !== before; } ",
++    "return false; }"
 +);
 +
 +/// easi.run: the control a press at `point` (viewport CSS pixels) would

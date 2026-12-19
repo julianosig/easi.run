@@ -345,7 +345,8 @@ async fn an_agent_types_text_beyond_ascii_into_a_field_and_the_page_sees_it() {
         (&json!(true), &json!("delay_unsupported")),
         "{paced}"
     );
-    // Into the fixture's field, which has the focus: text the driver's own injection cannot type.
+    // Into the fixture's field, which has the focus once its page shows: text the driver's own injection cannot type.
+    admin.wait_title(&session, "Typing").await;
     let call = json!({"pid": pid, "window_id": window, "text": "é—中"});
     // The agent can see the window a moment before the compositor shows it, when it is refused and nothing is typed.
     let typed = common::until!(40, Duration::from_millis(250), {
@@ -1091,6 +1092,27 @@ async fn a_page_that_uses_the_memory_up_is_told_to_the_agent_and_its_tab_goes_on
     let address = json!({"pid": pid, "window_id": window, "text": format!("{}\n", common::ARTICLE)});
     admin.agent(&session, "type_text", address).await.expect("an address typed");
     admin.wait_title(&session, "Static article").await;
+    admin.stop(&session).await;
+}
+
+/// An agent's drag at desktop pixels (a step of `run_steps`): the page's element goes with the pointer and drops on
+/// another, as a person's does.
+#[tokio::test]
+#[ignore = "needs the bench stack: scripts/e2e.sh"]
+async fn an_agent_drags_an_element_of_the_page_at_desktop_pixels() {
+    let admin = Admin::login().await;
+    let session = admin.create_with(json!({"url": "https://fixture.bench/dnd.html"})).await;
+    admin.wait_title(&session, "Drag and drop").await;
+    // From inside the page's logo to inside its zone, both 300 pixels tall, under the browser's tabs and address bar.
+    let drag = json!({"scope": "desktop", "from_x": 230, "from_y": 440, "to_x": 1000, "to_y": 440,
+        "duration_ms": 800, "steps": 20});
+    let steps = json!({"steps": [{"tool": "drag", "args": drag}]});
+    let ran = admin.agent(&session, "run_steps", steps).await.expect("the steps");
+    assert_ne!(ran["isError"], true, "{ran}");
+    let dropped = common::until!(20, Duration::from_millis(250), {
+        common::page_text(&admin, &session).await.contains("dropped logo").then_some(())
+    });
+    assert!(dropped.is_some(), "the drag never dropped: {}", common::page_text(&admin, &session).await);
     admin.stop(&session).await;
 }
 

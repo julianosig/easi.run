@@ -1168,6 +1168,37 @@ fn injection(compositor: &Compositor) -> UnixStream {
     injection
 }
 
+/// A drag as the driver sends it, each line on a connection of its own: the press at one point, the moves, and the
+/// release at another reach the window. One whose driver ended before its release holds up no later drag, and a release
+/// of a button nothing holds is refused, as that drag did not end there.
+#[test]
+fn an_injected_drag_reaches_the_window_and_one_cut_short_holds_up_no_other() {
+    let mut compositor = Compositor::start_with_agent();
+    let mut client = Client::connect(&compositor.browser_socket);
+    let _pointer = client.pointer();
+    show_chromium(&mut client);
+    let send = |line: &str| inject(&mut injection(&compositor), line);
+    let left = 272;
+    for line in ["n 10 20", "p 10 20 272 1", "n 60 40", "n 110 60", "p 110 60 272 0"] {
+        assert_eq!(send(line), "ok", "{line}");
+    }
+    assert_eq!(send("p 110 60 272 0"), "err button-not-held");
+    // Cut short after its press, then a whole one.
+    for line in ["p 30 30 272 1", "n 50 50", "p 70 70 272 1", "p 90 90 272 0"] {
+        assert_eq!(send(line), "ok", "{line}");
+    }
+    for line in ["p 10 20 999 1", "p 10 20 272 2", "p nan 20 272 1", "n inf 0"] {
+        assert_eq!(send(line), "err bad-args", "{line}");
+    }
+    client.wait(TIMEOUT, |app| app.buttons.len() >= 6).expect("the drags' buttons");
+    client.sync().expect("the drags");
+    let whole = [(left, true, 10.0, 20.0), (left, false, 110.0, 60.0)];
+    let cut = [(left, true, 30.0, 30.0), (left, false, 50.0, 50.0)];
+    let next = [(left, true, 70.0, 70.0), (left, false, 90.0, 90.0)];
+    assert_eq!(client.app.buttons, [whole, cut, next].concat());
+    serves_next(&mut compositor);
+}
+
 /// A text of exactly its bound is typed into the window named, and one character more is refused before any key, so the
 /// agent's tool call fails at once instead of after the driver's wait, with nothing typed for a retry to repeat. The
 /// line bound takes the longest such text, as the first line shows.

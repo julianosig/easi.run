@@ -62,7 +62,8 @@ within the agent's call, which holds the agent's link, so a takeover waits for i
   latest read of the very window the call names had none (`no_screenshot`) does the admin click or scroll at that pixel
   of the window (and at an element's centre when a scroll by element falls back to X11); a window never read, read by
   another session, or another than the one named keeps the driver's refusal. Desktop pixels from `get_desktop_state`
-  work through the driver itself (its `d` click and `e` wheel lines on `cua-inject v1`).
+  work through the driver itself (its `d` click, `e` wheel, and, for a drag since 0.77.0, `n` move and `p` button lines
+  on `cua-inject v1`).
 - **Navigation and desktop keys.** `press_key` and `hotkey` advertise `delete`, `insert`, `home`, `end`, `pageup` and
   `pagedown` (with `del`, `ins`, `pgup`/`page_up` and `pgdn`/`page_down`), which the driver's injection client omits
   from its named-key whitelist after checking and focusing the target (`cua-compositor does not support key ...`); and

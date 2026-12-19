@@ -413,9 +413,9 @@ fn handle_line(state: &mut State, line: &str) -> String {
     if !input::agent_may_act(state) {
         return err("control-held");
     }
-    // Every command but `f`, `d` and `e` names its target first (`c` and `s` too, and each lands only on that target).
-    // `u` names one already bound (see `held`). A `t` of no text only names it: the driver's text comes
-    // that way when the admin types it with `u` (see `u`), after the driver focused its target.
+    // Every command but `f`, `d`, `e`, `n` and `p` names its target first (`c` and `s` too, and each lands only on that
+    // target). `u` names one already bound (see `held`). A `t` of no text only names it: the driver's text comes that
+    // way when the admin types it with `u` (see `u`), after the driver focused its target.
     // Whatever a `t` names, refused or not, no target an empty `t` named before it waits for a `u` any more.
     if command == "t" {
         state.pending_text = None;
@@ -465,6 +465,46 @@ fn handle_line(state: &mut State, line: &str) -> String {
             input::pointer_move(state, x, y);
             let (dx, dy) = if axis == 1 { (value, 0.0) } else { (0.0, value) };
             input::pointer_notch(state, dx, dy);
+            "ok".to_owned()
+        }
+        // A desktop drag of the driver's: the pointer moved to a point of the output (`n`), and a button pressed or
+        // released at one (`p`), with moves between. The press goes where a `d` click would; its grab keeps the moves
+        // and the release on the surface pressed, wherever they are.
+        "n" if words.len() == 3 => {
+            let (Ok(x), Ok(y)) = (words[1].parse::<f64>(), words[2].parse::<f64>()) else { return err("bad-args") };
+            if !finite(x, y) {
+                return err("bad-args");
+            }
+            input::pointer_move(state, x, y);
+            "ok".to_owned()
+        }
+        "p" if words.len() == 5 => {
+            let (Ok(x), Ok(y), Ok(button), Ok(pressed)) =
+                (words[1].parse::<f64>(), words[2].parse::<f64>(), words[3].parse::<u32>(), words[4].parse::<u32>())
+            else {
+                return err("bad-args");
+            };
+            if ![BTN_LEFT, BTN_RIGHT, BTN_MIDDLE].contains(&button) || pressed > 1 || !finite(x, y) {
+                return err("bad-args");
+            }
+            if pressed == 1 {
+                if input::surface_under(state, x, y).is_none() {
+                    return err("no-surface-at-point");
+                }
+                if crate::drop::dragging_files(state) {
+                    return err("pointer-busy");
+                }
+                // What a drag cut short left held (its driver ended before the release; each line has a connection of
+                // its own, so none tells): let go first, or no drag could start again.
+                for held in state.buttons.clone() {
+                    input::pointer_button(state, held, false);
+                }
+            } else if !state.buttons.contains(&button) {
+                // Let go already, as when a person took control meanwhile (`end_grabs`): the drag did not end here.
+                return err("button-not-held");
+            }
+            input::pointer_move(state, x, y);
+            input::pointer_button(state, button, pressed == 1);
             "ok".to_owned()
         }
         // A click on its target alone, at a point of its window (`w`, as `m` takes one) or of the output (`o`, as `d`

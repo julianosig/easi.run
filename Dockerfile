@@ -15,7 +15,7 @@ ARG BROWSER_BASE=browser-base
 # (scripts/driver.sh), so that no other build compiles it again. CUA_DRIVER names what the agent image takes it from:
 # that image by digest, or the `driver` stage, which builds it here (`--build-arg CUA_DRIVER=driver`). Its recipe is
 # the version and commit below and the patches in scripts/patches; the agent image refuses a driver built from another.
-ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.77.0-ea6ca39d49e3-fcbf1d2b6c67@sha256:cad22e102f7e7d98666b846394d193887bc91e77830ee5755177871cd131ba00
+ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.77.0-ea6ca39d49e3-a69e68191d00@sha256:20de11b4e679b2d864ac41dcdaeeb33b1c7fe914d510de72884140600dba1908
 ARG CUA_DRIVER_VERSION=0.77.0
 ARG CUA_DRIVER_COMMIT=ea6ca39d49e3337f21ac71e08587926f2393f55d
 
