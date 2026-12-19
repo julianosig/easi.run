@@ -1,6 +1,38 @@
 {
   "releases": [
     {
+      "commit": "62e8cb5069eb8037223276086ee85825b7bd2027",
+      "date": "2026-12-18",
+      "changes": [
+        {
+          "en": "In sessions with Developer tools, pages now see Chrome online, as in every other session: they used to see it offline, a sign bot detectors look for.",
+          "pt-BR": "Nas sessões com Developer tools, as páginas agora veem o Chrome online, como em todas as outras sessões: antes o viam offline, um sinal que os detectores de bots procuram.",
+          "es": "En las sesiones con Herramientas para desarrolladores, las páginas ahora ven Chrome en línea, como en cualquier otra sesión: antes lo veían sin conexión, una señal que buscan los detectores de bots.",
+          "fr": "Dans les sessions avec Outils de développement, les pages voient désormais Chrome en ligne, comme dans toute autre session : elles le voyaient hors ligne, un signe que les détecteurs de bots recherchent.",
+          "de": "In Sitzungen mit Entwicklertools sehen Seiten Chrome jetzt online, wie in jeder anderen Sitzung: Vorher sahen sie es offline, ein Zeichen, auf das Bot-Erkennungen achten.",
+          "id": "Dalam sesi dengan Developer tools, halaman kini melihat Chrome dalam keadaan online, seperti di sesi lainnya: sebelumnya halaman melihatnya offline, tanda yang dicari pendeteksi bot.",
+          "hi": "Developer tools वाले सेशन में अब पेज Chrome को ऑनलाइन देखते हैं, जैसे बाकी हर सेशन में: पहले वे उसे ऑफ़लाइन देखते थे, और बॉट पहचानने वाले टूल यही संकेत ढूँढ़ते हैं।",
+          "ja": "Developer tools を使うセッションでも、ほかのセッションと同じくページから Chrome がオンラインに見えるようになりました。以前はオフラインに見えており、これはボット検出が確認する兆候でした。",
+          "ko": "Developer tools를 쓰는 세션에서도 이제 다른 세션처럼 페이지에 Chrome이 온라인으로 보여요. 예전에는 오프라인으로 보였는데, 이는 봇 탐지기가 살피는 신호예요.",
+          "ru": "В сеансах с инструментами разработчика страницы теперь видят Chrome в сети, как и в любом другом сеансе: раньше они видели его офлайн, а это признак, который ищут детекторы ботов.",
+          "zh-CN": "在启用开发者工具的会话中，页面现在看到的 Chrome 和其他会话一样处于在线状态：以前页面看到的是离线，而这正是机器人检测会查看的信号。"
+        },
+        {
+          "en": "An agent’s clicks, typing and scrolling through Developer tools now come at a person’s pace: the pointer travels to what it clicks and holds the button down a moment, a short text is typed key by key, and a scroll turns in notches.",
+          "pt-BR": "Os cliques, a digitação e a rolagem de um agente pelas Developer tools agora chegam no ritmo de uma pessoa: o ponteiro vai até o que clica e segura o botão por um instante, um texto curto é digitado tecla por tecla e a rolagem avança em passos.",
+          "es": "Los clics, la escritura y el desplazamiento de un agente con Herramientas para desarrolladores ahora llegan al ritmo de una persona: el puntero va hasta lo que pulsa y mantiene el botón pulsado un instante, un texto corto se escribe tecla a tecla y el desplazamiento avanza a pasos.",
+          "fr": "Les clics, la saisie et le défilement d’un agent par les Outils de développement arrivent désormais au rythme d’une personne : le pointeur se déplace jusqu’à ce qu’il clique et garde le bouton enfoncé un instant, un texte court est tapé touche par touche, et le défilement avance par crans.",
+          "de": "Klicks, Eingaben und Scrollen eines Agenten über die Entwicklertools kommen jetzt im Tempo eines Menschen: Der Zeiger bewegt sich zu dem, was er anklickt, und hält die Taste einen Moment gedrückt, ein kurzer Text wird Taste für Taste getippt, und das Scrollen läuft in Rasterschritten.",
+          "id": "Klik, ketikan, dan gulir agen melalui Developer tools kini datang dengan tempo manusia: penunjuk bergerak ke yang diklik dan menahan tombol sejenak, teks pendek diketik tombol demi tombol, dan gulir berjalan bertahap.",
+          "hi": "Developer tools के ज़रिए एजेंट के क्लिक, टाइपिंग और स्क्रॉल अब इंसान की रफ़्तार से आते हैं: पॉइंटर जिस चीज़ पर क्लिक करता है वहाँ तक चलकर जाता है और बटन को एक पल दबाए रखता है, छोटा टेक्स्ट एक-एक कुंजी करके टाइप होता है, और स्क्रॉल कदम-दर-कदम होता है।",
+          "ja": "Developer tools を通じたエージェントのクリック、入力、スクロールが人のペースで届くようになりました。ポインターはクリックする場所まで移動してボタンを一瞬押し続け、短い文章は 1 キーずつ入力され、スクロールは段階的に進みます。",
+          "ko": "Developer tools를 통한 에이전트의 클릭, 입력, 스크롤이 이제 사람의 속도로 전달돼요. 포인터가 클릭할 곳까지 이동해 버튼을 잠깐 누르고 있고, 짧은 텍스트는 한 키씩 입력되며, 스크롤은 단계적으로 움직여요.",
+          "ru": "Щелчки, ввод текста и прокрутка агента через инструменты разработчика теперь идут в темпе человека: указатель перемещается к тому, на что нажимает, и на мгновение удерживает кнопку, короткий текст набирается по одной клавише, а прокрутка идёт шагами.",
+          "zh-CN": "智能体通过开发者工具进行的点击、输入和滚动现在以人的节奏进行：指针会移动到要点击的位置并按住按钮片刻，短文本会逐键输入，滚动则分步进行。"
+        }
+      ]
+    },
+    {
       "commit": "c061ff18605a1ce7f75f6eb020e46e01a23c8c2c",
       "date": "2026-12-15",
       "changes": [

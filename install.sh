@@ -55,15 +55,15 @@ REPO="${EASI_RUN_REPO:-https://github.com/julianosig/easi.run}"
 # The release: the commit installed, and the images CI built from it and published as
 # $REGISTRY-<role>, each pulled by its digest and nothing else (scripts/pin.py writes both). The browser image carries
 # no Chrome: the installer adds it.
-PINNED_COMMIT=c061ff18605a1ce7f75f6eb020e46e01a23c8c2c
+PINNED_COMMIT=62e8cb5069eb8037223276086ee85825b7bd2027
 REGISTRY=ghcr.io/julianosig/easi.run
 PINNED_IMAGES=(
-  admin@sha256:0c40a10585f6f7abc92be7ce9ef710778ea1275b1e074f9f447c4e00fece73bc
-  controller@sha256:ca647f36d615a4055edbb855586d5a0b797533ae2c4f700d13e14ffada51fdb2
-  display@sha256:da995cc630745a7efcc832f64546e132d8c3f88cb010eb10d5fdf24d39a39bee
-  agent@sha256:dd4102b63f21485abdf44dc5952c4df96b4437fd61553e013050c5b38c6962ee
-  proxy@sha256:2815255056c3807a52b6145da5633a942efc4fd5b55499dfb82a81dfd447cc2b
-  browser@sha256:f598038dc194286caf5400fc2eeb9e10ca8a67d58e59684b35e636633b01fc70
+  admin@sha256:bd00e598cd12f0390c6c6c84538e04adc89e7730ae0b230bb86cc507fd7e6fae
+  controller@sha256:d1d82995effe182161b4fd02c3c2759f676b3c73dcf3d2ff8ce86edd84ca6b97
+  display@sha256:10bb4aca2d6bb8c73cb0a1b18644fd2218d0e6a317edf8fe217434c16413f0fe
+  agent@sha256:8bbc4cd415d275adacddf8eb9be18f55d01ff6724b78c2127eb9ca5da6b1522f
+  proxy@sha256:79c0061fbd57ef0715aaf9d0671a25fa8112fa27ce4ab21640299eba5b10b6fe
+  browser@sha256:de13a5b87c90c1592bb574fb4391b803e35311ac645b10fd01d62a519837047a
 )
 # The roles, as PINNED_IMAGES names them in this order.
 ROLES=(admin controller display agent proxy browser)
