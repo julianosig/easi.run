@@ -1,0 +1,3302 @@
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/action_outcome.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/action_outcome.rs
+index 832f66bf9..1548de40e 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/action_outcome.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/action_outcome.rs
+@@ -21,6 +21,9 @@ use super::refusal::BrowserRefusal;
+ /// Why a click that opened a page-owned dialog asks for a page action.
+ const DIALOG_OPENED: &str = "the click opened a page-owned JavaScript dialog; resolve it with browser_dialog, then refresh page state";
+ 
++/// easi.run: why typing that opened a page-owned dialog asks for a page action.
++const TYPING_OPENED_DIALOG: &str = "the typing opened a page-owned JavaScript dialog; resolve it with browser_dialog, then refresh page state";
++
+ /// One browser input call: the CDP transport it uses and the delivery mode
+ /// the caller asked for. Both come from the request, so a refusal carries
+ /// them as well as a delivered action does.
+@@ -75,6 +78,19 @@ impl BrowserAction {
+             .expect("a dialog-blocked browser action record satisfies the stable contract")
+     }
+ 
++    /// easi.run: typing that landed whole (`delivered` characters), after
++    /// which the page opened a dialog that blocks any readback.
++    pub(crate) fn typed_then_dialog(self, delivered: u32) -> ActionExecutionRecord {
++        self.unverifiable(ActualDelivery::Background)
++            .delivered_count(delivered)
++            .escalation(ActionEscalation {
++                kind: EscalationKind::RetryWithPageAction,
++                detail: Some(TYPING_OPENED_DIALOG.to_owned()),
++            })
++            .build()
++            .expect("a dialog-blocked typing record satisfies the stable contract")
++    }
++
+     /// Only the first `delivered` characters of a typing request landed.
+     pub(crate) fn partial(self, delivered: u32) -> ActionExecutionRecord {
+         self.record(ActionEffect::Partial)
+@@ -102,6 +118,22 @@ impl BrowserAction {
+     pub(crate) fn finish(self, outcome: Result<ToolResult, BrowserRefusal>) -> ToolResult {
+         match outcome {
+             Ok(result) => result,
++            // easi.run: input that went and then failed (a press whose answer
++            // was lost, a gesture stopped part way) may have reached the
++            // page: it is delivered but unverified, not refused, which says
++            // nothing was sent.
++            Err(refusal) if delivery_unknown(&refusal) => {
++                let delivery = if self.requested == RequestedDelivery::Foreground {
++                    ActualDelivery::Foreground
++                } else {
++                    ActualDelivery::Background
++                };
++                let record = self
++                    .unverifiable(delivery)
++                    .build()
++                    .expect("an unverified browser action record satisfies the stable contract");
++                refusal.to_tool_result().with_action_record(record)
++            }
+             Err(refusal) => refusal
+                 .to_tool_result()
+                 .with_action_record(self.refused(&refusal)),
+@@ -109,6 +141,14 @@ impl BrowserAction {
+     }
+ }
+ 
++/// easi.run: whether the refusal says its input may have reached the page.
++fn delivery_unknown(refusal: &BrowserRefusal) -> bool {
++    refusal
++        .detail
++        .as_ref()
++        .is_some_and(|detail| detail["delivery"] == "unknown")
++}
++
+ /// The delivery mode the request names. Browser input is page-scoped, so a
+ /// request that names none has no window delivery mode to ask for.
+ fn requested_delivery(args: &Value) -> RequestedDelivery {
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/human.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/human.rs
+new file mode 100644
+index 000000000..ee3f2887f
+--- /dev/null
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/human.rs
+@@ -0,0 +1,966 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 Cua AI, Inc.
++
++//! A person's rhythm for the trusted input route (an easi.run patch).
++//!
++//! A page sees every trusted event and when it came. Without this, a click is
++//! a press and a release in the same millisecond at a point the pointer jumped
++//! to, and typing is a whole text arriving at once or at a fixed 15 ms pace,
++//! with no `code` or key code and no Shift: what bot detectors look for. Here
++//! the pointer travels to its target along a slightly curved, eased path, a
++//! button stays down for a moment, a wheel turns in notches, and a key is
++//! pressed, held and released with its physical key, Shift around the
++//! characters that need it, at a typist's uneven pace. Delivery stays CDP's
++//! `Input` domain, so nothing else about the route changes. Every trip and
++//! text has a bound by the clock, so a page that answers input slowly (one
++//! drawing few frames a second) gets fewer moves, not a longer call.
++
++use std::cell::Cell;
++use std::collections::HashMap;
++use std::sync::{Mutex, OnceLock};
++use std::time::{Duration, Instant};
++
++use serde_json::{json, Value};
++
++use super::cdp_ws::CdpConnection;
++
++/// The longest text `insert_text` types key by key; a longer one is inserted
++/// at once, as a person pastes a long text rather than typing it.
++pub(crate) const BY_KEYS_MAX: usize = 120;
++
++/// The longest `insert_text` takes typing a text, keys held and pauses
++/// together, whatever its length and however slowly the page answers: past
++/// it, the rest is inserted at once, so a caller's own bound on a call (30 s
++/// for some) still holds.
++const TYPING_BUDGET: Duration = Duration::from_secs(12);
++
++thread_local! {
++    /// [`TYPING_BUDGET`], which a test may shorten on its own thread.
++    static BUDGET: Cell<Duration> = const { Cell::new(TYPING_BUDGET) };
++}
++
++#[cfg(test)]
++pub(crate) fn set_typing_budget(budget: Duration) {
++    BUDGET.with(|cell| cell.set(budget));
++}
++
++/// A typist's average time per character, which the budget scales down.
++const TYPIST_PACE_MS: u64 = 160;
++
++/// What a wheel notch scrolls.
++const NOTCH: f64 = 100.0;
++
++/// The most notches one scroll turns; a longer scroll takes bigger ones.
++const MAX_NOTCHES: usize = 12;
++
++/// The longest a scroll's notches take, however slowly the page answers:
++/// past it, what is left goes in one.
++const WHEEL_BUDGET: Duration = Duration::from_secs(3);
++
++/// The longest a paced move, notch or key waits for its answer: a page
++/// answers input within a frame or two, a busy one within a second; past this
++/// the event is taken as failed, which bounds a gesture however slowly the
++/// page answers. A button's press and release keep the release's own wait.
++const EVENT_CALL_MAX: Duration = Duration::from_secs(3);
++
++/// The least an event waits for its answer once its budget runs short: a key
++/// may still go in at the end of the budget.
++const EVENT_CALL_FLOOR: Duration = Duration::from_millis(500);
++
++/// The longest leaving focus emulation waits for its answer.
++const FOCUS_CALL_MAX: Duration = Duration::from_secs(5);
++
++/// The longest a button's press or release, or the trailing Enter's event,
++/// waits for its answer: a page's handler may run there (a form submits), so
++/// longer than a move's, but bounded so a click ends well within its caller's
++/// time however slowly the page answers.
++pub(crate) const BUTTON_CALL_MAX: Duration = Duration::from_secs(5);
++
++/// Refuses new input to a page with a dialog open: a dialog the last event
++/// opened a moment later (a `setTimeout`'s `confirm`) must stop the next one
++/// before it is sent. A release or key up is still sent, so nothing stays down.
++fn no_dialog(conn: &CdpConnection, target: &str, params: &Value) -> anyhow::Result<()> {
++    let ends = matches!(params["type"].as_str(), Some("mouseReleased" | "keyUp"));
++    if !ends && conn.dialog_state(target).is_some() {
++        return Err(DialogOpened::WITHHELD.into());
++    }
++    Ok(())
++}
++
++/// Whether `insert_text` types `text` key by key: a short one, and with no
++/// line break, which Chrome takes for Enter in a single-line field when it
++/// comes alone (submitting its form), nor tab, which Chrome takes for the Tab
++/// key (moving the focus to the next field); a text with one goes in whole,
++/// as the release sent every text, and so does an empty one (a field cleared).
++pub(crate) fn by_keys(text: &str) -> bool {
++    !text.is_empty() && text.chars().count() <= BY_KEYS_MAX && !text.contains(['\n', '\r', '\t'])
++}
++
++/// A small generator seeded from the system's randomness: timing and paths
++/// need no more than unpredictability, and the crate has no `rand`.
++struct Dice(u64);
++
++impl Dice {
++    fn new() -> Self {
++        let seed = uuid::Uuid::new_v4().as_u128();
++        Self((seed as u64) ^ ((seed >> 64) as u64) | 1)
++    }
++
++    /// splitmix64.
++    fn next(&mut self) -> u64 {
++        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
++        let mut z = self.0;
++        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
++        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
++        z ^ (z >> 31)
++    }
++
++    /// Uniform in `[0, 1)`.
++    fn unit(&mut self) -> f64 {
++        (self.next() >> 11) as f64 / (1u64 << 53) as f64
++    }
++
++    /// Uniform in `[low, high]` milliseconds.
++    fn millis(&mut self, low: u64, high: u64) -> u64 {
++        low + self.next() % (high - low + 1)
++    }
++
++    fn chance(&mut self, p: f64) -> bool {
++        self.unit() < p
++    }
++}
++
++async fn pause(millis: u64) {
++    tokio::time::sleep(Duration::from_millis(millis)).await;
++}
++
++/// A JavaScript dialog the page opened while input was on its way: its
++/// renderer answers no more input until the dialog is answered.
++#[derive(Debug)]
++pub(crate) struct DialogOpened {
++    /// The event was not sent: the dialog was open before it.
++    pub(crate) withheld: bool,
++}
++
++impl DialogOpened {
++    /// A dialog seen once the event was sent, which may reach the page.
++    pub(crate) const AFTER: Self = Self { withheld: false };
++    /// A dialog seen before the event, which was not sent.
++    pub(crate) const WITHHELD: Self = Self { withheld: true };
++}
++
++/// Whether an event may have reached the page: answered, or sent with its
++/// answer lost (a timeout, a socket closed during it, a dialog). One withheld
++/// under a dialog, not sent (`CDP send failed`, `socket closed before`), or
++/// answered with an error (`CDP <method> failed`), which Chrome sends for an
++/// event it did not dispatch, did not.
++pub(crate) fn maybe_delivered<T>(result: &anyhow::Result<T>) -> bool {
++    result.as_ref().err().is_none_or(answer_lost)
++}
++
++/// Whether a failed event was sent with its answer lost (see
++/// [`maybe_delivered`]), so it may have reached the page.
++pub(crate) fn answer_lost(error: &anyhow::Error) -> bool {
++    if let Some(dialog) = error.downcast_ref::<DialogOpened>() {
++        return !dialog.withheld;
++    }
++    let text = error.to_string();
++    let refused = text.starts_with("CDP ")
++        && (text.contains(" failed") || text.contains("socket closed before"));
++    !refused
++}
++
++/// What became of a key's or a button's down.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Down {
++    /// Answered: it reached the page.
++    Acked,
++    /// Sent with its answer lost: it may have reached the page.
++    Lost,
++    /// Not sent, or refused by Chrome before dispatch: nothing to release.
++    NotSent,
++}
++
++impl Down {
++    pub(crate) fn of<T>(result: &anyhow::Result<T>) -> Self {
++        match result {
++            Ok(_) => Self::Acked,
++            Err(error) if answer_lost(error) => Self::Lost,
++            Err(_) => Self::NotSent,
++        }
++    }
++}
++
++/// A down's result and its release's, the release's error first when it is a
++/// dialog, so a dialog the release opened is not hidden behind the down's
++/// failure.
++pub(crate) fn pressed_and_released(
++    pressed: anyhow::Result<()>,
++    released: anyhow::Result<()>,
++) -> anyhow::Result<()> {
++    match (pressed, released) {
++        (Err(down), Err(up)) if up.is::<DialogOpened>() => {
++            Err(up.context(format!("the down failed ({down:#}) and its release")))
++        }
++        (pressed, released) => pressed.and(released),
++    }
++}
++
++impl std::fmt::Display for DialogOpened {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("the page opened a JavaScript dialog; answer it with browser_dialog")
++    }
++}
++
++impl std::error::Error for DialogOpened {}
++
++/// `work` on the page of CDP target `target`, given up with [`DialogOpened`]
++/// once a dialog shows there, instead of waiting out its calls' timeouts.
++pub(crate) async fn until_dialog<T>(
++    conn: &CdpConnection,
++    target: &str,
++    work: impl std::future::Future<Output = anyhow::Result<T>>,
++) -> anyhow::Result<T> {
++    tokio::pin!(work);
++    loop {
++        tokio::select! {
++            done = &mut work => return done,
++            _ = tokio::time::sleep(Duration::from_millis(25)) => {
++                if conn.dialog_state(target).is_some() {
++                    return Err(DialogOpened::AFTER.into());
++                }
++            }
++        }
++    }
++}
++
++/// Leaves CDP focus emulation on `cdp`'s tab (CDP target `target`): with a
++/// dialog open there, without waiting for the blocked renderer, which applies
++/// it once the dialog closes and only then replies (as `browser_click` does);
++/// the dialog is what the caller tells.
++pub(crate) async fn leave_focus_emulation(
++    conn: &CdpConnection,
++    target: &str,
++    cdp: &str,
++) -> anyhow::Result<()> {
++    let method = "Emulation.setFocusEmulationEnabled";
++    let unfocus = json!({ "enabled": false });
++    if conn.dialog_state(target).is_some() {
++        let quick = Duration::from_millis(50);
++        let _ = conn
++            .call_with_timeout(Some(cdp), method, unfocus, quick)
++            .await;
++        return Ok(());
++    }
++    // A dialog the page opens meanwhile (a handler's, just after the input)
++    // ends the wait at once and is told, so the caller answers it first.
++    let call = conn.call_with_timeout(Some(cdp), method, unfocus, FOCUS_CALL_MAX);
++    until_dialog(conn, target, call).await.map(|_| ())
++}
++
++/// The longest a pointer gesture may have taken before its second click (a
++/// double click's) goes: past it, the page has been slow enough that its
++/// caller may have given up.
++pub(crate) const GESTURE_MAX: Duration = Duration::from_secs(18);
++
++/// The longest the checks before a press (the click's baseline, the ref's
++/// proof) take, however slowly the page answers: past it, nothing is pressed.
++pub(crate) const CHECKS_MAX: Duration = Duration::from_secs(10);
++
++/// One mouse event for the tab of CDP target `target`, through `cdp`, given up
++/// at a dialog (see [`until_dialog`]), not sent if it would start new input
++/// under one (see [`no_dialog`]), and within `limit` when given.
++pub(crate) async fn mouse(
++    conn: &CdpConnection,
++    target: &str,
++    cdp: &str,
++    params: Value,
++    limit: Option<Duration>,
++) -> anyhow::Result<()> {
++    no_dialog(conn, target, &params)?;
++    let method = "Input.dispatchMouseEvent";
++    let call = async {
++        match limit {
++            Some(limit) => {
++                conn.call_with_timeout(Some(cdp), method, params, limit)
++                    .await
++            }
++            None => conn.call(Some(cdp), method, params).await,
++        }
++    };
++    until_dialog(conn, target, call).await.map(|_| ())
++}
++
++/// Where each tab's pointer last was, by its CDP target: the driver attaches a
++/// session of its own for each action, and the pointer stays where the last
++/// action left it.
++fn pointers() -> &'static Mutex<HashMap<String, (f64, f64)>> {
++    static POINTERS: OnceLock<Mutex<HashMap<String, (f64, f64)>>> = OnceLock::new();
++    POINTERS.get_or_init(|| Mutex::new(HashMap::new()))
++}
++
++fn last_pointer(target: &str) -> Option<(f64, f64)> {
++    pointers().lock().ok()?.get(target).copied()
++}
++
++fn pointer_at(target: &str, point: (f64, f64)) {
++    if let Ok(mut map) = pointers().lock() {
++        // Tabs come and go; a stale entry is only a starting point.
++        if map.len() > 256 {
++            map.clear();
++        }
++        map.insert(target.to_owned(), point);
++    }
++}
++
++/// A pointer's way from `from` to `to`: a quadratic curve bent to one side by
++/// up to a sixth of the distance.
++struct Path {
++    from: (f64, f64),
++    control: (f64, f64),
++    to: (f64, f64),
++}
++
++impl Path {
++    fn new(from: (f64, f64), to: (f64, f64), dice: &mut Dice) -> Self {
++        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
++        let distance = dx.hypot(dy).max(f64::EPSILON);
++        let bend = (dice.unit() - 0.5) / 3.0 * distance.min(480.0);
++        let (nx, ny) = (-dy / distance, dx / distance);
++        let control = (from.0 + dx / 2.0 + nx * bend, from.1 + dy / 2.0 + ny * bend);
++        Self { from, control, to }
++    }
++
++    /// Where the pointer is `t` of the way (0 to 1), eased in and out: `to`
++    /// itself at the end, elsewhere off by under a pixel.
++    fn at(&self, t: f64, dice: &mut Dice) -> (f64, f64) {
++        if t >= 1.0 {
++            return self.to;
++        }
++        let t = t * t * (3.0 - 2.0 * t);
++        let u = 1.0 - t;
++        let x = u * u * self.from.0 + 2.0 * u * t * self.control.0 + t * t * self.to.0;
++        let y = u * u * self.from.1 + 2.0 * u * t * self.control.1 + t * t * self.to.1;
++        (
++            (x + dice.unit() - 0.5).max(0.0),
++            (y + dice.unit() - 0.5).max(0.0),
++        )
++    }
++}
++
++/// How long a trip of `distance` pixels takes: 120 to 650 ms.
++fn trip(distance: f64) -> Duration {
++    Duration::from_secs_f64((120.0 + distance * 0.5).min(650.0) / 1000.0)
++}
++
++/// Moves the pointer of `target`'s tab (through `cdp`) to `to` from where it
++/// last was, as [`carry`] does with no button held. A tab whose pointer has
++/// not moved yet starts it a few hundred pixels away, as one entering the
++/// page.
++pub(crate) async fn approach(
++    conn: &CdpConnection,
++    target: &str,
++    cdp: &str,
++    to: (f64, f64),
++) -> (bool, anyhow::Result<()>) {
++    let mut dice = Dice::new();
++    let from = last_pointer(target).unwrap_or_else(|| {
++        let angle = dice.unit() * std::f64::consts::TAU;
++        let reach = 150.0 + dice.unit() * 250.0;
++        (
++            (to.0 + angle.cos() * reach).max(0.0),
++            (to.1 + angle.sin() * reach).max(0.0),
++        )
++    });
++    let (at, travelled) = carry(conn, target, cdp, from, to, 0).await;
++    (at != from, travelled)
++}
++
++/// The fewest moves a drag's carry makes, however slowly the page answers, as
++/// the release's eight steps: a drag library starts the drag on one move past
++/// its threshold and moves the item on the next ones.
++const DRAG_MOVES: u32 = 8;
++
++/// Moves the pointer of `target`'s tab (through `cdp`) from `from` to `to`
++/// along a path, with `buttons` held, in [`trip`]'s time by the clock: each
++/// move goes where the pointer is by then, so a page slow to answer gets fewer
++/// of them, but a drag (a button held) never fewer than [`DRAG_MOVES`]. Says
++/// where the pointer was last acknowledged, and stops with [`DialogOpened`]
++/// at a dialog on the way.
++pub(crate) async fn carry(
++    conn: &CdpConnection,
++    target: &str,
++    cdp: &str,
++    from: (f64, f64),
++    to: (f64, f64),
++    buttons: u8,
++) -> ((f64, f64), anyhow::Result<()>) {
++    let mut dice = Dice::new();
++    let distance = (to.0 - from.0).hypot(to.1 - from.1);
++    let path = Path::new(from, to, &mut dice);
++    let total = trip(distance).as_secs_f64();
++    let button = if buttons & 1 == 1 { "left" } else { "none" };
++    let started = Instant::now();
++    let mut at = from;
++    let mut moves = 0;
++    loop {
++        // A mouse reports some 60 to 125 times a second.
++        pause(dice.millis(8, 16)).await;
++        moves += 1;
++        let t = if distance < 2.0 {
++            1.0
++        } else {
++            let by_clock = (started.elapsed().as_secs_f64() / total).min(1.0);
++            if buttons == 0 {
++                by_clock
++            } else {
++                by_clock.min(f64::from(moves) / f64::from(DRAG_MOVES))
++            }
++        };
++        let point = path.at(t, &mut dice);
++        let moved = json!({
++            "type": "mouseMoved",
++            "x": point.0,
++            "y": point.1,
++            "button": button,
++            "buttons": buttons,
++        });
++        if let Err(error) = mouse(conn, target, cdp, moved, Some(EVENT_CALL_MAX)).await {
++            return (at, Err(error));
++        }
++        at = point;
++        pointer_at(target, point);
++        if t >= 1.0 {
++            return (at, Ok(()));
++        }
++    }
++}
++
++/// How long a pointer rests on what it is about to click.
++pub(crate) async fn dwell() {
++    pause(Dice::new().millis(90, 220)).await;
++}
++
++/// How long a button stays down in a click.
++pub(crate) async fn hold() {
++    pause(Dice::new().millis(55, 125)).await;
++}
++
++/// The pause between the two clicks of a double click.
++pub(crate) async fn between_clicks() {
++    pause(Dice::new().millis(70, 140)).await;
++}
++
++/// A whole wheel scroll by `(dx, dy)` at `at`, where the pointer already is,
++/// in notches a few dozen milliseconds apart: one for every [`NOTCH`] pixels,
++/// [`MAX_NOTCHES`] at the most, and what [`WHEEL_BUDGET`] leaves in one.
++pub(crate) async fn wheel(
++    conn: &CdpConnection,
++    target: &str,
++    cdp: &str,
++    at: (f64, f64),
++    (dx, dy): (f64, f64),
++    went: &std::sync::atomic::AtomicBool,
++) -> anyhow::Result<()> {
++    let mut dice = Dice::new();
++    let notches = ((dx.abs().max(dy.abs()) / NOTCH).ceil() as usize).clamp(1, MAX_NOTCHES);
++    let deadline = Instant::now() + WHEEL_BUDGET;
++    let mut notch = 0;
++    while notch < notches {
++        if notch > 0 {
++            pause(dice.millis(25, 70)).await;
++        }
++        let left = deadline.saturating_duration_since(Instant::now());
++        let share = if left.is_zero() { notches - notch } else { 1 };
++        let limit = left.clamp(EVENT_CALL_FLOOR, EVENT_CALL_MAX);
++        let turned = json!({
++            "type": "mouseWheel",
++            "x": at.0,
++            "y": at.1,
++            "deltaX": dx * share as f64 / notches as f64,
++            "deltaY": dy * share as f64 / notches as f64,
++        });
++        let turned = mouse(conn, target, cdp, turned, Some(limit)).await;
++        if maybe_delivered(&turned) {
++            went.store(true, std::sync::atomic::Ordering::Relaxed);
++        }
++        if let Err(error) = turned {
++            return Err(error.context(format!(
++                "the scroll stopped after {notch} of {notches} notches"
++            )));
++        }
++        notch += share;
++    }
++    Ok(())
++}
++
++/// A character's key on a US keyboard: its `key`, its physical `code`, its
++/// Windows key code, and whether Shift makes it.
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub(crate) struct Key {
++    pub(crate) code: &'static str,
++    pub(crate) key_code: u32,
++    pub(crate) shift: bool,
++}
++
++pub(crate) fn key(ch: char) -> Option<Key> {
++    const DIGITS: [&str; 10] = [
++        "Digit0", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8",
++        "Digit9",
++    ];
++    const LETTERS: [&str; 26] = [
++        "KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG", "KeyH", "KeyI", "KeyJ", "KeyK",
++        "KeyL", "KeyM", "KeyN", "KeyO", "KeyP", "KeyQ", "KeyR", "KeyS", "KeyT", "KeyU", "KeyV",
++        "KeyW", "KeyX", "KeyY", "KeyZ",
++    ];
++    let plain = |code, key_code| {
++        Some(Key {
++            code,
++            key_code,
++            shift: false,
++        })
++    };
++    let shifted = |code, key_code| {
++        Some(Key {
++            code,
++            key_code,
++            shift: true,
++        })
++    };
++    match ch {
++        'a'..='z' => plain(LETTERS[ch as usize - 'a' as usize], ch as u32 - 32),
++        'A'..='Z' => shifted(LETTERS[ch as usize - 'A' as usize], ch as u32),
++        '0'..='9' => plain(DIGITS[ch as usize - '0' as usize], ch as u32),
++        ')' => shifted("Digit0", 48),
++        '!' => shifted("Digit1", 49),
++        '@' => shifted("Digit2", 50),
++        '#' => shifted("Digit3", 51),
++        '$' => shifted("Digit4", 52),
++        '%' => shifted("Digit5", 53),
++        '^' => shifted("Digit6", 54),
++        '&' => shifted("Digit7", 55),
++        '*' => shifted("Digit8", 56),
++        '(' => shifted("Digit9", 57),
++        ' ' => plain("Space", 32),
++        '-' => plain("Minus", 189),
++        '_' => shifted("Minus", 189),
++        '=' => plain("Equal", 187),
++        '+' => shifted("Equal", 187),
++        '[' => plain("BracketLeft", 219),
++        '{' => shifted("BracketLeft", 219),
++        ']' => plain("BracketRight", 221),
++        '}' => shifted("BracketRight", 221),
++        '\\' => plain("Backslash", 220),
++        '|' => shifted("Backslash", 220),
++        ';' => plain("Semicolon", 186),
++        ':' => shifted("Semicolon", 186),
++        '\'' => plain("Quote", 222),
++        '"' => shifted("Quote", 222),
++        ',' => plain("Comma", 188),
++        '<' => shifted("Comma", 188),
++        '.' => plain("Period", 190),
++        '>' => shifted("Period", 190),
++        '/' => plain("Slash", 191),
++        '?' => shifted("Slash", 191),
++        '`' => plain("Backquote", 192),
++        '~' => shifted("Backquote", 192),
++        _ => None,
++    }
++}
++
++/// The pauses around one key, in milliseconds: before it (after the previous
++/// one), between Shift and the key, while the key is held, and between the
++/// key and Shift's release.
++#[derive(Debug, Clone, Copy)]
++struct Pauses {
++    gap: u64,
++    before_key: u64,
++    held: u64,
++    after_key: u64,
++}
++
++#[cfg(test)]
++impl Pauses {
++    fn total(self) -> u64 {
++        self.gap + self.before_key + self.held + self.after_key
++    }
++}
++
++/// A typist's pauses around `ch`, typed after `previous` (`None` for the
++/// first): longer after a word or a sentence, now and then much longer,
++/// scaled by `scale` (at most 1), and together never past `room` ms.
++fn pauses(previous: Option<char>, shift: bool, dice: &mut Dice, scale: f64, room: u64) -> Pauses {
++    let scaled = |millis: u64| (millis as f64 * scale) as u64;
++    let mut gap = 0;
++    if let Some(previous) = previous {
++        gap = dice.millis(45, 135);
++        if previous == ' ' && dice.chance(0.35) {
++            gap += dice.millis(40, 160);
++        }
++        if matches!(previous, '.' | ',' | '!' | '?' | ';' | ':') && dice.chance(0.6) {
++            gap += dice.millis(80, 260);
++        }
++        if dice.chance(0.03) {
++            gap += dice.millis(200, 500);
++        }
++    }
++    let (before_key, after_key) = if shift {
++        (dice.millis(25, 70), dice.millis(15, 50))
++    } else {
++        (0, 0)
++    };
++    Pauses {
++        gap: scaled(gap).min(room / 2),
++        before_key: scaled(before_key).min(room / 10),
++        held: scaled(dice.millis(35, 95)).min(room * 3 / 10),
++        after_key: scaled(after_key).min(room / 10),
++    }
++}
++
++/// The Enter key's `kind` event; its down inserts a line break where the
++/// element takes one.
++fn enter(kind: &str) -> serde_json::Value {
++    let mut event = json!({
++        "type": kind,
++        "key": "Enter",
++        "code": "Enter",
++        "windowsVirtualKeyCode": 13,
++        "nativeVirtualKeyCode": 13,
++    });
++    if kind == "keyDown" {
++        event["text"] = json!("\r");
++        event["unmodifiedText"] = json!("\r");
++    }
++    event
++}
++
++fn shift_event(kind: &str, modifiers: u32) -> serde_json::Value {
++    json!({
++        "type": kind,
++        "key": "Shift",
++        "code": "ShiftLeft",
++        "windowsVirtualKeyCode": 16,
++        "nativeVirtualKeyCode": 16,
++        "location": 1,
++        "modifiers": modifiers,
++    })
++}
++
++/// Types `text` into the focused element of `cdp`'s tab (CDP target `target`)
++/// as a person does: each character a key pressed, held and released, Shift
++/// around those that need it, its physical key's code where a US keyboard has
++/// one. Keys go where the focus is, as a person's do, so a field that passes
++/// the focus on (a code's next box) gets the rest. With `keystrokes` a newline
++/// is the Enter key, as the release made it. Otherwise (`insert_text`) a text
++/// [`by_keys`] refuses goes in whole, each event waits no longer than the
++/// budget leaves, and the rest of a text not typed within [`TYPING_BUDGET`]
++/// goes in at once. Each event gives up with [`DialogOpened`] at a dialog its
++/// handler opens. Says how many characters surely went in before an error,
++/// if any, and whether one more may have (an event whose answer was lost).
++pub(crate) async fn type_text(
++    conn: &CdpConnection,
++    target: &str,
++    cdp: &str,
++    text: &str,
++    keystrokes: bool,
++) -> (anyhow::Result<()>, usize, bool) {
++    let chars: Vec<char> = text.chars().collect();
++    if !keystrokes && !by_keys(text) {
++        return match insert(conn, target, cdp, text).await {
++            Ok(()) => (Ok(()), chars.len(), false),
++            Err(error) => {
++                let lost = answer_lost(&error);
++                (Err(error), 0, lost)
++            }
++        };
++    }
++    let mut dice = Dice::new();
++    let budget = BUDGET.with(Cell::get);
++    let each = budget.as_millis() as u64 / chars.len().max(1) as u64;
++    let scale = each.min(TYPIST_PACE_MS) as f64 / TYPIST_PACE_MS as f64;
++    let deadline = Instant::now() + budget;
++    let keys = Keys {
++        conn,
++        target,
++        cdp,
++        deadline: (!keystrokes).then_some(deadline),
++    };
++    let mut delivered = 0;
++    for (index, &ch) in chars.iter().enumerate() {
++        let left = deadline.saturating_duration_since(Instant::now());
++        if left.is_zero() && !keystrokes {
++            let rest: String = chars[index..].iter().collect();
++            return match insert(conn, target, cdp, &rest).await {
++                Ok(()) => (Ok(()), chars.len(), false),
++                Err(error) => {
++                    let lost = answer_lost(&error);
++                    (Err(error), delivered, lost)
++                }
++            };
++        }
++        // Each key's pauses fit its fair share of what is left of the budget.
++        let room = left.as_millis() as u64 / (chars.len() - index) as u64;
++        let key = key(ch);
++        let previous = index.checked_sub(1).map(|before| chars[before]);
++        let pauses = pauses(
++            previous,
++            key.is_some_and(|k| k.shift),
++            &mut dice,
++            scale,
++            room,
++        );
++        pause(pauses.gap).await;
++        let typed = ch.to_string();
++        let (went, sent) = match (ch, key) {
++            ('\n', _) => {
++                keys.press(enter("keyDown"), enter("keyUp"), pauses.held)
++                    .await
++            }
++            (_, Some(key)) => {
++                let modifiers = if key.shift { 8 } else { 0 };
++                let down = json!({
++                    "type": "keyDown",
++                    "key": typed,
++                    "code": key.code,
++                    "windowsVirtualKeyCode": key.key_code,
++                    "nativeVirtualKeyCode": key.key_code,
++                    "text": typed,
++                    "unmodifiedText": typed,
++                    "modifiers": modifiers,
++                });
++                let up = json!({
++                    "type": "keyUp",
++                    "key": typed,
++                    "code": key.code,
++                    "windowsVirtualKeyCode": key.key_code,
++                    "nativeVirtualKeyCode": key.key_code,
++                    "modifiers": modifiers,
++                });
++                if key.shift {
++                    keys.shifted(down, up, pauses).await
++                } else {
++                    keys.press(down, up, pauses.held).await
++                }
++            }
++            // A character no US key makes is its own key, as the release
++            // sent it: its down carries it, with no physical key's code.
++            (_, None) => {
++                let down = json!({
++                    "type": "keyDown",
++                    "key": typed,
++                    "text": typed,
++                    "unmodifiedText": typed,
++                });
++                let up = json!({ "type": "keyUp", "key": typed });
++                keys.press(down, up, pauses.held).await
++            }
++        };
++        if went == Down::Acked {
++            delivered += 1;
++        }
++        if let Err(error) = sent {
++            return (Err(error), delivered, went == Down::Lost);
++        }
++    }
++    (Ok(()), delivered, false)
++}
++
++/// `text` inserted at once, given up at a dialog, as the release inserted
++/// every text.
++async fn insert(conn: &CdpConnection, target: &str, cdp: &str, text: &str) -> anyhow::Result<()> {
++    if conn.dialog_state(target).is_some() {
++        return Err(DialogOpened::WITHHELD.into());
++    }
++    let call = conn.call(Some(cdp), "Input.insertText", json!({ "text": text }));
++    until_dialog(conn, target, call).await.map(|_| ())
++}
++
++/// Where a text's key events go, and until when each may wait for its
++/// answer, if a budget holds them.
++struct Keys<'a> {
++    conn: &'a CdpConnection,
++    target: &'a str,
++    cdp: &'a str,
++    deadline: Option<Instant>,
++}
++
++impl Keys<'_> {
++    /// One key event, given up at a dialog its handler opens, not sent if it
++    /// would start new input under one (see [`no_dialog`]), and waiting no
++    /// longer than [`EVENT_CALL_MAX`], nor than the budget leaves (at least
++    /// [`EVENT_CALL_FLOOR`]).
++    async fn send(&self, params: Value) -> anyhow::Result<()> {
++        no_dialog(self.conn, self.target, &params)?;
++        let limit = match self.deadline {
++            Some(deadline) => deadline
++                .saturating_duration_since(Instant::now())
++                .clamp(EVENT_CALL_FLOOR, EVENT_CALL_MAX),
++            None => EVENT_CALL_MAX,
++        };
++        let call =
++            self.conn
++                .call_with_timeout(Some(self.cdp), "Input.dispatchKeyEvent", params, limit);
++        until_dialog(self.conn, self.target, call).await.map(|_| ())
++    }
++
++    /// One key: down, held `held` ms, up. Says what became of the down (its
++    /// character with it), and the first error; the up is sent even after a
++    /// down whose answer was lost, which may still have reached the page, so
++    /// no key stays down, but not after one that was not sent.
++    async fn press(&self, down: Value, up: Value, held: u64) -> (Down, anyhow::Result<()>) {
++        let pressed = self.send(down).await;
++        let went = Down::of(&pressed);
++        if went == Down::NotSent {
++            return (went, pressed);
++        }
++        if pressed.is_ok() {
++            pause(held).await;
++        }
++        let released = self.send(up).await;
++        (went, pressed_and_released(pressed, released))
++    }
++
++    /// One key with Shift held around it, as [`Keys::press`]; Shift is
++    /// released even after an error, its own down's included.
++    async fn shifted(&self, down: Value, up: Value, pauses: Pauses) -> (Down, anyhow::Result<()>) {
++        let shift = self.send(shift_event("rawKeyDown", 8)).await;
++        let shift_went = Down::of(&shift);
++        let (went, typed) = match shift {
++            Ok(()) => {
++                pause(pauses.before_key).await;
++                let typed = self.press(down, up, pauses.held).await;
++                pause(pauses.after_key).await;
++                typed
++            }
++            Err(error) => (Down::NotSent, Err(error)),
++        };
++        if shift_went == Down::NotSent {
++            return (went, typed);
++        }
++        let released = self.send(shift_event("keyUp", 0)).await;
++        (went, pressed_and_released(typed, released))
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn only_an_event_whose_answer_was_lost_may_have_been_delivered() {
++        let lost = |text: &str| -> anyhow::Result<()> { Err(anyhow::anyhow!(text.to_owned())) };
++        assert!(maybe_delivered(&Ok::<(), anyhow::Error>(())));
++        assert!(maybe_delivered(&lost(
++            "CDP Input.dispatchKeyEvent timed out after 3s"
++        )));
++        assert!(maybe_delivered(&lost(
++            "CDP socket closed during Input.dispatchKeyEvent"
++        )));
++        assert!(maybe_delivered::<()>(&Err(DialogOpened::AFTER.into())));
++        assert!(!maybe_delivered::<()>(&Err(DialogOpened::WITHHELD.into())));
++        assert!(!maybe_delivered(&lost(
++            "CDP Input.dispatchKeyEvent failed (-32000): no"
++        )));
++        assert!(!maybe_delivered(&lost(
++            "CDP send failed during Input.dispatchKeyEvent: x"
++        )));
++        assert!(!maybe_delivered(&lost(
++            "CDP socket closed before Input.dispatchKeyEvent"
++        )));
++        let wrapped: anyhow::Result<()> = Err(anyhow::Error::from(DialogOpened::WITHHELD)
++            .context("the scroll stopped after 0 of 3 notches"));
++        assert!(!maybe_delivered(&wrapped));
++        assert_eq!(Down::of(&wrapped), Down::NotSent);
++        assert_eq!(
++            Down::of(&lost("CDP Input.dispatchKeyEvent timed out after 3s")),
++            Down::Lost
++        );
++    }
++
++    #[test]
++    fn a_path_ends_on_its_target_within_its_bend() {
++        let mut dice = Dice::new();
++        for _ in 0..200 {
++            let from = (dice.unit() * 1200.0, dice.unit() * 800.0);
++            let to = (dice.unit() * 1200.0, dice.unit() * 800.0);
++            let path = Path::new(from, to, &mut dice);
++            assert_eq!(path.at(1.0, &mut dice), to);
++            let distance = (to.0 - from.0).hypot(to.1 - from.1);
++            let reach = distance + distance.min(480.0) / 6.0 + 2.0;
++            for step in 0..=20 {
++                let point = path.at(f64::from(step) / 20.0, &mut dice);
++                assert!(point.0 >= 0.0 && point.1 >= 0.0);
++                assert!(
++                    (point.0 - from.0).hypot(point.1 - from.1) <= reach,
++                    "{point:?} past the bend"
++                );
++            }
++            assert!((0.12..=0.65).contains(&trip(distance).as_secs_f64()));
++        }
++    }
++
++    #[test]
++    fn every_printable_ascii_character_has_its_us_key() {
++        for ch in ' '..='~' {
++            let key = key(ch).unwrap_or_else(|| panic!("{ch:?} has no key"));
++            assert!(!key.code.is_empty() && key.key_code > 0);
++        }
++        assert_eq!(
++            key('a'),
++            Some(Key {
++                code: "KeyA",
++                key_code: 65,
++                shift: false
++            })
++        );
++        assert_eq!(
++            key('A'),
++            Some(Key {
++                code: "KeyA",
++                key_code: 65,
++                shift: true
++            })
++        );
++        assert_eq!(
++            key('?'),
++            Some(Key {
++                code: "Slash",
++                key_code: 191,
++                shift: true
++            })
++        );
++        assert_eq!(key('ç'), None);
++        assert_eq!(key('\n'), None);
++    }
++
++    #[test]
++    fn a_key_s_pauses_never_pass_its_room() {
++        let mut dice = Dice::new();
++        for room in [0, 1, 40, 100, 160, 1_000, 12_000] {
++            for _ in 0..2_000 {
++                let previous = Some(if dice.chance(0.5) { ' ' } else { '.' });
++                let pauses = pauses(previous, dice.chance(0.5), &mut dice, 1.0, room);
++                assert!(pauses.total() <= room, "{pauses:?} past {room} ms");
++            }
++        }
++        // With room to spare, a typist's pace: each key held a few dozen ms.
++        let pauses = pauses(Some('a'), false, &mut dice, 1.0, 10_000);
++        assert!(
++            (35..=95).contains(&pauses.held) && (45..=635).contains(&pauses.gap),
++            "{pauses:?}"
++        );
++    }
++
++    #[test]
++    fn only_short_text_goes_key_by_key() {
++        assert!(by_keys("user@example.com"));
++        assert!(by_keys(&"x".repeat(BY_KEYS_MAX)));
++        assert!(!by_keys(&"x".repeat(BY_KEYS_MAX + 1)));
++        assert!(!by_keys("first\nsecond") && !by_keys("first\r"));
++        assert!(
++            !by_keys("SKU42\tBlue"),
++            "a tab goes in as text, not the Tab key"
++        );
++        assert!(!by_keys(""), "a field cleared goes the release's way");
++    }
++}
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs
+index c84f43766..89bb2197f 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/input.rs
+@@ -138,19 +138,16 @@ pub(crate) async fn confirm_ref_point(
+ 
+ /// Leave focus emulation after [`confirm_ref_point`] refused, and say so in
+ /// the refusal when that fails, because the page then stays focus-emulated.
++/// easi.run: on the tab of CDP target `target`, through
++/// `human::leave_focus_emulation`, bounded and not waiting on a renderer a
++/// dialog blocks.
+ pub(crate) async fn refuse_in_focus_emulation(
+     conn: &CdpConnection,
++    target: &str,
+     cdp_session: &str,
+     mut refusal: BrowserRefusal,
+ ) -> BrowserRefusal {
+-    let Err(error) = conn
+-        .call(
+-            Some(cdp_session),
+-            "Emulation.setFocusEmulationEnabled",
+-            json!({ "enabled": false }),
+-        )
+-        .await
+-    else {
++    let Err(error) = super::human::leave_focus_emulation(conn, target, cdp_session).await else {
+         return refusal;
+     };
+     refusal.message = format!(
+@@ -162,6 +159,38 @@ pub(crate) async fn refuse_in_focus_emulation(
+     refusal.with_detail(detail)
+ }
+ 
++/// easi.run: the page's top node at `point` (viewport CSS pixels), if it
++/// has one there: what a press there would reach.
++pub(crate) async fn node_at(
++    conn: &CdpConnection,
++    cdp_session: &str,
++    point: (f64, f64),
++) -> Option<i64> {
++    let metrics = conn
++        .call(Some(cdp_session), "Page.getLayoutMetrics", json!({}))
++        .await
++        .ok()?;
++    let viewport = FrameViewport::parse(&metrics)?;
++    if !viewport.contains(point) {
++        return None;
++    }
++    let (doc_x, doc_y) = viewport.to_document(point);
++    let hit = conn
++        .call(
++            Some(cdp_session),
++            "DOM.getNodeForLocation",
++            json!({
++                "x": doc_x as i64,
++                "y": doc_y as i64,
++                "includeUserAgentShadowDOM": false,
++                "ignorePointerEventsNone": false,
++            }),
++        )
++        .await
++        .ok()?;
++    hit.get("backendNodeId").and_then(Value::as_i64)
++}
++
+ async fn ref_hit(
+     conn: &CdpConnection,
+     cdp_session: &str,
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/mod.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/mod.rs
+index 1f462433c..afe823ad5 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/mod.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/mod.rs
+@@ -45,6 +45,7 @@ pub mod cdp_ws;
+ pub mod download;
+ pub mod engine;
+ mod grant;
++mod human;
+ mod input;
+ mod keyed_gates;
+ pub mod managed_policy;
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/pointer.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/pointer.rs
+index 5bcd49b4f..b5ea28270 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/pointer.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/pointer.rs
+@@ -23,6 +23,7 @@ use crate::tool_args::ArgsExt;
+ use super::action_outcome::BrowserAction;
+ use super::cdp_ws::CdpConnection;
+ use super::engine::{BrowserEngine, ValidatedTab};
++use super::human;
+ use super::input::{
+     confirm_ref_point, ref_point, refuse_in_focus_emulation, trusted_ref_point,
+     trusted_ref_point_in_place,
+@@ -67,6 +68,50 @@ impl PointerAction {
+     }
+ }
+ 
++/// Proves each ref still at its point, the page's top element there: refused
++/// otherwise, with focus emulation left. Gives up at a dialog the page opened
++/// (a hover's), before any button went down.
++async fn prove_in_place(
++    conn: &CdpConnection,
++    target: &str,
++    cdp_session: &str,
++    rechecks: &[Option<(&ResolvedRef, (f64, f64))>],
++) -> Result<(), BrowserRefusal> {
++    let proofs = async {
++        for (reference, point) in rechecks.iter().flatten() {
++            let proven = confirm_ref_point(
++                conn,
++                &reference.cdp_session,
++                reference.backend_node_id,
++                *point,
++            )
++            .await;
++            if let Err(refusal) = proven {
++                return Ok(Some(refusal));
++            }
++        }
++        Ok(None)
++    };
++    let proofs = async {
++        tokio::time::timeout(human::CHECKS_MAX, human::until_dialog(conn, target, proofs))
++            .await
++            .unwrap_or_else(|_| Err(anyhow::anyhow!("the page did not answer the ref's proof")))
++    };
++    match proofs.await {
++        Ok(None) => Ok(()),
++        Ok(Some(refusal)) => {
++            Err(refuse_in_focus_emulation(conn, target, cdp_session, refusal).await)
++        }
++        Err(error) => {
++            let _ = human::leave_focus_emulation(conn, target, cdp_session).await;
++            Err(BrowserRefusal::new(
++                BrowserRefusalCode::BrowserInputTrustUnavailable,
++                format!("{error}, before any button went down"),
++            ))
++        }
++    }
++}
++
+ fn visual_kind(action: PointerAction) -> BrowserVisualActionKind {
+     match action {
+         PointerAction::Hover => BrowserVisualActionKind::Hover,
+@@ -614,45 +659,90 @@ impl BrowserPointerTool {
+             ));
+         }
+         tokio::time::sleep(Duration::from_millis(25)).await;
++        // easi.run: the pointer travels to the origin first, as a person's
++        // does. A hover is that travel, so its refs are proven before it, as
++        // the release proves them; any other action's are proven once the
++        // pointer is there, since a hover may change the page, and before
++        // any button goes down (see human.rs).
++        let target = validated.tab.cdp_target_id.as_str();
+         let rechecks = [
+             origin_ref.map(|reference| (reference, origin)),
+             destination_ref.zip(destination),
+         ];
+-        for (reference, point) in rechecks.into_iter().flatten() {
+-            if let Err(refusal) = confirm_ref_point(
+-                conn,
+-                &reference.cdp_session,
+-                reference.backend_node_id,
+-                point,
+-            )
+-            .await
+-            {
+-                return Err(refuse_in_focus_emulation(conn, cdp_session, refusal).await);
+-            }
++        let hover = matches!(request.action, PointerAction::Hover);
++        if hover {
++            prove_in_place(conn, target, cdp_session, &rechecks).await?;
+         }
+-
+-        let delivery = self
+-            .dispatch_trusted(conn, cdp_session, request, origin, destination)
+-            .await;
+-        let cleanup = conn
+-            .call(
+-                Some(cdp_session),
+-                "Emulation.setFocusEmulationEnabled",
+-                json!({ "enabled": false }),
+-            )
+-            .await;
+-        if let Err(error) = delivery {
++        // What failed, and whether a button or a wheel event had gone out by
++        // then, which may have reached the page whatever its answer (one
++        // withheld under a dialog did not).
++        let went = std::sync::atomic::AtomicBool::new(false);
++        let started = std::time::Instant::now();
++        let delivery = match human::approach(conn, target, cdp_session, origin).await {
++            // A hover is its travel: one whose moves went (one acknowledged,
++            // or the last's answer lost, to a dialog say) reached the page.
++            (moved, Err(error)) => {
++                let sent = hover && (moved || human::answer_lost(&error));
++                Err((error, sent))
++            }
++            (_, Ok(())) => {
++                if !hover {
++                    prove_in_place(conn, target, cdp_session, &rechecks).await?;
++                }
++                self.dispatch_trusted(
++                    conn,
++                    target,
++                    cdp_session,
++                    request,
++                    origin_ref,
++                    origin,
++                    destination,
++                    &went,
++                    started,
++                )
++                .await
++                .map_err(|error| (error, went.load(std::sync::atomic::Ordering::Relaxed)))
++            }
++        };
++        // A dialog the gesture's last event opened a moment after its answer
++        // is the page's answer to it: told, so the caller answers it first.
++        let delivery = match delivery {
++            Ok(()) if conn.dialog_state(target).is_some() => {
++                Err((anyhow::Error::from(human::DialogOpened::AFTER), true))
++            }
++            other => other,
++        };
++        let cleanup = human::leave_focus_emulation(conn, target, cdp_session).await;
++        if let Err((error, sent)) = delivery {
++            if sent {
++                return Err(BrowserRefusal::new(
++                    BrowserRefusalCode::BrowserInputIncomplete,
++                    format!(
++                        "trusted {} stopped part way ({error:#}); what went may have reached the \
++                         page, so delivery is unknown and it must not be retried automatically",
++                        request.action.as_str()
++                    ),
++                )
++                .with_detail(json!({ "delivery": "unknown", "retryable": false })));
++            }
+             return Err(BrowserRefusal::new(
+                 BrowserRefusalCode::BrowserInputTrustUnavailable,
+                 format!(
+-                    "trusted {} failed ({error}); no synthetic fallback was attempted",
++                    "trusted {} failed ({error:#}); no synthetic fallback was attempted",
+                     request.action.as_str()
+                 ),
+             ));
+         }
+         if let Err(error) = cleanup {
++            // easi.run: a gesture whose button or wheel went is of unknown
++            // delivery, and its hint says to read before any repeat.
++            let code = if matches!(request.action, PointerAction::Hover) {
++                BrowserRefusalCode::BrowserInputTrustUnavailable
++            } else {
++                BrowserRefusalCode::BrowserInputIncomplete
++            };
+             return Err(BrowserRefusal::new(
+-                BrowserRefusalCode::BrowserInputTrustUnavailable,
++                code,
+                 format!(
+                     "trusted {} was acknowledged but focus emulation could not be restored ({error}); delivery is unknown and must not be retried automatically",
+                     request.action.as_str()
+@@ -693,51 +783,132 @@ impl BrowserPointerTool {
+         .with_action_record(delivered(action, delivery)))
+     }
+ 
++    #[allow(clippy::too_many_arguments)]
+     async fn dispatch_trusted(
+         &self,
+         conn: &CdpConnection,
++        target: &str,
+         cdp_session: &str,
+         request: &PointerRequest,
++        origin_ref: Option<&ResolvedRef>,
+         origin: (f64, f64),
+         destination: Option<(f64, f64)>,
++        went: &std::sync::atomic::AtomicBool,
++        started: std::time::Instant,
+     ) -> anyhow::Result<()> {
+-        let call = |params: Value| conn.call(Some(cdp_session), "Input.dispatchMouseEvent", params);
+-        match request.action {
+-            PointerAction::Hover => {
+-                call(
+-                    json!({ "type": "mouseMoved", "x": origin.0, "y": origin.1, "button": "none" }),
+-                )
+-                .await?;
++        // easi.run: the pointer is at the origin already (see `trusted`);
++        // buttons stay down for a moment, a wheel turns in notches, and a
++        // drag carries along a path, as a person's do (see human.rs). Each
++        // event gives up at a dialog it opens instead of waiting for it.
++        let call = |params: Value| async move {
++            let limit = Some(human::BUTTON_CALL_MAX);
++            let sent = human::mouse(conn, target, cdp_session, params, limit).await;
++            if human::maybe_delivered(&sent) {
++                went.store(true, std::sync::atomic::Ordering::Relaxed);
+             }
+-            PointerAction::RightClick => {
+-                for kind in ["mousePressed", "mouseReleased"] {
+-                    call(json!({ "type": kind, "x": origin.0, "y": origin.1, "button": "right", "clickCount": 1 })).await?;
+-                }
++            sent
++        };
++        // The release goes even after a failed press, which may still have
++        // reached the page, so no button stays down.
++        let click = |button: &'static str, buttons: u8, click_count: u8| async move {
++            let pressed = call(json!({ "type": "mousePressed", "x": origin.0, "y": origin.1, "button": button, "buttons": buttons, "clickCount": click_count })).await;
++            if human::Down::of(&pressed) == human::Down::NotSent {
++                // Not pressed (withheld under a dialog, or refused before
++                // dispatch), so not released either.
++                return pressed;
+             }
++            if pressed.is_ok() {
++                human::hold().await;
++            }
++            let released = call(json!({ "type": "mouseReleased", "x": origin.0, "y": origin.1, "button": button, "buttons": 0, "clickCount": click_count })).await;
++            human::pressed_and_released(pressed, released)
++        };
++        match request.action {
++            PointerAction::Hover => {}
++            PointerAction::RightClick => click("right", 2, 1).await?,
+             PointerAction::DoubleClick => {
+-                for click_count in [1, 2] {
+-                    for kind in ["mousePressed", "mouseReleased"] {
+-                        call(json!({ "type": kind, "x": origin.0, "y": origin.1, "button": "left", "clickCount": click_count })).await?;
+-                    }
++                click("left", 1, 1).await?;
++                human::between_clicks().await;
++                // The second click goes only where the ref still is: a first
++                // click that redrew the page must not send it onto whatever
++                // took the ref's place.
++                // A gesture that has taken too long gets no second click.
++                if started.elapsed() > human::GESTURE_MAX {
++                    anyhow::bail!(
++                        "the first click went; the double click took too long, so the second \
++                         was not sent"
++                    );
++                }
++                if let Some(reference) = origin_ref {
++                    let proven = async {
++                        confirm_ref_point(
++                            conn,
++                            &reference.cdp_session,
++                            reference.backend_node_id,
++                            origin,
++                        )
++                        .await
++                        .map_err(|_| {
++                            anyhow::anyhow!(
++                                "the first click went; the ref moved or was covered before the \
++                                 second, which was not sent"
++                            )
++                        })
++                    };
++                    // A dialog the first click opened a moment later blocks
++                    // the renderer the proof asks; a page that stops
++                    // answering gets no second click.
++                    let proven = human::until_dialog(conn, target, proven);
++                    tokio::time::timeout(human::CHECKS_MAX, proven)
++                        .await
++                        .unwrap_or_else(|_| {
++                            Err(anyhow::anyhow!(
++                                "the first click went; the page did not answer the proof before \
++                                 the second, which was not sent"
++                            ))
++                        })?;
++                }
++                if started.elapsed() > human::GESTURE_MAX {
++                    anyhow::bail!(
++                        "the first click went; the double click took too long, so the second \
++                         was not sent"
++                    );
+                 }
++                click("left", 1, 2).await?;
+             }
+             PointerAction::Scroll => {
+-                call(json!({ "type": "mouseWheel", "x": origin.0, "y": origin.1, "deltaX": request.delta_x, "deltaY": request.delta_y })).await?;
++                human::wheel(
++                    conn,
++                    target,
++                    cdp_session,
++                    origin,
++                    (request.delta_x, request.delta_y),
++                    went,
++                )
++                .await?;
+             }
+             PointerAction::Drag => {
+                 let destination = destination.expect("drag destination validated");
+-                call(
+-                    json!({ "type": "mouseMoved", "x": origin.0, "y": origin.1, "button": "none" }),
+-                )
+-                .await?;
+-                call(json!({ "type": "mousePressed", "x": origin.0, "y": origin.1, "button": "left", "buttons": 1, "clickCount": 1 })).await?;
+-                for step in 1..=8 {
+-                    let progress = f64::from(step) / 8.0;
+-                    let x = origin.0 + (destination.0 - origin.0) * progress;
+-                    let y = origin.1 + (destination.1 - origin.1) * progress;
+-                    call(json!({ "type": "mouseMoved", "x": x, "y": y, "button": "left", "buttons": 1 })).await?;
++                let pressed = call(json!({ "type": "mousePressed", "x": origin.0, "y": origin.1, "button": "left", "buttons": 1, "clickCount": 1 })).await;
++                if human::Down::of(&pressed) == human::Down::NotSent {
++                    // Not pressed, so not released either.
++                    return pressed;
++                }
++                let (at, carried) = match pressed {
++                    Ok(()) => {
++                        human::hold().await;
++                        human::carry(conn, target, cdp_session, origin, destination, 1).await
++                    }
++                    Err(error) => (origin, Err(error)),
++                };
++                if carried.is_ok() {
++                    human::hold().await;
+                 }
+-                call(json!({ "type": "mouseReleased", "x": destination.0, "y": destination.1, "button": "left", "buttons": 0, "clickCount": 1 })).await?;
++                // Released where the pointer was last acknowledged, even when
++                // the carry failed part way: the button is not left held, and
++                // no drop lands where the pointer never got.
++                let released = call(json!({ "type": "mouseReleased", "x": at.0, "y": at.1, "button": "left", "buttons": 0, "clickCount": 1 })).await;
++                human::pressed_and_released(carried, released)?;
+             }
+         }
+         Ok(())
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/tools.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/tools.rs
+index f94c39690..b62a79d7d 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/tools.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/tools.rs
+@@ -29,7 +29,10 @@ use super::engine::{
+     BrowserEngine, BrowserTabScreenshot, CaptureTabScreenshotError, TabScreenshotRequest,
+     ViewportClip, DIALOG_SUBSCRIPTION_TIMEOUT,
+ };
+-use super::input::{confirm_ref_point, ref_point, refuse_in_focus_emulation, trusted_ref_point};
++use super::human;
++use super::input::{
++    confirm_ref_point, node_at, ref_point, refuse_in_focus_emulation, trusted_ref_point,
++};
+ use super::motion_policy::BrowserMotionPolicy;
+ use super::platform::{
+     BrowserVisualActionKind, PrepareAction, PrepareProfile, PrepareProfileMode, PrepareRequest,
+@@ -1981,12 +1984,6 @@ impl BrowserClickTool {
+                 }),
+             None => None,
+         };
+-        let before = match readback_object.as_deref() {
+-            Some(object_id) => {
+-                read_dom_click_state(conn, cdp, object_id, DOM_CLICK_BASELINE_DEADLINE).await
+-            }
+-            None => None,
+-        };
+         let ref_targeted = backend_node_id.is_some();
+ 
+         if let Err(error) = conn
+@@ -2005,16 +2002,114 @@ impl BrowserClickTool {
+             ));
+         }
+         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+-        if let Some(backend) = backend_node_id {
+-            if let Err(refusal) = confirm_ref_point(conn, cdp, backend, (x, y)).await {
+-                return Err(refuse_in_focus_emulation(conn, cdp, refusal).await);
++        // easi.run: the pointer travels to the point first, as a person's
++        // does. Once it is there, the click's baseline is read (what the
++        // hover changed is not the click's doing) and the ref is proven, the
++        // last thing before the press, since a hover may cover it; both give
++        // up at a dialog the hover opened. The button then stays down for a
++        // moment (see human.rs).
++        // What a press at the point would reach before the pointer gets
++        // there: a hover that puts another element there (a card's "Quick
++        // add") must not turn the click into a click on it.
++        let under_before = match backend_node_id {
++            Some(_) => node_at(conn, cdp, (x, y)).await,
++            None => None,
++        };
++        let (_, travelled) = human::approach(conn, cdp_target_id, cdp, (x, y)).await;
++        let (before, travelled) = match travelled {
++            Ok(()) => {
++                // A person's pointer rests a moment on what it clicks, and a
++                // hover's own change (a flyout after its delay) lands before
++                // the baseline rather than in the click's readback.
++                human::dwell().await;
++                let checks = async {
++                    let before = match readback_object.as_deref() {
++                        Some(object_id) => {
++                            read_dom_click_state(conn, cdp, object_id, DOM_CLICK_BASELINE_DEADLINE)
++                                .await
++                        }
++                        None => None,
++                    };
++                    let mut miss = match backend_node_id {
++                        Some(backend) => confirm_ref_point(conn, cdp, backend, (x, y)).await.err(),
++                        None => None,
++                    };
++                    if let (None, Some(was)) = (&miss, under_before) {
++                        let now = node_at(conn, cdp, (x, y)).await;
++                        if now.is_some_and(|now| now != was && Some(now) != backend_node_id) {
++                            miss = Some(BrowserRefusal::new(
++                                BrowserRefusalCode::BrowserRefStale,
++                                format!(
++                                    "the hover put another element under the ref's point \
++                                     ({x:.0}, {y:.0}) as the pointer arrived; nothing was \
++                                     pressed. Read the page again and click what you mean"
++                                ),
++                            ));
++                        }
++                    }
++                    Ok((before, miss))
++                };
++                // Bounded: a page that stops answering is not pressed.
++                let checks = tokio::time::timeout(
++                    human::CHECKS_MAX,
++                    human::until_dialog(conn, cdp_target_id, checks),
++                );
++                let checked = checks.await.unwrap_or_else(|_| {
++                    Err(anyhow::anyhow!(
++                        "the page did not answer the checks before the press; nothing was pressed"
++                    ))
++                });
++                match checked {
++                    Ok((_, Some(refusal))) => {
++                        return Err(
++                            refuse_in_focus_emulation(conn, cdp_target_id, cdp, refusal).await
++                        );
++                    }
++                    Ok((before, None)) => (before, Ok(())),
++                    Err(error) => (None, Err(error)),
++                }
++            }
++            Err(error) => (None, Err(error)),
++        };
++        // A dialog the hover opened just now stops the press before it goes.
++        let travelled = match travelled {
++            Ok(()) if conn.dialog_state(cdp_target_id).is_some() => {
++                Err(anyhow::Error::from(human::DialogOpened::WITHHELD))
++            }
++            other => other,
++        };
++        if let Err(error) = &travelled {
++            // A dialog the hover opened comes before any press: the click is
++            // still to do once it is answered.
++            if let (true, Some(open)) = (
++                error.is::<human::DialogOpened>(),
++                conn.dialog_state(cdp_target_id),
++            ) {
++                let _ = human::leave_focus_emulation(conn, cdp_target_id, cdp).await;
++                return Err(BrowserRefusal::new(
++                    BrowserRefusalCode::BrowserActionUnavailable,
++                    format!(
++                        "a {} dialog opened once the pointer moved toward ({x:.0}, {y:.0}), \
++                         before any press; resolve it with browser_dialog, then click again",
++                        open.kind
++                    ),
++                )
++                .with_detail(json!({ "dialog": dialog_block(&open) })));
+             }
+         }
+ 
+-        let mut delivery_error = None;
++        let mut delivery_error = travelled.err();
++        let mut press_failed = false;
+         let mut opened = None;
+-        for (event_type, click_count) in [("mousePressed", 1), ("mouseReleased", 1)] {
+-            let press = conn.call(
++        let presses: &[(&str, u8)] = if delivery_error.is_none() {
++            &[("mousePressed", 1), ("mouseReleased", 0)]
++        } else {
++            &[]
++        };
++        for &(event_type, buttons) in presses {
++            // easi.run: bounded, so a click ends within its caller's time
++            // however slowly the page answers (see human.rs).
++            let press = conn.call_with_timeout(
+                 Some(cdp),
+                 "Input.dispatchMouseEvent",
+                 json!({
+@@ -2022,39 +2117,69 @@ impl BrowserClickTool {
+                     "x": x,
+                     "y": y,
+                     "button": "left",
+-                    "clickCount": click_count,
++                    "buttons": buttons,
++                    "clickCount": 1,
+                 }),
++                human::BUTTON_CALL_MAX,
+             );
+             match call_until_dialog(conn, cdp_target_id, press).await {
+                 Ok(Ok(_)) => {}
+-                Ok(Err(error)) => {
+-                    delivery_error = Some(error);
++                // easi.run: a press Chrome refused before dispatch went
++                // nowhere: nothing to release, and the click did not happen.
++                Ok(Err(error)) if event_type == "mousePressed" && !human::answer_lost(&error) => {
++                    delivery_error.get_or_insert(error);
+                     break;
+                 }
++                // easi.run: the release goes even after a press whose answer
++                // was lost, which may still have reached the page, so no
++                // button stays down.
++                Ok(Err(error)) => {
++                    press_failed = true;
++                    delivery_error.get_or_insert(error);
++                }
+                 // Still send the release after a mousedown dialog, so the
+                 // page is not left with the button held.
+                 Err(open) => opened = Some(open),
+             }
++            if event_type == "mousePressed" && opened.is_none() && delivery_error.is_none() {
++                human::hold().await;
++            }
+         }
+         let opened = opened.or_else(|| conn.dialog_state(cdp_target_id));
+-        let unfocus = json!({ "enabled": false });
+-        let cleanup_error = if opened.is_some() {
+-            // The blocked renderer applies this once the dialog closes, and
+-            // only then replies, so send it without waiting for the reply.
+-            let _ = conn
+-                .call_with_timeout(
+-                    Some(cdp),
+-                    "Emulation.setFocusEmulationEnabled",
+-                    unfocus,
+-                    std::time::Duration::from_millis(50),
++        // easi.run: with a dialog open, sent without waiting for the blocked
++        // renderer's reply (it applies it once the dialog closes); otherwise
++        // bounded (see human.rs).
++        let cleanup_error = human::leave_focus_emulation(conn, cdp_target_id, cdp)
++            .await
++            .err();
++        // easi.run: a dialog the cleanup met (a slow handler's, opened after
++        // the press's or release's call gave up) counts too.
++        let opened = opened.or_else(|| conn.dialog_state(cdp_target_id));
++        if let (true, Some(error)) = (press_failed, &delivery_error) {
++            // easi.run: the release went after the failed press, which may
++            // have reached the page all the same: the click may have happened.
++            // A dialog it opened is named, so the caller answers it first.
++            let dialog = opened.as_ref().map(|open| {
++                format!(
++                    "; a {} dialog is open, answer it with browser_dialog first",
++                    open.kind
+                 )
+-                .await;
+-            None
+-        } else {
+-            conn.call(Some(cdp), "Emulation.setFocusEmulationEnabled", unfocus)
+-                .await
+-                .err()
+-        };
++            });
++            let mut detail = json!({ "delivery": "unknown", "retryable": false });
++            if let Some(open) = &opened {
++                detail["dialog"] = dialog_block(open);
++            }
++            return Err(BrowserRefusal::new(
++                BrowserRefusalCode::BrowserInputIncomplete,
++                format!(
++                    "the trusted click's press or release failed ({error}), and the release went \
++                     all the same, so the click may have happened; delivery is unknown and must \
++                     not be retried automatically{}",
++                    dialog.unwrap_or_default()
++                ),
++            )
++            .with_detail(detail));
++        }
+         if let Some(error) = delivery_error {
+             // Trusted input is the contract; we never silently fall back to
+             // synthetic events. Focus emulation has already been unwound.
+@@ -2067,8 +2192,10 @@ impl BrowserClickTool {
+             ));
+         }
+         if let Some(error) = cleanup_error {
++            // easi.run: the click went, so its hint says to read before any
++            // repeat, not to retry.
+             return Err(BrowserRefusal::new(
+-                BrowserRefusalCode::BrowserInputTrustUnavailable,
++                BrowserRefusalCode::BrowserInputIncomplete,
+                 format!(
+                     "trusted click was acknowledged but CDP focus emulation could not be restored ({error}); delivery is unknown and must not be retried automatically"
+                 ),
+@@ -2080,7 +2207,7 @@ impl BrowserClickTool {
+         } else {
+             ActualDelivery::Background
+         };
+-        let mut structured = json!({
++        let structured = json!({
+             "status": "ok",
+             "route": "trusted",
+             "delivery_mode": if foreground { "foreground" } else { "background" },
+@@ -2091,6 +2218,20 @@ impl BrowserClickTool {
+             "x": x,
+             "y": y,
+         });
++        // easi.run: the click's dialog result, for one its handler opened
++        // during the click or, a moment later, during the readback.
++        let dialog_result = |open: &super::cdp_ws::CdpDialogState, mut structured: Value| {
++            structured["dialog"] = dialog_block(open);
++            ToolResult::text(format!(
++                "clicked ({x:.0}, {y:.0}) in {tab_id}; its handler opened a {} dialog that is \
++                 blocking the page. Inspect and resolve it with browser_dialog (dialog_id {}) \
++                 before any other action on this tab",
++                open.kind,
++                dialog_capability_id(open.generation)
++            ))
++            .with_structured(structured)
++            .with_action_record(action.opened_dialog(delivery))
++        };
+         let Some(open) = opened else {
+             let text = format!("clicked ({x:.0}, {y:.0}) in {tab_id}");
+             if !ref_targeted {
+@@ -2102,14 +2243,26 @@ impl BrowserClickTool {
+                     .with_structured(structured)
+                     .with_action_record(action_record));
+             }
++            let unread = || DomClickObservation {
++                effect: effect_from_value_readback(false, false, false),
++                readback_available: false,
++                page_changed: false,
++            };
+             let observation = match readback_object.as_deref() {
+-                Some(object_id) => observe_dom_click(conn, cdp, object_id, before).await,
+-                None => DomClickObservation {
+-                    effect: effect_from_value_readback(false, false, false),
+-                    readback_available: false,
+-                    page_changed: false,
+-                },
++                // easi.run: given up at a dialog the page opens meanwhile (a
++                // hover's request answered), which is then the result.
++                Some(object_id) => {
++                    let observed =
++                        async { Ok(observe_dom_click(conn, cdp, object_id, before).await) };
++                    human::until_dialog(conn, cdp_target_id, observed)
++                        .await
++                        .unwrap_or_else(|_| unread())
++                }
++                None => unread(),
+             };
++            if let Some(open) = conn.dialog_state(cdp_target_id) {
++                return Ok(dialog_result(&open, structured));
++            }
+             let text = match observation.effect {
+                 ActionEffect::Confirmed => {
+                     format!("{text}; bounded semantic readback confirmed a target-state change")
+@@ -2129,16 +2282,7 @@ impl BrowserClickTool {
+                 .with_structured(structured)
+                 .with_action_record(action_record));
+         };
+-        structured["dialog"] = dialog_block(&open);
+-        Ok(ToolResult::text(format!(
+-            "clicked ({x:.0}, {y:.0}) in {tab_id}; its handler opened a {} dialog that is \
+-             blocking the page. Inspect and resolve it with browser_dialog (dialog_id {}) \
+-             before any other action on this tab",
+-            open.kind,
+-            dialog_capability_id(open.generation)
+-        ))
+-        .with_structured(structured)
+-        .with_action_record(action.opened_dialog(delivery)))
++        Ok(dialog_result(&open, structured))
+     }
+ }
+ 
+@@ -2361,14 +2505,39 @@ enum EnterDelivery {
+ /// Press Enter as a complete keyDown/char/keyUp sequence.
+ async fn press_enter(
+     conn: &CdpConnection,
++    target: &str,
+     cdp: &str,
+     delivery: &mut EnterDelivery,
+ ) -> anyhow::Result<()> {
+-    *delivery = EnterDelivery::Uncertain;
+-    for phase in ["keyDown", "char", "keyUp"] {
+-        conn.call(Some(cdp), "Input.dispatchKeyEvent", enter_key_event(phase))
+-            .await?;
++    // easi.run: not pressed under a dialog the typing opened; each event is
++    // bounded and given up at a dialog the Enter opens (a form's confirm)
++    // instead of waiting out its call, and the keyUp still goes after a
++    // failed keyDown, which the release takes as possibly delivered, so the
++    // key is not left down; a blocked renderer takes it once the dialog
++    // closes (human.rs). A dialog the keyUp met is the error told, so the
++    // caller answers it first.
++    if conn.dialog_state(target).is_some() {
++        return Err(human::DialogOpened::WITHHELD.into());
+     }
++    let send = |phase: &'static str| {
++        let call = conn.call_with_timeout(
++            Some(cdp),
++            "Input.dispatchKeyEvent",
++            enter_key_event(phase),
++            human::BUTTON_CALL_MAX,
++        );
++        human::until_dialog(conn, target, call)
++    };
++    *delivery = EnterDelivery::Uncertain;
++    let down = send("keyDown").await.map(|_| ());
++    // The char goes only with no dialog open: one the keyDown opened stops it.
++    let typed = match down {
++        Ok(()) if conn.dialog_state(target).is_some() => Err(human::DialogOpened::WITHHELD.into()),
++        Ok(()) => send("char").await.map(|_| ()),
++        failed => failed,
++    };
++    let up = send("keyUp").await.map(|_| ());
++    human::pressed_and_released(typed, up)?;
+     *delivery = EnterDelivery::Pressed;
+     Ok(())
+ }
+@@ -2494,8 +2663,10 @@ impl BrowserTypeTool {
+         let def = ToolDef {
+             name: "browser_type".into(),
+             description: "Type text into an exactly-bound tab via the Input domain. \
+-                mode=\"insert_text\" (default) uses Input.insertText; \
+-                mode=\"keystrokes\" dispatches per-character key events. Both insert \
++                mode=\"insert_text\" (default) types a text of up to 120 characters with \
++                no line break or tab key by key at a person's pace (what 12 seconds did not type \
++                then goes in at once), and inserts any other text at once with \
++                Input.insertText; mode=\"keystrokes\" always types key by key. Both insert \
+                 at the caret, so typing into a field that already holds text appends \
+                 to it; pass replace=true to set the field instead, or to clear it by \
+                 typing an empty string. On a single-line input, a trailing newline \
+@@ -2515,8 +2686,10 @@ impl BrowserTypeTool {
+                     "mode": {
+                         "type": "string",
+                         "enum": ["insert_text", "keystrokes"],
+-                        "description": "insert_text (default): bulk Input.insertText. \
+-                            keystrokes: per-character Input.dispatchKeyEvent."
++                        "description": "insert_text (default): up to 120 characters with no \
++                            line break or tab typed key by key at a person's pace for at most 12 \
++                            seconds, the rest and any other text inserted at once. \
++                            keystrokes: always key by key."
+                     },
+                     "replace": {
+                         "type": "boolean",
+@@ -2746,7 +2919,12 @@ impl BrowserTypeTool {
+         let requested_chars = text.chars().count();
+         let mut replaced_chars = 0usize;
+         let mut enter = EnterDelivery::NotSent;
+-        let (typed, delivered_chars) = if mode == "insert_text" {
++        // easi.run: a short text is typed key by key in either mode, as a
++        // person types it; only a longer one is inserted at once (human.rs).
++        // easi.run: whether a key whose answer was lost may have typed one
++        // more character than counted.
++        let mut typing_uncertain = false;
++        let (typed, delivered_chars) = if mode == "insert_text" && !human::by_keys(&text) {
+             // Replacement and the trailing Enter are key-path input, which an
+             // inactive tab drops without focus emulation.
+             let emulate_focus = replace || submit_enter;
+@@ -2817,40 +2995,61 @@ impl BrowserTypeTool {
+                     }
+                 }
+             } else {
+-                conn.call(Some(cdp), "Input.insertText", json!({ "text": text }))
+-                    .await
++                // easi.run: not sent under a dialog already open (a selection
++                // handler's), and given up at one the page's input handler
++                // opens, so the caller is sent to answer it (human.rs).
++                let tab_target = validated.tab.cdp_target_id.as_str();
++                if conn.dialog_state(tab_target).is_some() {
++                    Err(human::DialogOpened::WITHHELD.into())
++                } else {
++                    let insert = conn.call(Some(cdp), "Input.insertText", json!({ "text": text }));
++                    human::until_dialog(conn, tab_target, insert).await
++                }
+             };
+             let inserted = call.is_ok();
++            // easi.run: an insert whose answer was lost may have gone in.
++            if let Err(error) = &call {
++                typing_uncertain = human::answer_lost(error);
++            }
+             if inserted && submit_enter {
+-                if let Err(error) = press_enter(conn, cdp, &mut enter).await {
++                if let Err(error) =
++                    press_enter(conn, &validated.tab.cdp_target_id, cdp, &mut enter).await
++                {
+                     call = Err(error);
+                 }
+             }
+             if emulate_focus {
+-                if let Err(error) = conn
+-                    .call(
+-                        Some(cdp),
+-                        "Emulation.setFocusEmulationEnabled",
+-                        json!({ "enabled": false }),
+-                    )
+-                    .await
+-                {
++                // easi.run: not waiting for a renderer a dialog of the
++                // Enter's blocks (see press_enter).
++                let target = validated.tab.cdp_target_id.as_str();
++                if let Err(error) = human::leave_focus_emulation(conn, target, cdp).await {
+                     call = Err(error);
+                 }
+             }
+             match call {
+                 Ok(_) => (Ok(()), requested_chars),
+-                Err(error) => (Err(error), if inserted { requested_chars } else { 0 }),
++                Err(error) => {
++                    // easi.run: a field cleared (nothing to count) before a
++                    // later step failed was still changed: not told as
++                    // nothing sent.
++                    if inserted && requested_chars == 0 && replaced_chars > 0 {
++                        typing_uncertain = true;
++                    }
++                    (Err(error), if inserted { requested_chars } else { 0 })
++                }
+             }
+         } else {
+-            if let Err(error) = conn
+-                .call(
+-                    Some(cdp),
+-                    "Emulation.setFocusEmulationEnabled",
+-                    json!({ "enabled": true }),
+-                )
+-                .await
+-            {
++            // easi.run: bounded and given up at a dialog a focus handler
++            // opens, and left on failure: short default typing comes this way.
++            let entering = conn.call_with_timeout(
++                Some(cdp),
++                "Emulation.setFocusEmulationEnabled",
++                json!({ "enabled": true }),
++                human::BUTTON_CALL_MAX,
++            );
++            let tab_target = validated.tab.cdp_target_id.as_str();
++            if let Err(error) = human::until_dialog(conn, tab_target, entering).await {
++                let _ = human::leave_focus_emulation(conn, tab_target, cdp).await;
+                 return Err(BrowserRefusal::new(
+                     BrowserRefusalCode::BrowserInputTrustUnavailable,
+                     format!(
+@@ -2858,31 +3057,44 @@ impl BrowserTypeTool {
+                     ),
+                 ));
+             }
++            // easi.run: each focus call bounded and given up at a dialog a
++            // focus handler opens (see human.rs): short default typing comes
++            // this way, where the release inserted it at once.
++            let target = validated.tab.cdp_target_id.as_str();
++            let focus = |method: &'static str, params: Value| {
++                human::until_dialog(
++                    conn,
++                    target,
++                    conn.call_with_timeout(Some(cdp), method, params, human::BUTTON_CALL_MAX),
++                )
++            };
+             let mut focus_ready = false;
+             let mut focus_error = None;
++            // The whole wait bounded too: past it, nothing is typed.
++            let focus_deadline = std::time::Instant::now() + human::CHECKS_MAX;
+             for _ in 0..20 {
+-                if let Err(error) = conn
+-                    .call(
+-                        Some(cdp),
+-                        "DOM.focus",
+-                        json!({ "backendNodeId": entry.backend_node_id }),
+-                    )
+-                    .await
++                if std::time::Instant::now() >= focus_deadline {
++                    focus_error = Some(anyhow::anyhow!("the page took too long to answer"));
++                    break;
++                }
++                if let Err(error) = focus(
++                    "DOM.focus",
++                    json!({ "backendNodeId": entry.backend_node_id }),
++                )
++                .await
+                 {
+                     focus_error = Some(error);
+                     break;
+                 }
+-                let ready = conn
+-                    .call(
+-                        Some(cdp),
+-                        "Runtime.callFunctionOn",
+-                        json!({
+-                            "objectId": object_id,
+-                            "functionDeclaration": FOCUS_EMULATION_READY_CHECK,
+-                            "returnByValue": true,
+-                        }),
+-                    )
+-                    .await;
++                let ready = focus(
++                    "Runtime.callFunctionOn",
++                    json!({
++                        "objectId": object_id,
++                        "functionDeclaration": FOCUS_EMULATION_READY_CHECK,
++                        "returnByValue": true,
++                    }),
++                )
++                .await;
+                 if matches!(
+                     ready,
+                     Ok(ref value) if value["result"]["value"].as_bool() == Some(true)
+@@ -2890,16 +3102,16 @@ impl BrowserTypeTool {
+                     focus_ready = true;
+                     break;
+                 }
++                if let Err(error) = ready.as_ref() {
++                    if error.is::<human::DialogOpened>() {
++                        focus_error = ready.err();
++                        break;
++                    }
++                }
+                 tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+             }
+             if !focus_ready {
+-                let _ = conn
+-                    .call(
+-                        Some(cdp),
+-                        "Emulation.setFocusEmulationEnabled",
+-                        json!({ "enabled": false }),
+-                    )
+-                    .await;
++                let _ = human::leave_focus_emulation(conn, target, cdp).await;
+                 return Err(BrowserRefusal::new(
+                     BrowserRefusalCode::BrowserInputTrustUnavailable,
+                     format!(
+@@ -2915,21 +3127,13 @@ impl BrowserTypeTool {
+             // trusted-input path is ready. Edge on Linux can otherwise drop
+             // the first one or two characters while still returning success.
+             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+-            if let Err(error) = conn
+-                .call(
+-                    Some(cdp),
+-                    "DOM.focus",
+-                    json!({ "backendNodeId": entry.backend_node_id }),
+-                )
+-                .await
++            if let Err(error) = focus(
++                "DOM.focus",
++                json!({ "backendNodeId": entry.backend_node_id }),
++            )
++            .await
+             {
+-                let _ = conn
+-                    .call(
+-                        Some(cdp),
+-                        "Emulation.setFocusEmulationEnabled",
+-                        json!({ "enabled": false }),
+-                    )
+-                    .await;
++                let _ = human::leave_focus_emulation(conn, target, cdp).await;
+                 return Err(BrowserRefusal::new(
+                     BrowserRefusalCode::BrowserRefStale,
+                     format!("the exact editable ref became stale before trusted typing: {error}"),
+@@ -2984,58 +3188,21 @@ impl BrowserTypeTool {
+                     }
+                 }
+             }
+-            for ch in text.chars() {
+-                let (down_params, char_params, up_params) = if ch == '\n' {
+-                    (
+-                        enter_key_event("keyDown"),
+-                        enter_key_event("char"),
+-                        enter_key_event("keyUp"),
+-                    )
+-                } else {
+-                    let key = ch.to_string();
+-                    (
+-                        json!({ "type": "keyDown", "key": key }),
+-                        json!({
+-                            "type": "char",
+-                            "key": key,
+-                            "text": key,
+-                            "unmodifiedText": key,
+-                        }),
+-                        json!({ "type": "keyUp", "key": key }),
+-                    )
+-                };
+-                let down = conn
+-                    .call(Some(cdp), "Input.dispatchKeyEvent", down_params)
+-                    .await;
+-                let character = if down.is_ok() {
+-                    conn.call(Some(cdp), "Input.dispatchKeyEvent", char_params)
+-                        .await
+-                } else {
+-                    Ok(json!({}))
+-                };
+-                let up = conn
+-                    .call(Some(cdp), "Input.dispatchKeyEvent", up_params)
+-                    .await;
+-                if let Err(e) = down.and(character).and(up) {
+-                    result = Err(e);
+-                    break;
+-                }
+-                delivered += 1;
+-                tokio::time::sleep(std::time::Duration::from_millis(15)).await;
++            let target = validated.tab.cdp_target_id.as_str();
++            if result.is_ok() && !text.is_empty() {
++                (result, delivered, typing_uncertain) =
++                    human::type_text(conn, target, cdp, &text, mode == "keystrokes").await;
+             }
+             if result.is_ok() && submit_enter {
+-                if let Err(error) = press_enter(conn, cdp, &mut enter).await {
++                if let Err(error) =
++                    press_enter(conn, &validated.tab.cdp_target_id, cdp, &mut enter).await
++                {
+                     result = Err(error);
+                 }
+             }
+-            if let Err(error) = conn
+-                .call(
+-                    Some(cdp),
+-                    "Emulation.setFocusEmulationEnabled",
+-                    json!({ "enabled": false }),
+-                )
+-                .await
+-            {
++            // easi.run: a dialog a key opened is the error told; leaving
++            // focus emulation does not wait for its blocked renderer.
++            if let Err(error) = human::leave_focus_emulation(conn, target, cdp).await {
+                 result = Err(error);
+             }
+             (result, delivered)
+@@ -3043,9 +3210,13 @@ impl BrowserTypeTool {
+ 
+         let enter_pressed = enter == EnterDelivery::Pressed;
+         let delivered_count = u32::try_from(delivered_chars).unwrap_or(u32::MAX);
++        // easi.run: a dialog the last key's or the insert's handler opened a
++        // moment after its answer is told with the result (as a click's is),
++        // so the caller answers it before reading the blocked page.
++        let dialog = conn.dialog_state(&validated.tab.cdp_target_id);
+         match typed {
+             Ok(()) => Ok(ToolResult::text(format!(
+-                "typed {requested_chars} char(s) into {tab_id}{}{}",
++                "typed {requested_chars} char(s) into {tab_id}{}{}{}",
+                 if replace {
+                     format!(", replacing {replaced_chars} char(s)")
+                 } else {
+@@ -3055,7 +3226,14 @@ impl BrowserTypeTool {
+                     " and pressed Enter"
+                 } else {
+                     ""
+-                }
++                },
++                dialog
++                    .as_ref()
++                    .map(|open| format!(
++                        "; the page then opened a {} dialog: answer it with browser_dialog",
++                        open.kind
++                    ))
++                    .unwrap_or_default()
+             ))
+             .with_structured(json!({
+                 "status": "ok",
+@@ -3076,13 +3254,14 @@ impl BrowserTypeTool {
+                 // real Enter rather than typed; say so instead of counting it.
+                 "enter_pressed": enter_pressed,
+             }))
+-            .with_action_record(
+-                action
++            .with_action_record(match dialog {
++                Some(_) => action.typed_then_dialog(delivered_count),
++                None => action
+                     .unverifiable(ActualDelivery::Background)
+                     .delivered_count(delivered_count)
+                     .build()
+                     .expect("a typing record satisfies the stable contract"),
+-            )),
++            })),
+             Err(e) => {
+                 let refusal = BrowserRefusal::new(
+                 BrowserRefusalCode::BrowserInputIncomplete,
+@@ -3090,17 +3269,25 @@ impl BrowserTypeTool {
+                     format!(
+                         "trusted Input typed all {requested_chars} character(s), but the \
+                          trailing Enter key press failed partway, so the page may or may not \
+-                         have acted on it; read the page before retrying: {e}"
++                         have acted on it; read the page before retrying: {e:#}"
+                     )
+                 } else if enter_pressed {
+                     // Only the focus-emulation cleanup after the Enter failed.
+                     format!(
+                         "trusted Input typed all {requested_chars} character(s) and pressed \
+-                         Enter, but focus emulation could not be turned off: {e}"
++                         Enter, but focus emulation could not be turned off: {e:#}"
+                     )
+                 } else {
+                     format!(
+-                        "trusted Input typing stopped after {delivered_chars} of {requested_chars} character(s): {e}"
++                        "trusted Input typing stopped after {delivered_chars} of {requested_chars} character(s){}: {e:#}",
++                        // easi.run: a key whose answer was lost may have
++                        // typed one more: the caller reads before resuming.
++                        if typing_uncertain {
++                            ", and what followed may have gone in too, so read the field before \
++                             typing the rest"
++                        } else {
++                            ""
++                        }
+                     )
+                 },
+             )
+@@ -3110,6 +3297,14 @@ impl BrowserTypeTool {
+                 "enter_pressed": enter_pressed,
+                 "enter_uncertain": enter == EnterDelivery::Uncertain,
+                 "retryable": false,
++                // easi.run: an Enter that went (whatever followed it) or a
++                // key whose answer was lost may have acted: not told as
++                // nothing sent (see action_outcome.rs).
++                "delivery": if enter != EnterDelivery::NotSent || typing_uncertain {
++                    "unknown"
++                } else {
++                    "known"
++                },
+             }));
+                 if delivered_count == 0 {
+                     return Err(refusal);
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/v2_tests.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/v2_tests.rs
+index fce941719..d0e451cb6 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/browser/v2_tests.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/browser/v2_tests.rs
+@@ -75,8 +75,24 @@ pub(super) struct FixtureState {
+     dialog_vanished: bool,
+     /// The trusted mouse event (`mousePressed` or `mouseReleased`) that opens
+     /// a confirm() dialog. Like Chromium, the renderer then answers no input
+-    /// or emulation command until it closes.
++    /// or emulation command until it closes. easi.run: a pointer's travel
++    /// (`mouseMoved`) or a key (`keyDown`) may be the one too.
+     trusted_click_opens_dialog: Option<&'static str>,
++    /// easi.run: a page that draws this node over every point once a trusted
++    /// `mouseReleased` came, as a click that redraws it.
++    covering_after_click: Option<i64>,
++    /// easi.run: a trusted `mouseMoved` changes the target's semantic
++    /// readback, as a hover does.
++    hover_changes_readback: bool,
++    /// easi.run: a trusted `mouseMoved` puts this node (a descendant of the
++    /// ref) on top at every point, as a hover-revealed control does.
++    hover_reveals: Option<i64>,
++    /// easi.run: a trusted `mousePressed` answers an error, as Chrome does
++    /// for an event it did not dispatch.
++    mouse_press_fails: bool,
++    /// easi.run: a trusted `mousePressed` is never answered (its answer
++    /// lost), though the page may have taken it.
++    mouse_press_hangs: bool,
+     renderer_blocked: bool,
+     /// Something outside the driver detaches the dialog's Page session on
+     /// the next attach. While `dialog_blocks_page`, the renderer cannot
+@@ -195,6 +211,11 @@ impl Default for FixtureState {
+             click_opens_dialog: false,
+             dialog_vanished: false,
+             trusted_click_opens_dialog: None,
++            covering_after_click: None,
++            hover_changes_readback: false,
++            mouse_press_fails: false,
++            mouse_press_hangs: false,
++            hover_reveals: None,
+             renderer_blocked: false,
+             detach_dialog_session: false,
+             dialog_blocks_page: false,
+@@ -905,6 +926,26 @@ fn fixture_handler(state: SharedState) -> MockHandler {
+                     MockReply::err(-32000, "No node with given id")
+                 }
+             }
++            "Input.dispatchKeyEvent" | "Input.insertText" if st.renderer_blocked => {
++                MockReply::hang()
++            }
++            "Input.dispatchMouseEvent" | "Input.dispatchKeyEvent"
++                if st
++                    .trusted_click_opens_dialog
++                    .is_some_and(|opener| call.params["type"] == opener) =>
++            {
++                st.renderer_blocked = true;
++                let events = st
++                    .page_sessions
++                    .iter()
++                    .map(|page_session| MockEvent {
++                        method: "Page.javascriptDialogOpening".into(),
++                        session_id: Some(page_session.clone()),
++                        params: json!({ "type": "confirm", "message": "Delete?", "url": st.main_url }),
++                    })
++                    .collect();
++                MockReply::hang().with_events(events)
++            }
+             "Input.dispatchKeyEvent"
+                 if st.fail_enter_char
+                     && call.params["type"] == "char"
+@@ -930,26 +971,33 @@ fn fixture_handler(state: SharedState) -> MockHandler {
+                 MockReply::hang()
+             }
+             "Input.dispatchMouseEvent"
+-                if st
+-                    .trusted_click_opens_dialog
+-                    .is_some_and(|opener| call.params["type"] == opener) =>
++                if st.mouse_press_fails && call.params["type"] == "mousePressed" =>
+             {
+-                st.renderer_blocked = true;
+-                let events = st
+-                    .page_sessions
+-                    .iter()
+-                    .map(|page_session| MockEvent {
+-                        method: "Page.javascriptDialogOpening".into(),
+-                        session_id: Some(page_session.clone()),
+-                        params: json!({ "type": "confirm", "message": "Delete?", "url": st.main_url }),
+-                    })
+-                    .collect();
+-                MockReply::hang().with_events(events)
++                MockReply::err(-32000, "fixture press not dispatched")
++            }
++            "Input.dispatchMouseEvent"
++                if st.mouse_press_hangs && call.params["type"] == "mousePressed" =>
++            {
++                MockReply::hang()
+             }
+             "Input.dispatchMouseEvent" => {
+                 if st.trusted_click_changes_readback && call.params["type"] == "mouseReleased" {
+                     st.dom_click_generation += 1;
+                 }
++                if st.hover_changes_readback && call.params["type"] == "mouseMoved" {
++                    st.dom_click_generation += 1;
++                }
++                if call.params["type"] == "mouseMoved" {
++                    if let Some(node) = st.hover_reveals {
++                        st.covering_node = Some(node);
++                        st.covering_node_is_descendant = true;
++                    }
++                }
++                if call.params["type"] == "mouseReleased" {
++                    if let Some(node) = st.covering_after_click.take() {
++                        st.covering_node = Some(node);
++                    }
++                }
+                 MockReply::ok(json!({}))
+             }
+             "Emulation.setFocusEmulationEnabled"
+@@ -4316,7 +4364,7 @@ async fn foreground_delivery_mode_accepts_window_activation_for_trusted_click()
+     assert_eq!(s["status"], "ok", "{s}");
+     assert_eq!(s["route"], "trusted");
+     assert_eq!(s["delivery_mode"], "foreground");
+-    let mouse = recorded_calls(&f, "Input.dispatchMouseEvent");
++    let mouse = mouse_presses(&f);
+     assert_eq!(mouse.len(), 2, "press and release: {mouse:?}");
+     let public = public_action_result(&foreground);
+     assert_eq!(public["delivery"]["mode"], "foreground", "{public}");
+@@ -4365,8 +4413,26 @@ async fn synthetic_scroll_awaits_page_readback_without_changing_routes() {
+     assert!(recorded_calls(&f, "Target.activateTarget").is_empty());
+ }
+ 
+-fn mouse_points(f: &Fixture) -> Vec<(f64, f64)> {
++/// The trusted mouse events but the pointer's travel: easi.run's patch moves
++/// the pointer to where it acts first, as a person's does (human.rs).
++fn mouse_presses(f: &Fixture) -> Vec<(Option<String>, Value)> {
+     recorded_calls(f, "Input.dispatchMouseEvent")
++        .into_iter()
++        .filter(|(_, params)| params["type"] != "mouseMoved")
++        .collect()
++}
++
++/// The characters a text's key downs carry, in order.
++fn typed_keys(f: &Fixture) -> String {
++    recorded_calls(f, "Input.dispatchKeyEvent")
++        .iter()
++        .filter(|(_, params)| params["type"] == "keyDown")
++        .filter_map(|(_, params)| params["text"].as_str())
++        .collect()
++}
++
++fn mouse_points(f: &Fixture) -> Vec<(f64, f64)> {
++    mouse_presses(f)
+         .into_iter()
+         .map(|(_, params)| (params["x"].as_f64().unwrap(), params["y"].as_f64().unwrap()))
+         .collect()
+@@ -4445,8 +4511,9 @@ async fn trusted_ref_click_hit_tests_a_scrolled_page_in_document_coordinates() {
+     let s = structured(&result);
+     assert_eq!(s["status"], "ok", "{s}");
+     let hit = recorded_calls(&f, "DOM.getNodeForLocation");
+-    // Once at resolution and once more right before dispatch.
+-    assert_eq!(hit.len(), 2);
++    // Once at resolution and once more right before dispatch, and (easi.run)
++    // what is under the point before and after the pointer's travel.
++    assert_eq!(hit.len(), 4);
+     for (_, params) in &hit {
+         assert_eq!(
+             (params["x"].clone(), params["y"].clone()),
+@@ -4522,7 +4589,9 @@ fn assert_refused_after_focus_cover(f: &Fixture, result: &ToolResult) {
+         s["refusal"]["detail"]["trusted_delivery_attempted"], false,
+         "{s}"
+     );
+-    assert!(recorded_calls(f, "Input.dispatchMouseEvent").is_empty());
++    // easi.run: the pointer travelled there, and the ref was proven once it
++    // was; no button was pressed.
++    assert!(mouse_presses(f).is_empty());
+     // Focus emulation was entered, then restored after the refusal.
+     let focus: Vec<Value> = recorded_calls(f, "Emulation.setFocusEmulationEnabled")
+         .into_iter()
+@@ -4627,11 +4696,31 @@ async fn trusted_ref_drag_presses_where_the_origin_is_after_the_destination_scro
+ 
+     let s = structured(&result);
+     assert_eq!(s["status"], "ok", "{s}");
+-    let points = mouse_points(&f);
+-    // mouseMoved then mousePressed at the origin's current center, not y=105.
+-    assert_eq!(points[0], (110.0, 55.0), "{points:?}");
+-    assert_eq!(points[1], (110.0, 55.0), "{points:?}");
+-    assert_eq!(*points.last().unwrap(), (220.0, 165.0), "{points:?}");
++    // Pressed at the origin's current center, not y=105, and released at the
++    // destination, the pointer carried there with the button down.
++    assert_eq!(mouse_points(&f), vec![(110.0, 55.0), (220.0, 165.0)]);
++    let events = recorded_calls(&f, "Input.dispatchMouseEvent");
++    let pressed = events
++        .iter()
++        .position(|(_, p)| p["type"] == "mousePressed")
++        .unwrap();
++    assert_eq!(
++        (
++            events[pressed - 1].1["x"].as_f64(),
++            events[pressed - 1].1["y"].as_f64()
++        ),
++        (Some(110.0), Some(55.0))
++    );
++    let carried = &events[events.len() - 2].1;
++    assert_eq!(
++        (carried["type"].as_str(), carried["buttons"].as_u64()),
++        (Some("mouseMoved"), Some(1)),
++        "{events:?}"
++    );
++    assert_eq!(
++        (carried["x"].as_f64(), carried["y"].as_f64()),
++        (Some(220.0), Some(165.0))
++    );
+ }
+ 
+ #[tokio::test]
+@@ -5159,10 +5248,12 @@ async fn typing_into_composed_shadow_input_uses_the_tab_session() {
+     assert_eq!(s["status"], "ok", "{s}");
+     assert_eq!(s["frame"], "main");
+ 
+-    let inserts = recorded_calls(&f, "Input.insertText");
+-    assert_eq!(inserts.len(), 1);
+-    assert!(inserts[0].0.as_deref().unwrap().starts_with("tab-sess-"));
+-    assert_eq!(inserts[0].1["text"], "hi");
++    // easi.run: a short text goes key by key (human.rs), every key to the tab.
++    assert!(recorded_calls(&f, "Input.insertText").is_empty());
++    assert_eq!(typed_keys(&f), "hi");
++    assert!(recorded_calls(&f, "Input.dispatchKeyEvent")
++        .iter()
++        .all(|(sess, _)| sess.as_deref().unwrap().starts_with("tab-sess-")));
+     assert!(
+         !recorded_calls(&f, "Runtime.callFunctionOn").is_empty(),
+         "editability must be checked on the node itself"
+@@ -5188,11 +5279,12 @@ async fn typing_into_an_oopif_input_routes_to_the_child_session() {
+     assert_eq!(s["status"], "ok", "{s}");
+     assert_eq!(s["frame"], "oopif");
+ 
+-    let inserts = recorded_calls(&f, "Input.insertText");
+-    assert_eq!(inserts.len(), 1);
++    let keys = recorded_calls(&f, "Input.dispatchKeyEvent");
++    assert_eq!(typed_keys(&f), "q");
+     assert!(
+-        inserts[0].0.as_deref().unwrap().starts_with("oopif-sess-"),
+-        "typing must land in the contained child session: {inserts:?}"
++        keys.iter()
++            .all(|(sess, _)| sess.as_deref().unwrap().starts_with("oopif-sess-")),
++        "typing must land in the contained child session: {keys:?}"
+     );
+     let focuses = recorded_calls(&f, "DOM.focus");
+     assert!(focuses
+@@ -5228,7 +5320,7 @@ async fn partial_keystrokes_report_exact_delivered_prefix() {
+ }
+ 
+ #[tokio::test]
+-async fn keystrokes_use_char_events_for_text_delivery() {
++async fn keystrokes_carry_each_key_s_code_and_text_on_its_down() {
+     let f = fixture().await;
+     let (target, tab) = bind(&f).await;
+     let snap = snapshot(&f, &target, &tab).await;
+@@ -5247,22 +5339,24 @@ async fn keystrokes_use_char_events_for_text_delivery() {
+     assert_eq!(structured(&result)["status"], "ok");
+ 
+     let events = recorded_calls(&f, "Input.dispatchKeyEvent");
+-    assert_eq!(events.len(), 6);
++    assert_eq!(events.len(), 5);
+     let params: Vec<&Value> = events.iter().map(|(_, params)| params).collect();
++    // easi.run: a key's down carries its text, its physical key and its code
++    // (human.rs); the trailing Enter is the tool's own keyDown/char/keyUp.
+     assert_eq!(params[0]["type"], "keyDown");
+-    assert!(params[0].get("text").is_none());
+-    assert_eq!(params[1]["type"], "char");
+-    assert_eq!(params[1]["text"], "a");
+-    assert_eq!(params[1]["unmodifiedText"], "a");
+-    assert_eq!(params[2]["type"], "keyUp");
+-    assert!(params[2].get("text").is_none());
+-    assert_eq!(params[3]["type"], "keyDown");
++    assert_eq!(params[0]["text"], "a");
++    assert_eq!(params[0]["unmodifiedText"], "a");
++    assert_eq!(params[0]["code"], "KeyA");
++    assert_eq!(params[0]["windowsVirtualKeyCode"], 65);
++    assert_eq!(params[1]["type"], "keyUp");
++    assert!(params[1].get("text").is_none());
++    assert_eq!(params[2]["type"], "keyDown");
++    assert_eq!(params[2]["key"], "Enter");
++    assert_eq!(params[3]["type"], "char");
+     assert_eq!(params[3]["key"], "Enter");
+-    assert_eq!(params[4]["type"], "char");
+-    assert_eq!(params[4]["key"], "Enter");
+-    assert_eq!(params[4]["text"], "\r");
+-    assert_eq!(params[4]["unmodifiedText"], "\r");
+-    assert_eq!(params[5]["type"], "keyUp");
++    assert_eq!(params[3]["text"], "\r");
++    assert_eq!(params[3]["unmodifiedText"], "\r");
++    assert_eq!(params[4]["type"], "keyUp");
+     let focus_emulation = recorded_calls(&f, "Emulation.setFocusEmulationEnabled");
+     assert_eq!(focus_emulation.len(), 2);
+     assert_eq!(focus_emulation[0].1["enabled"], true);
+@@ -5787,7 +5881,7 @@ async fn trusted_click_returns_when_a_dialog_opens_on(opener: &'static str) {
+         .as_str()
+         .expect("dialog id")
+         .to_owned();
+-    let mouse: Vec<_> = recorded_calls(&f, "Input.dispatchMouseEvent")
++    let mouse: Vec<_> = mouse_presses(&f)
+         .into_iter()
+         .map(|(_, p)| p["type"].clone())
+         .collect();
+@@ -5988,7 +6082,7 @@ async fn trusted_ref_click_confirms_a_target_state_change() {
+     assert_eq!(public["delivery"]["mode"], "background", "{public}");
+     assert_eq!(public["evidence"][0]["kind"], "value_readback", "{public}");
+     assert!(public["escalation"].is_null(), "{public}");
+-    let mouse = recorded_calls(&f, "Input.dispatchMouseEvent");
++    let mouse = mouse_presses(&f);
+     assert_eq!(mouse.len(), 2, "press and release: {mouse:?}");
+ }
+ 
+@@ -6087,7 +6181,7 @@ async fn trusted_ref_click_whose_node_does_not_resolve_is_unverifiable_without_e
+     let public = public_action_result(&result);
+     assert_eq!(public["effect"], "unverifiable", "{public}");
+     assert!(public["evidence"].is_null(), "{public}");
+-    assert_eq!(recorded_calls(&f, "Input.dispatchMouseEvent").len(), 2);
++    assert_eq!(mouse_presses(&f).len(), 2);
+ }
+ 
+ fn enter_event(params: &Value, phase: &str) {
+@@ -6124,26 +6218,40 @@ async fn insert_text_trailing_newline_presses_enter_on_a_single_line_field() {
+         "the summary must say Enter was pressed: {result:?}"
+     );
+ 
+-    let inserts = recorded_calls(&f, "Input.insertText");
+-    assert_eq!(inserts.len(), 1);
++    // easi.run: the text is typed key by key (human.rs), its capital with
++    // Shift held around it, and the newline is the Enter pressed after it.
++    assert!(recorded_calls(&f, "Input.insertText").is_empty());
++    assert_eq!(typed_keys(&f), "Buy milk");
++    let events = recorded_calls(&f, "Input.dispatchKeyEvent");
++    assert_eq!(events.len(), 4 + 7 * 2 + 3, "{events:?}");
+     assert_eq!(
+-        inserts[0].1["text"], "Buy milk",
+-        "the newline must not go through insertText"
++        (events[0].1["type"].as_str(), events[0].1["key"].as_str()),
++        (Some("rawKeyDown"), Some("Shift"))
+     );
+-
+-    let events = recorded_calls(&f, "Input.dispatchKeyEvent");
+-    assert_eq!(events.len(), 3, "{events:?}");
+-    enter_event(&events[0].1, "keyDown");
+-    enter_event(&events[1].1, "char");
+-    assert_eq!(events[1].1["text"], "\r");
+-    assert_eq!(events[1].1["unmodifiedText"], "\r");
+-    enter_event(&events[2].1, "keyUp");
++    assert_eq!(
++        (
++            events[1].1["key"].as_str(),
++            events[1].1["modifiers"].as_u64()
++        ),
++        (Some("B"), Some(8))
++    );
++    assert_eq!(
++        (events[3].1["type"].as_str(), events[3].1["key"].as_str()),
++        (Some("keyUp"), Some("Shift"))
++    );
++    let enter = &events[events.len() - 3..];
++    enter_event(&enter[0].1, "keyDown");
++    enter_event(&enter[1].1, "char");
++    assert_eq!(enter[1].1["text"], "\r");
++    assert_eq!(enter[1].1["unmodifiedText"], "\r");
++    enter_event(&enter[2].1, "keyUp");
+     assert!(events
+         .iter()
+         .all(|(sess, _)| sess.as_deref().unwrap().starts_with("tab-sess-")));
+ 
+     // An inactive tab drops key events without focus emulation, so the Enter
+-    // must sit between enabling and disabling it.
++    // must sit between enabling and disabling it (easi.run: the Enter's own
++    // down, not the text's first key).
+     let calls: Vec<(String, Value)> = f
+         .state
+         .lock()
+@@ -6160,12 +6268,16 @@ async fn insert_text_trailing_newline_presses_enter_on_a_single_line_field() {
+             })
+             .expect("focus emulation toggled")
+     };
+-    let key_down = calls
++    let enter_down = calls
+         .iter()
+-        .position(|(method, _)| method == "Input.dispatchKeyEvent")
++        .position(|(method, params)| {
++            method == "Input.dispatchKeyEvent"
++                && params["key"] == "Enter"
++                && params["type"] == "keyDown"
++        })
+         .unwrap();
+-    assert!(emulation(true) < key_down, "{calls:?}");
+-    assert!(key_down < emulation(false), "{calls:?}");
++    assert!(emulation(true) < enter_down, "{calls:?}");
++    assert!(enter_down < emulation(false), "{calls:?}");
+ }
+ 
+ #[tokio::test]
+@@ -6186,6 +6298,8 @@ async fn insert_text_keeps_a_trailing_newline_in_a_multiline_field() {
+     assert_eq!(s["enter_pressed"], false, "{s}");
+     assert_eq!(s["requested_chars"], 5, "{s}");
+ 
++    // easi.run: a text with a line break goes in whole, as the release sent
++    // every text (human::by_keys).
+     let inserts = recorded_calls(&f, "Input.insertText");
+     assert_eq!(inserts.len(), 1);
+     assert_eq!(inserts[0].1["text"], "line\n");
+@@ -6212,12 +6326,12 @@ async fn keystrokes_trailing_newline_presses_a_real_enter() {
+     assert_eq!(s["delivered_chars"], 1, "{s}");
+ 
+     let events = recorded_calls(&f, "Input.dispatchKeyEvent");
+-    assert_eq!(events.len(), 6, "{events:?}");
+-    assert_eq!(events[1].1["text"], "a");
+-    enter_event(&events[3].1, "keyDown");
+-    enter_event(&events[4].1, "char");
+-    assert_eq!(events[4].1["text"], "\r");
+-    enter_event(&events[5].1, "keyUp");
++    assert_eq!(events.len(), 5, "{events:?}");
++    assert_eq!(events[0].1["text"], "a");
++    enter_event(&events[2].1, "keyDown");
++    enter_event(&events[3].1, "char");
++    assert_eq!(events[3].1["text"], "\r");
++    enter_event(&events[4].1, "keyUp");
+ }
+ 
+ #[tokio::test]
+@@ -6239,17 +6353,19 @@ async fn keystrokes_newline_in_a_multiline_field_carries_the_enter_key_code() {
+     assert_eq!(s["requested_chars"], 3, "{s}");
+     assert_eq!(s["delivered_chars"], 3, "{s}");
+ 
++    // easi.run: the Enter's down carries the line break itself (human.rs).
+     let events = recorded_calls(&f, "Input.dispatchKeyEvent");
+-    assert_eq!(events.len(), 9, "{events:?}");
+-    enter_event(&events[3].1, "keyDown");
+-    enter_event(&events[4].1, "char");
+-    enter_event(&events[5].1, "keyUp");
+-    assert_eq!(events[7].1["text"], "b");
++    assert_eq!(events.len(), 6, "{events:?}");
++    enter_event(&events[2].1, "keyDown");
++    assert_eq!(events[2].1["text"], "\r");
++    enter_event(&events[3].1, "keyUp");
++    assert_eq!(events[4].1["text"], "b");
+ }
+ 
+ #[tokio::test]
+ async fn a_failed_enter_after_insert_text_is_reported_not_counted() {
+-    let f = fixture_with(|state| state.fail_key_down_after = Some(0)).await;
++    // easi.run: the text's two keys go first (human.rs); the Enter's fails.
++    let f = fixture_with(|state| state.fail_key_down_after = Some(2)).await;
+     let (target, tab) = bind(&f).await;
+     let snap = snapshot(&f, &target, &tab).await;
+     let input_ref = ref_of(&snap, "main", "Shadow Input");
+@@ -6269,7 +6385,408 @@ async fn a_failed_enter_after_insert_text_is_reported_not_counted() {
+     assert_eq!(refusal["detail"]["enter_pressed"], false);
+     // The failed keyDown may still have reached the page.
+     assert_eq!(refusal["detail"]["enter_uncertain"], true, "{refusal}");
+-    assert_eq!(recorded_calls(&f, "Input.insertText").len(), 1);
++    assert_eq!(typed_keys(&f), "hi");
++}
++
++/// easi.run: a dialog the pointer's travel opens (a hover's handler) comes
++/// before any press: the click is refused as still to do, with the dialog to
++/// answer, at once and with focus emulation left.
++#[tokio::test]
++async fn a_dialog_the_pointer_s_travel_opens_refuses_the_click_before_any_press() {
++    let f = fixture_with(|state| state.trusted_click_opens_dialog = Some("mouseMoved")).await;
++    let (target, tab) = bind(&f).await;
++
++    let started = std::time::Instant::now();
++    let clicked = BrowserClickTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "session": SESSION, "x": 10, "y": 20,
++            "delivery_mode": "foreground"
++        }))
++        .await;
++    assert!(
++        started.elapsed() < std::time::Duration::from_secs(5),
++        "{:?}",
++        started.elapsed()
++    );
++    let s = structured(&clicked);
++    assert_eq!(s["status"], "refused", "{s}");
++    assert_eq!(s["refusal"]["code"], "browser_action_unavailable", "{s}");
++    assert_eq!(s["refusal"]["detail"]["dialog"]["kind"], "confirm", "{s}");
++    assert!(mouse_presses(&f).is_empty(), "no button went down");
++    let focus = recorded_calls(&f, "Emulation.setFocusEmulationEnabled");
++    assert_eq!(
++        focus.last().map(|(_, p)| p["enabled"].clone()),
++        Some(json!(false)),
++        "{focus:?}"
++    );
++}
++
++/// easi.run: what the pointer's hover changed is not the click's effect: a
++/// click that changes nothing is not confirmed by a hover that did.
++#[tokio::test]
++async fn a_hover_s_change_is_not_taken_for_the_click_s_effect() {
++    let f = fixture_with(|state| state.hover_changes_readback = true).await;
++    let (target, tab) = bind(&f).await;
++    let snap = snapshot(&f, &target, &tab).await;
++    let main_ref = ref_of(&snap, "main", "main-btn");
++
++    let result = BrowserClickTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "ref": main_ref,
++            "delivery_mode": "foreground", "session": SESSION
++        }))
++        .await;
++    let public = public_action_result(&result);
++    assert_eq!(public["effect"], "unverifiable", "{public}");
++    assert_eq!(mouse_presses(&f).len(), 2, "press and release");
++}
++
++/// easi.run: a hover that puts another element under the ref's point (a
++/// card's "Quick add", a descendant the ref proof accepts) stops the click
++/// before any press: the caller reads the page and clicks what it means.
++#[tokio::test]
++async fn a_click_is_not_turned_onto_what_its_hover_revealed() {
++    let f = fixture_with(|state| state.hover_reveals = Some(777)).await;
++    let (target, tab) = bind(&f).await;
++    let snap = snapshot(&f, &target, &tab).await;
++    let main_ref = ref_of(&snap, "main", "main-btn");
++
++    let result = BrowserClickTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "ref": main_ref,
++            "delivery_mode": "foreground", "session": SESSION
++        }))
++        .await;
++    let s = structured(&result);
++    assert_eq!(s["status"], "refused", "{s}");
++    assert_eq!(s["refusal"]["code"], "browser_ref_stale", "{s}");
++    assert!(mouse_presses(&f).is_empty(), "nothing pressed");
++}
++
++/// easi.run: a double click sends its second click only where its ref still
++/// is: a first click that redrew the page under the pointer leaves it unsent.
++#[tokio::test]
++async fn a_double_click_sends_no_second_click_onto_what_replaced_its_ref() {
++    let f = fixture_with(|state| state.covering_after_click = Some(999)).await;
++    let (target, tab) = bind(&f).await;
++    let snap = snapshot(&f, &target, &tab).await;
++    let main_ref = ref_of(&snap, "main", "main-btn");
++
++    let result = BrowserPointerTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "ref": main_ref,
++            "action": "double_click", "session": SESSION
++        }))
++        .await;
++    let s = structured(&result);
++    assert_eq!(s["status"], "refused", "{s}");
++    let message = s["refusal"]["message"].as_str().unwrap_or_default();
++    assert!(message.contains("which was not sent"), "{message}");
++    assert!(!message.contains("dom_event"), "{message}");
++    // The first click went: not to be repeated blindly.
++    assert_eq!(s["refusal"]["detail"]["delivery"], "unknown", "{s}");
++    assert_eq!(s["refusal"]["detail"]["retryable"], false, "{s}");
++    let presses: Vec<_> = mouse_presses(&f)
++        .into_iter()
++        .map(|(_, p)| (p["type"].clone(), p["clickCount"].clone()))
++        .collect();
++    assert_eq!(
++        presses,
++        [
++            (json!("mousePressed"), json!(1)),
++            (json!("mouseReleased"), json!(1))
++        ]
++    );
++}
++
++/// easi.run: a key whose handler opens a dialog stops the typing at once, the
++/// dialog told, and focus emulation is left without waiting for the blocked
++/// renderer.
++#[tokio::test]
++async fn typing_returns_when_a_key_opens_a_dialog() {
++    let f = fixture_with(|state| state.trusted_click_opens_dialog = Some("keyDown")).await;
++    let (target, tab) = bind(&f).await;
++    let snap = snapshot(&f, &target, &tab).await;
++    let input_ref = ref_of(&snap, "main", "Shadow Input");
++
++    let started = std::time::Instant::now();
++    let result = BrowserTypeTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "ref": input_ref,
++            "text": "hi", "session": SESSION
++        }))
++        .await;
++    assert!(
++        started.elapsed() < std::time::Duration::from_secs(5),
++        "{:?}",
++        started.elapsed()
++    );
++    let s = structured(&result);
++    assert_eq!(s["status"], "refused", "{s}");
++    assert!(s.to_string().contains("browser_dialog"), "{s}");
++    let focus = recorded_calls(&f, "Emulation.setFocusEmulationEnabled");
++    assert_eq!(
++        focus.last().map(|(_, p)| p["enabled"].clone()),
++        Some(json!(false)),
++        "{focus:?}"
++    );
++}
++
++/// easi.run: a press whose answer was lost is still released, and the
++/// click, which the page may have taken, is told as delivered but unverified,
++/// not refused (nothing sent) and not to be retried: a retry could click
++/// twice.
++#[tokio::test]
++async fn a_click_whose_press_answer_was_lost_is_released_and_unverified() {
++    let f = fixture_with(|state| state.mouse_press_hangs = true).await;
++    let (target, tab) = bind(&f).await;
++
++    let clicked = BrowserClickTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "session": SESSION, "x": 10, "y": 20,
++            "delivery_mode": "foreground"
++        }))
++        .await;
++    let s = structured(&clicked);
++    assert_eq!(s["status"], "refused", "{s}");
++    assert_eq!(s["refusal"]["detail"]["delivery"], "unknown", "{s}");
++    assert_eq!(s["refusal"]["detail"]["retryable"], false, "{s}");
++    let public = public_action_result(&clicked);
++    assert_eq!(public["effect"], "unverifiable", "{public}");
++    let presses: Vec<_> = mouse_presses(&f)
++        .into_iter()
++        .map(|(_, p)| p["type"].clone())
++        .collect();
++    assert_eq!(presses, [json!("mousePressed"), json!("mouseReleased")]);
++}
++
++/// easi.run: a press Chrome refused before dispatch went nowhere: it is not
++/// released, and the click is refused as the release refused it.
++#[tokio::test]
++async fn a_click_whose_press_chrome_refused_is_not_released() {
++    let f = fixture_with(|state| state.mouse_press_fails = true).await;
++    let (target, tab) = bind(&f).await;
++
++    let clicked = BrowserClickTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "session": SESSION, "x": 10, "y": 20,
++            "delivery_mode": "foreground"
++        }))
++        .await;
++    let s = structured(&clicked);
++    assert_eq!(s["status"], "refused", "{s}");
++    assert_eq!(
++        s["refusal"]["code"], "browser_input_trust_unavailable",
++        "{s}"
++    );
++    assert!(s["refusal"]["detail"]["delivery"].is_null(), "{s}");
++    let public = public_action_result(&clicked);
++    assert_eq!(public["effect"], "refused", "{public}");
++    let presses: Vec<_> = mouse_presses(&f)
++        .into_iter()
++        .map(|(_, p)| p["type"].clone())
++        .collect();
++    assert_eq!(presses, [json!("mousePressed")]);
++}
++
++/// easi.run: a dialog the trailing Enter opens (a form's confirm) stops the
++/// call at once, after the paced typing, in either mode.
++#[tokio::test]
++async fn a_dialog_the_trailing_enter_opens_stops_the_call_at_once() {
++    for mode in ["insert_text", "keystrokes"] {
++        // Only the Enter sends a `char` event.
++        let f = fixture_with(|state| state.trusted_click_opens_dialog = Some("char")).await;
++        let (target, tab) = bind(&f).await;
++        let snap = snapshot(&f, &target, &tab).await;
++        let input_ref = ref_of(&snap, "main", "Shadow Input");
++
++        let started = std::time::Instant::now();
++        let result = BrowserTypeTool::new(f.engine.clone())
++            .invoke(json!({
++                "target_id": target, "tab_id": tab, "ref": input_ref,
++                "text": "hi\n", "mode": mode, "session": SESSION
++            }))
++            .await;
++        assert!(
++            started.elapsed() < std::time::Duration::from_secs(5),
++            "{mode}: {:?}",
++            started.elapsed()
++        );
++        let s = structured(&result);
++        assert_eq!(s["status"], "refused", "{mode}: {s}");
++        assert!(s.to_string().contains("browser_dialog"), "{mode}: {s}");
++        assert_eq!(typed_keys(&f), "hi", "{mode}");
++        // The Enter is not left down.
++        let enter_ups = recorded_calls(&f, "Input.dispatchKeyEvent")
++            .into_iter()
++            .filter(|(_, p)| p["type"] == "keyUp" && p["key"] == "Enter")
++            .count();
++        assert_eq!(enter_ups, 1, "{mode}");
++    }
++}
++
++/// easi.run: a character no US key makes is its own key in either mode, as
++/// the release's keystrokes sent it: its down carries it, with no code.
++#[tokio::test]
++async fn a_character_with_no_us_key_is_typed_as_its_own_key() {
++    for mode in ["insert_text", "keystrokes"] {
++        let f = fixture().await;
++        let (target, tab) = bind(&f).await;
++        let snap = snapshot(&f, &target, &tab).await;
++        let input_ref = ref_of(&snap, "main", "Shadow Input");
++
++        let result = BrowserTypeTool::new(f.engine.clone())
++            .invoke(json!({
++                "target_id": target, "tab_id": tab, "ref": input_ref,
++                "text": "café", "mode": mode, "session": SESSION
++            }))
++            .await;
++        assert_eq!(structured(&result)["status"], "ok", "{mode}");
++        assert_eq!(typed_keys(&f), "café", "{mode}");
++        assert!(recorded_calls(&f, "Input.insertText").is_empty(), "{mode}");
++        let accented = recorded_calls(&f, "Input.dispatchKeyEvent")
++            .into_iter()
++            .find(|(_, p)| p["type"] == "keyDown" && p["key"] == "é")
++            .expect("the é's own key");
++        assert!(accented.1.get("code").is_none(), "{mode}: {:?}", accented.1);
++    }
++}
++
++/// easi.run: each trusted pointer event gives up at a dialog it opens
++/// (human.rs) instead of waiting out the CDP call's timeout, a press is
++/// released even then, and focus emulation is left without waiting for the
++/// blocked renderer.
++#[tokio::test]
++async fn trusted_pointer_actions_return_when_a_dialog_opens() {
++    for (action, opener) in [
++        ("hover", "mouseMoved"),
++        ("double_click", "mousePressed"),
++        ("drag", "mousePressed"),
++        ("right_click", "mouseReleased"),
++        ("scroll", "mouseWheel"),
++    ] {
++        let f = fixture_with(|state| state.trusted_click_opens_dialog = Some(opener)).await;
++        let (target, tab) = bind(&f).await;
++        let mut args = json!({
++            "target_id": target, "tab_id": tab, "session": SESSION, "action": action,
++            "x": 10, "y": 20, "delivery_mode": "foreground"
++        });
++        if action == "drag" {
++            args["to_x"] = json!(200);
++            args["to_y"] = json!(220);
++        }
++        if action == "scroll" {
++            args["delta_y"] = json!(300);
++        }
++
++        let started = std::time::Instant::now();
++        let result = BrowserPointerTool::new(f.engine.clone()).invoke(args).await;
++        assert!(
++            started.elapsed() < std::time::Duration::from_secs(5),
++            "{action} must not wait out the CDP call timeout: {:?}",
++            started.elapsed()
++        );
++        let s = structured(&result);
++        assert_eq!(s["status"], "refused", "{action}: {s}");
++        let message = s["refusal"]["message"].as_str().unwrap_or_default();
++        assert!(message.contains("browser_dialog"), "{action}: {message}");
++        let presses: Vec<_> = mouse_presses(&f)
++            .into_iter()
++            .map(|(_, p)| p["type"].clone())
++            .collect();
++        if opener != "mouseMoved" && opener != "mouseWheel" {
++            assert_eq!(
++                presses.last(),
++                Some(&json!("mouseReleased")),
++                "{action}: the button must be released: {presses:?}"
++            );
++        }
++        let focus = recorded_calls(&f, "Emulation.setFocusEmulationEnabled");
++        assert_eq!(
++            focus.last().map(|(_, p)| p["enabled"].clone()),
++            Some(json!(false)),
++            "{action}: {focus:?}"
++        );
++    }
++}
++
++/// easi.run: insert_text types a short text key by key, but one with a line
++/// break goes in whole, as the release sent it: a line break inserted alone
++/// is Enter to a single-line field, which would submit its form before the
++/// rest is typed.
++#[tokio::test]
++async fn insert_text_inserts_a_text_with_a_line_break_whole() {
++    let f = fixture().await;
++    let (target, tab) = bind(&f).await;
++    let snap = snapshot(&f, &target, &tab).await;
++    let input_ref = ref_of(&snap, "main", "Shadow Input");
++
++    let result = BrowserTypeTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "ref": input_ref,
++            "text": "first\nsecond", "session": SESSION
++        }))
++        .await;
++    let s = structured(&result);
++    assert_eq!(s["status"], "ok", "{s}");
++    assert_eq!(s["enter_pressed"], false, "{s}");
++    assert_eq!(s["delivered_chars"], 12, "{s}");
++    assert!(recorded_calls(&f, "Input.dispatchKeyEvent").is_empty());
++    let inserted = recorded_calls(&f, "Input.insertText");
++    assert_eq!(inserted.len(), 1, "{inserted:?}");
++    assert_eq!(inserted[0].1["text"], "first\nsecond");
++}
++
++/// easi.run: insert_text inserts at once what it has not typed within its
++/// time, however slowly the page answers keys; keystrokes keeps to keys.
++#[tokio::test]
++async fn insert_text_inserts_the_rest_at_once_when_its_time_is_up() {
++    super::human::set_typing_budget(std::time::Duration::ZERO);
++    for (mode, inserted, keys) in [("insert_text", 1, ""), ("keystrokes", 0, "Hello")] {
++        let f = fixture().await;
++        let (target, tab) = bind(&f).await;
++        let snap = snapshot(&f, &target, &tab).await;
++        let input_ref = ref_of(&snap, "main", "Shadow Input");
++
++        let result = BrowserTypeTool::new(f.engine.clone())
++            .invoke(json!({
++                "target_id": target, "tab_id": tab, "ref": input_ref,
++                "text": "Hello", "mode": mode, "session": SESSION
++            }))
++            .await;
++        let s = structured(&result);
++        assert_eq!(s["status"], "ok", "{mode}: {s}");
++        assert_eq!(s["delivered_chars"], 5, "{mode}: {s}");
++        let inserts = recorded_calls(&f, "Input.insertText");
++        assert_eq!(inserts.len(), inserted, "{mode}: {inserts:?}");
++        if inserted == 1 {
++            assert_eq!(inserts[0].1["text"], "Hello");
++        }
++        assert_eq!(typed_keys(&f), keys, "{mode}");
++    }
++}
++
++#[tokio::test]
++async fn insert_text_inserts_a_long_text_at_once() {
++    let f = fixture().await;
++    let (target, tab) = bind(&f).await;
++    let snap = snapshot(&f, &target, &tab).await;
++    let input_ref = ref_of(&snap, "main", "Shadow Input");
++    // easi.run: past what a person types, the text goes at once, as pasted.
++    let text = "x".repeat(super::human::BY_KEYS_MAX + 1);
++
++    let result = BrowserTypeTool::new(f.engine.clone())
++        .invoke(json!({
++            "target_id": target, "tab_id": tab, "ref": input_ref,
++            "text": text, "session": SESSION
++        }))
++        .await;
++    let s = structured(&result);
++    assert_eq!(s["status"], "ok", "{s}");
++    let inserts = recorded_calls(&f, "Input.insertText");
++    assert_eq!(inserts.len(), 1);
++    assert_eq!(inserts[0].1["text"], text);
++    assert!(recorded_calls(&f, "Input.dispatchKeyEvent").is_empty());
+ }
+ 
+ fn needs_setup_focus(reproofs_left: usize, reproof_owner: Option<i64>) -> Arc<FixtureFocus> {
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint.rs
+index 9b3c610bd..5459ec4dd 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint.rs
+@@ -223,6 +223,50 @@ impl<'a> Ctx<'a> {
+         })
+     }
+ 
++    /// easi.run: whether the refusal is about a page dialog: its detail names
++    /// one, or its words send the caller to `browser_dialog` (a public action
++    /// result keeps only its words, as `summary`).
++    fn names_dialog(&self) -> bool {
++        if !matches!(
++            self.tool,
++            "browser_click" | "browser_pointer" | "browser_type"
++        ) {
++            return false;
++        }
++        let refusal = self.structured.get("refusal");
++        let words = [
++            refusal.and_then(|refusal| refusal.get("message")),
++            self.structured.get("summary"),
++            self.structured
++                .get("error")
++                .and_then(|error| error.get("hint")),
++            self.structured
++                .get("escalation")
++                .and_then(|escalation| escalation.get("detail")),
++        ];
++        refusal
++            .and_then(|refusal| refusal.get("detail"))
++            .and_then(|detail| detail.get("dialog"))
++            .is_some()
++            || words
++                .into_iter()
++                .flatten()
++                .filter_map(Value::as_str)
++                .any(|text| text.contains("browser_dialog"))
++    }
++
++    /// easi.run: `browser_dialog` inspecting the tab's dialog: a page read
++    /// would wait on the renderer the dialog blocks.
++    fn inspect_dialog(&self) -> Option<NextCall> {
++        let mut call = self.read_page()?;
++        if call.arguments.contains_key("tab_id") {
++            call.tool = "browser_dialog";
++            call.arguments.insert("action".into(), json!("inspect"));
++            return Some(call);
++        }
++        None
++    }
++
+     /// `get_browser_state` in bind mode, which needs the native window.
+     fn bind_page(&self) -> Option<NextCall> {
+         Some(NextCall {
+@@ -983,6 +1027,15 @@ fn browser_consent_required(c: &Ctx) -> RecoveryHint {
+     .call(named.or_else(|| c.attach_browser()))
+ }
+ 
++/// easi.run: a page dialog stopped the call; it blocks the page until answered.
++fn dialog_open(c: &Ctx) -> RecoveryHint {
++    RecoveryHint::new(
++        "A JavaScript dialog is open on the page and blocks it. Inspect it with browser_dialog, \
++         answer it, then read the page before acting again.",
++    )
++    .call(c.inspect_dialog())
++}
++
+ fn browser_input_trust_unavailable(c: &Ctx) -> RecoveryHint {
+     let alternative = c
+         .refusal_detail()
+@@ -1039,7 +1092,10 @@ fn effect_hint(c: &Ctx, effect: &str) -> Option<RecoveryHint> {
+     if browser {
+         let text = match (c.tool, noop) {
+             ("browser_type", false) => {
+-                "The text was typed but not read back. Read the field with get_browser_state before typing again."
++                // easi.run: worded for a text that may or may not have gone in
++                // (an answer lost), as well as one typed and not read back.
++                "The text was sent but not read back. Read the field with get_browser_state to see what is \
++                 there before typing again."
+             }
+             (_, true) => {
+                 "The page probably did not react. Read it again with get_browser_state and pick a fresh \
+@@ -1125,6 +1181,11 @@ pub fn recovery_for(
+     let refused = is_error
+         || effect == Some("refused")
+         || structured.get("status").and_then(Value::as_str) == Some("refused");
++    // easi.run: a call a page dialog stopped, refused or not, goes to the
++    // dialog first: a page read would wait on the renderer it blocks.
++    if ctx.names_dialog() {
++        return Some(dialog_open(&ctx));
++    }
+     if refused {
+         let code = code_of(structured)?;
+         let rule = RULES.iter().find(|rule| rule.codes.contains(&code))?;
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint/tests.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint/tests.rs
+index 292f7d61d..5475e69cc 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint/tests.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/recovery_hint/tests.rs
+@@ -655,6 +655,49 @@ fn incomplete_browser_typing_reports_the_counts() {
+     );
+ }
+ 
++/// easi.run: a call a page dialog stopped sends the caller to the dialog, not
++/// to a page read the blocked renderer would not answer.
++#[test]
++fn a_dialog_refusal_inspects_the_dialog_first() {
++    let seed = seed(json!({"target_id": "t", "tab_id": "x", "session": "s"}));
++    for (code, value) in [
++        (
++            "browser_input_incomplete",
++            json!({"effect": "refused", "error": {"code": "browser_input_incomplete"},
++                   "summary": "trusted scroll stopped part way (the scroll stopped after 2 of 3 \
++                               notches: the page opened a JavaScript dialog; answer it with browser_dialog)"}),
++        ),
++        (
++            "browser_action_unavailable",
++            json!({"status": "refused", "refusal": {"code": "browser_action_unavailable",
++                   "message": "m", "detail": {"dialog": {"present": true}}}}),
++        ),
++        (
++            "browser_input_trust_unavailable",
++            json!({"effect": "refused", "error": {"code": "browser_input_trust_unavailable"},
++                   "summary": "trusted hover failed (the page opened a JavaScript dialog; answer \
++                               it with browser_dialog); no synthetic fallback was attempted"}),
++        ),
++        (
++            "partial typing",
++            json!({"effect": "partial", "delivered_count": 2,
++                   "summary": "the trailing Enter key press failed partway: the page opened a \
++                               JavaScript dialog; answer it with browser_dialog"}),
++        ),
++    ] {
++        let hint = hint_for("browser_pointer", &seed, false, value);
++        assert!(
++            hint.hint.contains("browser_dialog"),
++            "{code}: {}",
++            hint.hint
++        );
++        let call = call_value(&hint);
++        assert_eq!(call["tool"], "browser_dialog", "{code}");
++        assert_eq!(call["arguments"]["action"], "inspect", "{code}");
++        assert_eq!(call["arguments"]["tab_id"], "x", "{code}");
++    }
++}
++
+ #[test]
+ fn unverifiable_actions_read_what_changed() {
+     let seed = window_seed();
+@@ -724,7 +767,7 @@ fn unverifiable_browser_actions_read_the_page() {
+     );
+     assert!(typed
+         .hint
+-        .starts_with("The text was typed but not read back."));
++        .starts_with("The text was sent but not read back."));
+ }
+ 
+ #[test]
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/tool.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/tool.rs
+index 7c87c7f34..a2c06fc88 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/tool.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/tool.rs
+@@ -7956,6 +7956,39 @@ resources:
+         }));
+     }
+ 
++    /// easi.run: a gesture of unknown delivery (a press went, then failed)
++    /// reaches the agent as delivered but unverified, not refused (which
++    /// says nothing was sent), with a hint to read the page before any
++    /// repeat.
++    #[test]
++    fn a_gesture_of_unknown_delivery_is_read_before_any_repeat_in_the_public_result() {
++        let refusal = crate::browser::refusal::BrowserRefusal::new(
++            crate::browser::refusal::BrowserRefusalCode::BrowserInputIncomplete,
++            "the trusted click's press or release failed; delivery is unknown and must not be \
++             retried automatically",
++        )
++        .with_detail(serde_json::json!({ "delivery": "unknown", "retryable": false }));
++        let mut result = crate::browser::action_outcome::BrowserAction::pointer(
++            &serde_json::json!({"input_route": "trusted"}),
++        )
++        .finish(Err(refusal));
++        publish_action_result(&mut result).expect("browser refusal should project");
++        let seed = crate::recovery_hint::Seed::from_args(
++            &serde_json::json!({"target_id": "t", "tab_id": "x", "session": "s"}),
++        );
++        crate::recovery_hint::annotate("browser_click", &seed, &mut result);
++        let structured = result.structured_content.as_ref().unwrap();
++        assert_eq!(structured["effect"], "unverifiable");
++        let hint = structured["hint"].as_str().unwrap_or_default();
++        assert!(hint.contains("before repeating"), "{hint}");
++        assert!(!hint.to_lowercase().contains("retry"), "{hint}");
++        assert_eq!(structured["next_call"]["tool"], "get_browser_state");
++        assert!(structured["summary"]
++            .as_str()
++            .unwrap_or_default()
++            .contains("delivery is unknown"));
++    }
++
+     #[tokio::test]
+     async fn element_tokens_resolve_only_in_the_runtime_that_published_them() {
+         let pid = 8_675_309;

@@ -5,7 +5,7 @@ Measured 2026-10-18 on one x86-64 host (Linux 6.12, Docker 29.9, Yama `ptrace_sc
 compositor. The probes ran in throwaway containers; the hardened topology is proven again by the security tests
 (`tests/tests/security.rs`). The browser image has since moved to Google Chrome in an ordinary window (kiosk only
 with `BROWSER_KIOSK=1`), and the pinned driver to `cua-driver-rs` 0.73.7, built from its source (commit
-`fb3fb6b9a05ac64c9a3775e226814aab2718a0c9`) with three changes, below: the probes were not run again with them, and the
+`fb3fb6b9a05ac64c9a3775e226814aab2718a0c9`) with four changes, below: the probes were not run again with them, and the
 agents end-to-end tests (`tests/tests/agents.rs`) drive that browser through that driver's desktop tools.
 
 That driver is compiled once for each version, commit and set of patches (the root Dockerfile's `driver` target) and
@@ -228,6 +228,31 @@ The resulting design choice: DevTools is a per-session choice, off by default.
   and that tab's page, attached to as a read attaches to it, without running anything in a page or selecting a tab; a
   Chrome that does not say leaves the answer as the release's. A window title that, a moment behind, holds another
   tab's title alone still names that tab, as in the release.
+  The fourth (`scripts/patches/cua-driver-pacing.patch`) is in how the page tools' trusted input arrives, which a page
+  times event by event. The release clicks where the pointer never was, pressed and released in the same millisecond,
+  scrolls in one jump, and inserts a `browser_type` text at once (or, in `keystrokes` mode, sends keys with no physical
+  code and no Shift every 15 ms). With the patch the pointer travels to where it clicks, hovers, scrolls or drags, along
+  a slightly curved, eased path planned for 120 to 650 ms by the clock (the page's answer to its last move comes on
+  top), and a ref is proven once the pointer is there, before any button goes down (a hover's before it travels, the
+  travel being the hover), and again before a double click's second click; a click whose travel put another element
+  under its point (a card's "Quick add" shown on hover) is refused before any press, for the caller to read the page
+  again. A click's pointer rests 90 to 220 ms on its target, and its button stays down 55 to 125 ms (a drag's, its carry
+  too); a scroll turns in a notch for every 100 pixels, 12 at the most, larger past that, within 3 seconds, past which
+  the rest turns at once. A text of up to 120 characters is typed key by key in either mode: each key's `code` and key
+  code where a US keyboard has the character (a character it lacks is its own key, as the release's `keystrokes` sent
+  it), Shift around those that need it, a typist's uneven pauses, the keys going where the focus is, as a person's do,
+  and meeting an editor's input rules as a person's do (some turn `--` into a dash). In `insert_text` mode a text with a
+  line break or a tab goes in whole, as the release sent it (inserted alone, a line break is Enter to a single-line
+  field, which would submit its form, and a tab the Tab key, which would move the focus on), a trailing line break on a
+  single-line field still presses Enter, as in the release, and what 12 seconds did not type goes in at once; a longer
+  text is inserted at once, as a person pastes it. A move, notch or key waits at most 3 seconds for the page's answer, a
+  button or the trailing Enter at most 5; each, and the checks once the pointer is there, give up at a dialog the page
+  opens instead of waiting out their call, and no new press, notch or key goes once one is open (a release still does),
+  nor a release for a press that never went. A gesture that stopped after a button went down is told as delivered but
+  unverified (`unverifiable`, not `refused`, which says nothing went), with a hint to read the page before doing it
+  again, and one a dialog stopped, with a hint to inspect the dialog. Chrome takes a pointer move once it draws a frame,
+  so in a session nobody watches, at 5 frames a second unless its start asks for more (`idle_fps`), a trip has a few
+  moves where a person's mouse gives dozens (a drag at least eight, as the release's, so a drag library sees it move).
   Another, made here first and in the release since 0.72.0 (trycua/cua#8340), is in how a read takes DevTools'
   description of the page's document, which nests two JSON levels for each of the page's. Past about 63, the release's JSON parser gave up on it, and the read waited out its 20 seconds before answering
   from its bounded-depth read (`snapshot.complete` false); past about 150, Chrome refuses to write it, and the release

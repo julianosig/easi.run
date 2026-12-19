@@ -15,7 +15,7 @@ ARG BROWSER_BASE=browser-base
 # (scripts/driver.sh), so that no other build compiles it again. CUA_DRIVER names what the agent image takes it from:
 # that image by digest, or the `driver` stage, which builds it here (`--build-arg CUA_DRIVER=driver`). Its recipe is
 # the version and commit below and the patches in scripts/patches; the agent image refuses a driver built from another.
-ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.73.7-fb3fb6b9a05a-c0f9729f7112@sha256:4e4af26f6028b90b37a063904a5ec10e430e8b780e36cd0c4822ac3c987f5e68
+ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.73.7-fb3fb6b9a05a-dd48fc55f52a@sha256:f797ef9fffc16c7a603e187d58f38884c0e159e54b9eb6e7c31c82e930663951
 ARG CUA_DRIVER_VERSION=0.73.7
 ARG CUA_DRIVER_COMMIT=fb3fb6b9a05ac64c9a3775e226814aab2718a0c9
 
@@ -141,7 +141,13 @@ ENTRYPOINT ["/usr/local/bin/admin"]
 # - cua-driver-editable-value.patch: a window read gives a labelled text field of a page (an input, a text area, the
 #   address bar) what it holds as its value, which Chrome says through the field's text and editable state rather than
 #   the editable-text interface the release looks for (trycua/cua#8517, kept to text fields, and a text area's lines
-#   kept on its row); a password field's text is never shown.
+#   kept on its row); a password field's text is never shown;
+# - cua-driver-pacing.patch: the page tools' trusted input comes at a person's pace, as a page measures it: the pointer
+#   travels to where it clicks, hovers, scrolls or drags along an eased, slightly curved path, a button stays down for
+#   a moment, a wheel turns in notches, and a text of up to 120 characters is typed key by key (its physical key and
+#   code, Shift around a capital, a typist's uneven pauses) in either `browser_type` mode, `insert_text` inserting a
+#   text with a line break whole and at once what twelve seconds did not type, where the release presses and releases
+#   in the same millisecond where the pointer never was and inserts a text at once.
 # The source is the release's tag by its commit, which names every byte fetched, and of it only the driver's
 # workspace and what its build reads beside it.
 FROM docker.io/library/rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS driver-build
