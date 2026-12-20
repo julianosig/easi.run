@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "commit": "eb0df1d4b73e0e7249c270a301d9d7125e6d8b4b",
+      "date": "2026-12-19",
+      "changes": [
+        {
+          "en": "An agent’s clicks, typing and scrolling now come at a person’s pace in every session, with or without Developer tools: the pointer travels to what it clicks, also when the agent names an element instead of a point, and a text of up to 600 characters is typed key by key. A click takes about half a second, and taking control stops at once what is being typed or clicked.",
+          "pt-BR": "Os cliques, a digitação e a rolagem de um agente agora chegam no ritmo de uma pessoa em todas as sessões, com ou sem Developer tools: o ponteiro vai até o que clica, também quando o agente indica um elemento em vez de um ponto, e um texto de até 600 caracteres é digitado tecla por tecla. Um clique leva cerca de meio segundo, e tomar o controle interrompe na hora o que está sendo digitado ou clicado.",
+          "es": "Los clics, la escritura y el desplazamiento de un agente ahora llegan al ritmo de una persona en todas las sesiones, con o sin Herramientas para desarrolladores: el puntero va hasta lo que pulsa, también cuando el agente indica un elemento en lugar de un punto, y un texto de hasta 600 caracteres se escribe tecla a tecla. Un clic tarda alrededor de medio segundo, y tomar el control detiene al instante lo que se está escribiendo o pulsando.",
+          "fr": "Les clics, la saisie et le défilement d’un agent arrivent désormais au rythme d’une personne dans toutes les sessions, avec ou sans Outils de développement : le pointeur se déplace jusqu’à ce qu’il clique, même quand l’agent désigne un élément plutôt qu’un point, et un texte de 600 caractères au plus est tapé touche par touche. Un clic prend environ une demi-seconde, et prendre le contrôle arrête aussitôt la saisie ou le clic en cours.",
+          "de": "Klicks, Eingaben und Scrollen eines Agenten kommen jetzt in jeder Sitzung im Tempo eines Menschen, mit oder ohne Entwicklertools: Der Zeiger bewegt sich zu dem, was er anklickt, auch wenn der Agent ein Element statt eines Punktes nennt, und ein Text von bis zu 600 Zeichen wird Taste für Taste getippt. Ein Klick dauert etwa eine halbe Sekunde, und wer die Kontrolle übernimmt, stoppt laufendes Tippen oder Klicken sofort.",
+          "id": "Klik, ketikan, dan gulir agen kini datang dengan tempo manusia di setiap sesi, dengan atau tanpa Developer tools: penunjuk bergerak ke yang diklik, juga saat agen menyebut elemen alih-alih titik, dan teks hingga 600 karakter diketik tombol demi tombol. Satu klik memakan waktu sekitar setengah detik, dan mengambil alih kendali langsung menghentikan yang sedang diketik atau diklik.",
+          "hi": "अब हर सेशन में, Developer tools के साथ या उनके बिना, एजेंट के क्लिक, टाइपिंग और स्क्रॉल इंसान की रफ़्तार से आते हैं: पॉइंटर जिस चीज़ पर क्लिक करता है वहाँ तक चलकर जाता है, तब भी जब एजेंट किसी बिंदु के बजाय एलिमेंट बताता है, और 600 अक्षरों तक का टेक्स्ट एक-एक कुंजी करके टाइप होता है। एक क्लिक में क़रीब आधा सेकंड लगता है, और कंट्रोल लेते ही चल रही टाइपिंग या क्लिक तुरंत रुक जाता है।",
+          "ja": "エージェントのクリック、入力、スクロールが、Developer tools の有無にかかわらず、すべてのセッションで人のペースで届くようになりました。座標ではなく要素を指定したときも、ポインターはクリックする場所まで移動し、600 文字までの文章は 1 キーずつ入力されます。クリックには約 0.5 秒かかり、操作を引き継ぐと、入力中やクリック中の動作はすぐに止まります。",
+          "ko": "이제 Developer tools를 쓰든 안 쓰든 모든 세션에서 에이전트의 클릭, 입력, 스크롤이 사람의 속도로 전달돼요. 에이전트가 좌표 대신 요소를 지정해도 포인터가 클릭할 곳까지 이동하고, 600자까지의 텍스트는 한 키씩 입력돼요. 클릭 한 번에 약 0.5초가 걸리고, 제어권을 가져오면 진행 중인 입력이나 클릭이 바로 멈춰요.",
+          "ru": "Щелчки, ввод текста и прокрутка агента теперь идут в темпе человека в каждом сеансе, с инструментами разработчика или без них: указатель перемещается к тому, на что нажимает, даже когда агент называет элемент, а не точку, а текст до 600 символов набирается по одной клавише. Щелчок занимает около половины секунды, а если взять управление, начатый ввод или щелчок сразу прекращается.",
+          "zh-CN": "现在，无论是否启用开发者工具，智能体在每个会话中的点击、输入和滚动都以人的节奏进行：指针会移动到要点击的位置，即使智能体指定的是元素而不是坐标；600 个字符以内的文本会逐键输入。一次点击大约需要半秒；接管控制后，正在进行的输入或点击会立即停止。"
+        }
+      ]
+    },
+    {
       "commit": "e1108b1633b2ab04b07fc1132b7ea78c82091d14",
       "date": "2026-12-19",
       "changes": [
