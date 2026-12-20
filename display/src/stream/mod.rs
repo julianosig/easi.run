@@ -257,6 +257,7 @@ fn lease_changed(state: &mut State) {
     crate::uploads::lease_changed(state);
     crate::files::lease_changed(state);
     let refuse_typed = crate::input::end_grabs(state);
+    state.hand.resume();
     // After the keys it holds are released where they were pressed.
     crate::shell::end_popup_grab(state);
     crate::recording::lease_changed(state);

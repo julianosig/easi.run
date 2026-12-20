@@ -24,6 +24,17 @@ bot and fingerprint detectors judge it.
   requests leave from ([security](security.md#boundaries)).
 - **Permissions** read as in a fresh profile: notifications, location, and camera read as asked for (`prompt`).
 
+- **A hand**: an agent's desktop tools (`click`, `type_text`, `scroll`, keys) reach the page as a person's input does.
+  The display plays them (`display/src/pace.rs`): the pointer travels to where it clicks or scrolls along a slightly
+  curved, eased path of 120 to 650 ms, rests 90 to 220 ms, and holds the button 55 to 125 ms; a wheel turns notch by
+  notch; a text of up to 600 characters is typed key by key with a typist's uneven gaps and a real Shift, at about
+  eight characters a second, faster when it would take more than 12 seconds. A click by element goes by the pointer too,
+  when the page shown says the element is on top there
+  ([agent compatibility](agent-compatibility.md#the-pace-of-an-agents-input)). That costs about half a second a click.
+  An agent needs no Developer tools for any of it, and the page tools (`browser_*`), which only a session with Developer
+  tools has, evaluate code in the page's own world, which a page can notice: a session that must read as a person's has
+  none.
+
 One thing a page can measure is not an ordinary desktop's by default: how often its screen refreshes (the pace of
 `requestAnimationFrame`). A session's screen refreshes at its idle rate while nobody watches (5 frames a second unless
 its start says) and at what its viewer takes while someone does (30 unless its start says), where a desktop screen

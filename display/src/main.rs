@@ -29,6 +29,7 @@ mod frame;
 mod inject;
 mod input;
 mod limits;
+mod pace;
 mod recording;
 mod relay;
 mod screencopy;
@@ -410,6 +411,8 @@ fn run(config: Config) -> Result<(), String> {
         agent_keyboards: Default::default(),
         lease: input::Lease::default(),
         typing: input::Typing::default(),
+        hand: pace::Hand::default(),
+        pointer_on: None,
         copy: copy::Job::default(),
         files: files::Files::default(),
         uploads: uploads::Uploads::default(),

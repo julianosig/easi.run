@@ -65,10 +65,11 @@ pub const MAX_BROWSER_CLIENTS: usize = 8;
 pub const MAX_AGENT_CLIENTS: usize = 8;
 /// Live connections of the agent's injection socket.
 pub const MAX_INJECT_CONNECTIONS: usize = 8;
-/// Characters one `t` line may type. The pinned Cua Driver waits 5 s for the answer to an injection line, then fails
+/// Characters one `t` line may type. The pinned Cua Driver waits 20 s for the answer to an injection line, then fails
 /// the agent's tool call while the display goes on typing, so a retry would type the text twice. In release, with a
-/// window whose client reads its keys, the display types some 60,000 characters a second: 128 KiB of lowercase letters
-/// in 2.1 s, or 2.5 s with Shift on every one, half the driver's wait. A longer text is refused before any key.
+/// window whose client reads its keys, the display types some 60,000 characters a second of a text too long for a
+/// typist's pace (`pace::TEXT_MAX`): 128 KiB of lowercase letters in 2.1 s, or 2.5 s with Shift on every one, half of
+/// what such a text may take (`input::TYPING_BUDGET`). A longer text is refused before any key.
 pub const MAX_INJECT_TEXT: usize = 128 * 1024;
 /// Bytes an injection connection may send ahead of what was served. The longest line is a `t` command with the longest
 /// text it may type: the driver types only printable ASCII, tab and newline (a byte each), and it sends the text

@@ -215,6 +215,17 @@ impl Dispatch<EasiFilesV1, ()> for Heard {
                     None => settled(),
                 }
             }
+            easi_files_v1::Event::Aim { serial, x, y, width, height } => {
+                let (files, conn) = (files.clone(), conn.clone());
+                let aimed = move |hit| {
+                    files.aimed(serial, u32::from(hit));
+                    let _ = conn.flush();
+                };
+                match &heard.pages {
+                    Some(pages) => pages.aim((x, y, width, height), aimed),
+                    None => aimed(false),
+                }
+            }
             easi_files_v1::Event::OpenPage { request, url } => match &heard.pages {
                 Some(pages) => pages.open(request, &url),
                 None => files.page_opened(request, 0),

@@ -15,7 +15,7 @@ ARG BROWSER_BASE=browser-base
 # (scripts/driver.sh), so that no other build compiles it again. CUA_DRIVER names what the agent image takes it from:
 # that image by digest, or the `driver` stage, which builds it here (`--build-arg CUA_DRIVER=driver`). Its recipe is
 # the version and commit below and the patches in scripts/patches; the agent image refuses a driver built from another.
-ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.77.0-ea6ca39d49e3-a69e68191d00@sha256:20de11b4e679b2d864ac41dcdaeeb33b1c7fe914d510de72884140600dba1908
+ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.77.0-ea6ca39d49e3-33dfdd12c650@sha256:0e683a8feacfceb4f71995fb45050661d4e6c3cd775bece2b0aa8fbc5a8a6494
 ARG CUA_DRIVER_VERSION=0.77.0
 ARG CUA_DRIVER_COMMIT=ea6ca39d49e3337f21ac71e08587926f2393f55d
 
@@ -148,6 +148,10 @@ ENTRYPOINT ["/usr/local/bin/admin"]
 #   code, Shift around a capital, a typist's uneven pauses) in either `browser_type` mode, `insert_text` inserting a
 #   text with a line break whole and at once what twelve seconds did not type, where the release presses and releases
 #   in the same millisecond where the pointer never was and inserts a text at once.
+# - cua-driver-pointer-click.patch: a click by element asks the display to make it with the pointer, which it does when
+#   the page shown says the element is on top (the display's `l` line), where the release makes the element's accessible
+#   action, a click no pointer made; and an injection line is waited for 20 seconds, as the display plays it at a
+#   person's pace, where the release waits 5.
 # The source is the release's tag by its commit, which names every byte fetched, and of it only the driver's
 # workspace and what its build reads beside it.
 FROM docker.io/library/rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS driver-build

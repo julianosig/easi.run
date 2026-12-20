@@ -1214,6 +1214,63 @@ async fn a_page_hears_the_keys_an_agent_types_and_nothing_else() {
     admin.stop(&session).await;
 }
 
+/// An agent's click by element comes from the pointer, as the page hears it, when nothing covers the element, in a
+/// frame of another site inside a closed shadow tree too (a captcha's box); what covers one is not clicked in its place:
+/// the element then takes its accessible action, which no pointer makes (scripts/patches,
+/// cua-driver-pointer-click.patch). Nor do the suggestions of a field above it take the click, which the browser draws
+/// over the page and the page knows nothing of.
+#[tokio::test]
+#[ignore = "needs the bench stack: scripts/e2e.sh"]
+async fn a_click_by_element_goes_by_the_pointer_unless_something_covers_it() {
+    let admin = Admin::login().await;
+    let session = admin.create("https://fixture.bench/aim.html").await;
+    admin.wait_title(&session, "Aim").await;
+    let (pid, window) = admin.wait_windows(&session, "the page's window", common::first_window).await;
+    let click = |name: &'static str, count: u32| {
+        let (admin, session) = (&admin, &session);
+        async move {
+            let token = common::until!(40, Duration::from_millis(250), {
+                let state = json!({"pid": pid, "window_id": window});
+                let read = admin.agent(session, "get_window_state", state).await.unwrap_or_default();
+                let read = &read["structuredContent"];
+                read["tree_markdown"].as_str().and_then(|tree| {
+                    let row = tree.lines().find(|line| line.contains(&format!("] button \"{name}\"")))?;
+                    let index = row.split_once('[')?.1.split_once(']')?.0;
+                    Some(format!("{}:{index}", read["snapshot_id"].as_str()?))
+                })
+            });
+            let token = token.unwrap_or_else(|| panic!("no button {name}"));
+            let click = json!({"pid": pid, "window_id": window, "element_token": token, "count": count});
+            let clicked = admin.agent(session, "click", click).await.expect("an answer");
+            assert_ne!(clicked["isError"], true, "{name}: {clicked}");
+        }
+    };
+    let mut expected = String::from("heard:");
+    for (name, count) in [("Free", 1), ("Veiled", 1), ("Boxed", 1), ("Free", 2), ("Suggested", 1)] {
+        if name == "Suggested" {
+            let (x, y) = (100, common::PAGE_TOP + 220);
+            admin.agent(&session, "click", json!({"scope": "desktop", "x": x, "y": y})).await.expect("the field");
+            let text = json!({"pid": pid, "window_id": window, "text": "Alpha"});
+            admin.agent(&session, "type_text", text).await.expect("the field's text");
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        click(name, count).await;
+        let by = if ["Veiled", "Suggested"].contains(&name) { "none" } else { "hand" };
+        expected += &format!(" pointerdown:{name}({by}) pointerup:{name} click:{name}").repeat(count as usize);
+        if count == 2 {
+            expected += &format!(" dblclick:{name}");
+        }
+        let heard = async || {
+            let text = common::page_text(&admin, &session).await;
+            let said = text.lines().find_map(|line| line.trim().strip_prefix("- static = \""));
+            said.unwrap_or_default().trim_end_matches('"').to_owned()
+        };
+        let all = common::until!(20, Duration::from_millis(250), (heard().await == expected).then_some(()));
+        assert!(all.is_some(), "after {name}: {}\nexpected: {expected}", heard().await);
+    }
+    admin.stop(&session).await;
+}
+
 /// What an agent typed into a labelled field of a page is in its next read of the window, as that field's value, and
 /// so is a labelled text area's text: Chrome tells assistive technology what they hold through their text and an
 /// editable state, not through an editable-text interface, and the driver reads both (scripts/patches,

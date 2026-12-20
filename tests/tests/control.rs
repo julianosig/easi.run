@@ -202,6 +202,46 @@ async fn takeover_waits_for_the_in_flight_call_and_blocks_the_agent() {
     admin.stop(&session).await;
 }
 
+/// A text the agent is typing at a person's pace does not keep a person waiting: it stops where it is when they ask for
+/// control, nothing of it comes after, and the agent goes on once they give control back.
+#[tokio::test]
+#[ignore = "needs the bench stack: scripts/e2e.sh"]
+async fn a_takeover_stops_a_text_the_agent_is_typing() {
+    let (admin, session, person, (pid, window)) = setup().await;
+    let ready = common::until!(40, Duration::from_millis(250), {
+        let text = json!({"pid": pid, "window_id": window, "text": "a"});
+        let typed = admin.agent(&session, "type_text", text).await.expect("an answer");
+        (typed["isError"] != true).then_some(())
+    });
+    assert!(ready.is_some(), "the keyboard never reached the window");
+    let typing = {
+        let (admin, session) = (Admin::login().await, session.clone());
+        // Some twelve seconds of typing.
+        let text = json!({"pid": pid, "window_id": window, "text": "a".repeat(400)});
+        tokio::spawn(async move { admin.agent(&session, "type_text", text).await })
+    };
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!typing.is_finished(), "the text was not typed at a person's pace");
+    let asked = Instant::now();
+    admin.take_control(&session, &person).await.expect("control is granted");
+    assert!(asked.elapsed() < Duration::from_secs(3), "the person waited {:?}", asked.elapsed());
+    let answered = typing.await.unwrap().expect("the typing call answered: its agent was not stopped");
+    assert_eq!(answered["isError"], true, "the text was said to be typed whole: {answered}");
+    person.wait_lease(LeaseHolder::You).await;
+    let keys = async || {
+        admin.hand_back(&session, &person).await;
+        let keys = common::count(&counts(&admin, &session).await, "keys").expect("a count");
+        admin.take(&session, &person).await;
+        keys
+    };
+    let typed = keys().await;
+    assert!((10..300).contains(&typed), "{typed} keys");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(keys().await, typed, "keys came after the takeover");
+    person.close().await;
+    admin.stop(&session).await;
+}
+
 #[tokio::test]
 #[ignore = "needs the bench stack: scripts/e2e.sh"]
 async fn a_command_that_never_answers_ends_with_the_agent_killed_and_proven_stopped() {

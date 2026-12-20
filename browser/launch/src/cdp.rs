@@ -308,6 +308,8 @@ struct Opening {
     dialogs: HashSet<String>,
     /// The settles under way, oldest first.
     fences: Vec<Fence>,
+    /// Whether a click would land on an element, being asked: one at a time, a new one in its place.
+    aim: Option<crate::aim::Aim>,
     /// The pages whose lifecycle events a navigation turned on and could not turn off (the queue was full): turned
     /// off when the pages are next read.
     loud: Arc<Mutex<Vec<String>>>,
@@ -1016,6 +1018,46 @@ impl Pages {
         true
     }
 
+    /// Calls `done` with whether a click at the centre (x, y) of the frame (width, height), in the window's pixels,
+    /// would land on the element of the page shown that has that frame (see [`crate::aim`]). A page whose dialog is
+    /// open would answer nothing: it is not asked. Not called for an asking another one took the place of, or that
+    /// its Chromium went with: the display waits in its own time.
+    pub fn aim(&self, frame: (f64, f64, f64, f64), done: impl FnOnce(bool) + Send + 'static) {
+        let over = {
+            let mut inner = self.inner.lock().unwrap();
+            let Opening { aim, sessions, dialogs, queue, ids, .. } = &mut *inner;
+            let mut send = |page: &str, method: &str, params: &str| {
+                queued(queue.as_ref()?, ids, method, params, Some(page), None).ok()
+            };
+            let pages = sessions.iter().filter(|page| !dialogs.contains(*page));
+            *aim = Some(crate::aim::Aim::new(frame, pages, &mut send, done));
+            aim.take_if(|aim| aim.over())
+        };
+        if let Some(aim) = over {
+            aim.tell();
+        }
+    }
+
+    /// The answer to command `id` of Chromium `generation`, if it was a step of an [`Pages::aim`]: true then.
+    fn aiming(&self, generation: u64, id: u64, message: &serde_json::Value) -> bool {
+        let (answered, over) = {
+            let mut inner = self.inner.lock().unwrap();
+            if inner.generation != generation {
+                return false;
+            }
+            let Opening { aim, queue, ids, .. } = &mut *inner;
+            let mut send = |page: &str, method: &str, params: &str| {
+                queued(queue.as_ref()?, ids, method, params, Some(page), None).ok()
+            };
+            let answered = aim.as_mut().is_some_and(|aim| aim.answered(id, message, &mut send));
+            (answered, aim.take_if(|aim| aim.over()))
+        };
+        if let Some(aim) = over {
+            aim.tell();
+        }
+        answered
+    }
+
     /// Opens `url` (https) for request `request`; answered once Chromium says whether it made the tab.
     pub fn open(&self, request: u32, url: &str) {
         let valid = display_protocol::frame::page_url(url);
@@ -1449,12 +1491,17 @@ impl Pages {
                 inspection.answers.retain(|(said, _)| said != session);
                 inner.inspected();
             }
+            if let Some(aim) = inner.aim.as_mut() {
+                aim.gone(session);
+            }
+            let aimed = inner.aim.take_if(|aim| aim.over());
             // Nor any settle: one that waited for it alone goes on.
             inner.frames.remove(session);
             for fence in &mut inner.fences {
                 fence.waiting.retain(|_, (asked, _)| asked != session);
             }
-            let mut settled = Vec::new();
+            let mut settled: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
+            settled.extend(aimed.map(|aim| Box::new(|| aim.tell()) as Box<dyn FnOnce() + Send>));
             let mut at = 0;
             while at < inner.fences.len() {
                 // Done, it goes and the next takes its place; still waiting (or asked again), it stays there.
@@ -2090,6 +2137,7 @@ impl<W: Write> Commands<W> {
             None => {
                 if let (Some((pages, generation)), Some(id)) = (&self.pages, message["id"].as_u64())
                     && (pages.fenced(*generation, id, message)
+                        || pages.aiming(*generation, id, message)
                         || pages.inspecting(*generation, id, message)
                         || pages.passkeying(*generation, id, message))
                 {

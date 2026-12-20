@@ -62,12 +62,18 @@ pub struct App {
     pub pointer_at: Option<(u32, f64, f64)>,
     /// The buttons `wl_pointer.button` reported, whether each was pressed, and where on the surface (x, y).
     pub buttons: Vec<(u32, bool, f64, f64)>,
+    /// When the pointer moved on a surface, its buttons changed and its wheel turned, in the events' own milliseconds.
+    pub moved: Vec<u32>,
+    pub clicked: Vec<u32>,
+    pub turned: Vec<u32>,
     /// The surface the last `wl_pointer.axis` reached (its protocol id), as `pointer_at` had it then.
     pub axis_on: Option<u32>,
     /// The seat's keymap, from `wl_keyboard.keymap`: its file and size.
     pub keymap: Option<(OwnedFd, u32)>,
     /// The keys `wl_keyboard.key` reported, and whether each was pressed.
     pub keys: Vec<(u32, bool)>,
+    /// When each came, in the events' own milliseconds.
+    pub keyed: Vec<u32>,
     /// The surface with the keyboard focus (its protocol id), from the last `wl_keyboard.enter` or `leave`.
     pub keyboard_on: Option<u32>,
     /// `xdg_popup.popup_done` events, of every popup.
@@ -114,17 +120,22 @@ impl Dispatch<WlPointer, ()> for App {
                 app.pointer_enter = Some(serial);
                 app.pointer_at = Some((surface.id().protocol_id(), surface_x, surface_y));
             }
-            wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
+            wl_pointer::Event::Motion { surface_x, surface_y, time } => {
                 if let Some((_, x, y)) = &mut app.pointer_at {
                     (*x, *y) = (surface_x, surface_y);
                 }
+                app.moved.push(time);
             }
-            wl_pointer::Event::Button { button, state, .. } => {
+            wl_pointer::Event::Button { button, state, time, .. } => {
+                app.clicked.push(time);
                 let pressed = state == wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed);
                 let (_, x, y) = app.pointer_at.expect("a button comes only to a surface the pointer entered");
                 app.buttons.push((button, pressed, x, y));
             }
-            wl_pointer::Event::Axis { .. } => app.axis_on = app.pointer_at.map(|(surface, _, _)| surface),
+            wl_pointer::Event::Axis { time, .. } => {
+                app.turned.push(time);
+                app.axis_on = app.pointer_at.map(|(surface, _, _)| surface);
+            }
             _ => {}
         }
     }
@@ -136,8 +147,9 @@ impl Dispatch<WlKeyboard, ()> for App {
             wl_keyboard::Event::Keymap { fd, size, .. } => app.keymap = Some((fd, size)),
             wl_keyboard::Event::Enter { surface, .. } => app.keyboard_on = Some(surface.id().protocol_id()),
             wl_keyboard::Event::Leave { .. } => app.keyboard_on = None,
-            wl_keyboard::Event::Key { key, state, .. } => {
-                app.keys.push((key, state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed)))
+            wl_keyboard::Event::Key { key, state, time, .. } => {
+                app.keyed.push(time);
+                app.keys.push((key, state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed)));
             }
             _ => {}
         }

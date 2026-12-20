@@ -25,6 +25,7 @@ use smithay::wayland::virtual_pointer::VirtualPointerBackend;
 use wayland_server::Resource;
 
 use crate::limits;
+use crate::pace::{Act, Beat, Typist};
 use crate::state::{ClientState, Data, State};
 
 pub const BTN_LEFT: u32 = 0x110;
@@ -111,7 +112,8 @@ pub fn pointer_move(state: &mut State, x: f64, y: f64) {
 /// The scene shown changed (another toplevel raised, mapped or gone) or a button is next: the pointer's focus goes to
 /// what is under it now, where it is, so a press with no motion reaches the window shown, never a hidden one, at the
 /// point under the pointer even once that surface moved. Through smithay's motion, so a press's grab keeps its surface;
-/// while files are dragged, that drag keeps the pointer.
+/// while files are dragged, that drag keeps the pointer. Nothing is sent when the client already has it there: a page
+/// would hear a move that goes nowhere around every click, which no hand makes.
 pub fn refresh_pointer_focus(state: &mut State) {
     let Some(pointer) = state.seat.get_pointer() else { return };
     if crate::drop::dragging_files(state) {
@@ -119,6 +121,11 @@ pub fn refresh_pointer_focus(state: &mut State) {
     }
     let at = pointer.current_location();
     let focus = surface_under(state, at.x, at.y);
+    let had = pointer.current_focus() == focus.as_ref().map(|(surface, _)| surface.clone());
+    if !pointer.is_grabbed() && had && state.pointer_on == focus {
+        return;
+    }
+    state.pointer_on = focus.clone();
     let event = MotionEvent { location: at, serial: state.next_serial(), time: InputTime::now() };
     pointer.motion(state, focus, &event);
     pointer.frame(state);
@@ -132,6 +139,7 @@ pub fn move_pointer(state: &mut State, x: f64, y: f64) {
     let Some(pointer) = state.seat.get_pointer() else { return };
     let (x, y) = clamp_to_output(state, x, y);
     let focus = surface_under(state, x, y);
+    state.pointer_on = focus.clone();
     let event = MotionEvent { location: (x, y).into(), serial: state.next_serial(), time: InputTime::now() };
     pointer.motion(state, focus, &event);
     pointer.frame(state);
@@ -454,16 +462,17 @@ const UNREAD_LOW_WATER_FDS: usize = limits::MAX_PENDING_EVENT_FDS / 4;
 /// pauses. A window that reads steadily but slowly (a busy page, a rich-text editor) is waited for again and again,
 /// until [`TYPING_BUDGET`] since the agent's line began, its own typing and every wait together: by the clock, since
 /// what a text takes to type is not told by its length (a character the keymap has no key for costs a keymap of its
-/// own), and within [`LINE_BUDGET`], so inside the pinned driver's 5 s wait whatever the text. Text that is no
-/// agent's line (a person's) has [`MAX_STALL`] in all, as nothing waits on its answer.
+/// own), and within [`LINE_BUDGET`], whatever the text. The pauses of a text typed key by key (see [`crate::pace`])
+/// count for neither: they have a budget of their own, and the two together stay inside the pinned driver's 20 s wait.
+/// Text that is no agent's line (a person's) has [`MAX_STALL`] in all, as nothing waits on its answer.
 const MAX_STALL: Duration = Duration::from_secs(2);
 const TYPING_BUDGET: Duration = Duration::from_millis(4500);
 /// How long the browser has to say it has handled an agent's keys (see [`settle`]) before their line is answered all
 /// the same, as it was before the display waited for that: far longer than a page takes to answer a key, and what is
 /// left of [`LINE_BUDGET`] if that is less.
 const SETTLE_WAIT: Duration = Duration::from_millis(1500);
-/// What an agent's keyboard line may take in all, its text typed and its keys handled: within the pinned driver's 5 s
-/// wait for its answer.
+/// What an agent's keyboard line may take in all, its text typed and its keys handled, but for its own pauses (see
+/// [`TYPING_BUDGET`]).
 const LINE_BUDGET: Duration = Duration::from_millis(4700);
 /// A person's seat input kept behind text still being typed: far more than a person sends in the milliseconds a text
 /// takes, so only a flood is dropped, and the pastes it can hold stay within 16 MiB.
@@ -484,6 +493,17 @@ type WhenTyped = Box<dyn FnOnce(&mut State, Result<(), &'static str>)>;
 #[derive(Default)]
 pub struct Typing {
     strokes: VecDeque<Stroke>,
+    /// The rhythm of an agent's short text, typed key by key (see [`crate::pace`]): the key under way, what is left of
+    /// it to do, and the pauses the agent's line took so far.
+    typist: Option<Typist>,
+    striking: Option<Stroke>,
+    beats: VecDeque<(Duration, Beat)>,
+    rested: Duration,
+    /// What is left of the agent's gesture, and its timer (see [`crate::pace::play`]).
+    pub acts: VecDeque<(Duration, Act)>,
+    pub playing: Option<RegistrationToken>,
+    /// The number of the launcher's answer the gesture waits for (see [`crate::pace::aimed`]).
+    pub aiming: Option<u32>,
     /// The character the spare key types now, when the keyboard left the base keymap.
     spare: Option<char>,
     /// A person's seat input that came while text was being typed, applied in order once it is in.
@@ -533,9 +553,21 @@ struct Settling {
     timer: RegistrationToken,
 }
 
-/// Whether text is still to be typed over the next turns, or the browser still has an agent's keys to handle.
+/// Whether text is still to be typed over the next turns, the agent's gesture is under way, or the browser still has an
+/// agent's keys to handle.
 pub fn typing(state: &State) -> bool {
-    !state.typing.strokes.is_empty() || state.typing.settling.is_some()
+    let Typing { strokes, beats, acts, settling, .. } = &state.typing;
+    !strokes.is_empty() || !beats.is_empty() || !acts.is_empty() || settling.is_some()
+}
+
+/// The agent's gesture is done, or ended by what `done` says: what waited for it goes on once the browser has handled
+/// its keys, if it had any.
+pub fn played(state: &mut State, done: Result<(), &'static str>) {
+    match done {
+        Ok(()) => settle(state),
+        Err(_) => state.typing.agent_keys = None,
+    }
+    text_done(state, done);
 }
 
 /// An agent's line sent keys (pressed now, or text still being typed): its answer, and the lines behind it, wait for
@@ -562,11 +594,12 @@ pub fn agent_keys(state: &mut State, browser: bool) {
 /// A browser that does not say so within [`SETTLE_WAIT`] is waited for no longer, and the line is answered as it
 /// always was. Nothing to wait for (no browser window, a launcher that does not settle, no time left) starts no wait.
 pub fn settle(state: &mut State) {
-    if state.typing.agent_keys.is_none() || !state.typing.strokes.is_empty() || state.typing.settling.is_some() {
+    if state.typing.agent_keys.is_none() || typing(state) {
         return;
     }
     let (began, strict) = state.typing.agent_keys.take().unwrap_or_else(|| (Instant::now(), false));
-    let left = LINE_BUDGET.saturating_sub(began.elapsed()).min(SETTLE_WAIT);
+    let rested = std::mem::take(&mut state.typing.rested);
+    let left = LINE_BUDGET.saturating_sub(began.elapsed().saturating_sub(rested)).min(SETTLE_WAIT);
     let settles = state.files.launcher.as_ref().is_some_and(|launcher| launcher.version() >= SETTLE_SINCE);
     let Some(client) = state.browser_toplevel().map(|top| top.surface.client()).filter(|_| settles && !left.is_zero())
     else {
@@ -632,8 +665,9 @@ fn text_done(state: &mut State, mut typed: Result<(), &'static str>) {
         if typing(state) {
             return;
         }
-        // The next text has the whole wait again, and a target of its own.
-        (state.typing.stalled, state.typing.waited, state.typing.target) = (None, Duration::ZERO, None);
+        // The next text has the whole wait again, and a target and a typist of its own.
+        (state.typing.stalled, state.typing.waited) = (None, Duration::ZERO);
+        (state.typing.target, state.typing.typist) = (None, None);
         restore_keymap(state);
         let waiting = std::mem::take(&mut state.typing.waiting);
         if !waiting.is_empty() {
@@ -663,9 +697,11 @@ pub fn type_text(state: &mut State, text: &str) {
     type_strokes(state, strokes.collect());
 }
 
-/// Types ASCII keys from the [`crate::inject::CharTable`], the injection socket's text, into the toplevel `target`.
+/// Types ASCII keys from the [`crate::inject::CharTable`], the injection socket's text, into the toplevel `target`, a
+/// short one key by key (see [`crate::pace`]).
 pub fn type_ascii_text(state: &mut State, keys: Vec<(u32, bool)>, target: WlSurface) {
     hold_target(state, target);
+    state.typing.typist = Typist::of(keys.len(), keys.iter().filter(|(_, shift)| *shift).count());
     type_strokes(state, keys.into_iter().map(Stroke::Ascii).collect());
 }
 
@@ -673,6 +709,8 @@ pub fn type_ascii_text(state: &mut State, keys: Vec<(u32, bool)>, target: WlSurf
 /// `t` cannot carry (its `u`).
 pub fn type_text_into(state: &mut State, text: &str, target: WlSurface) {
     hold_target(state, target);
+    let shifted = |c: &char| u8::try_from(*c).ok().and_then(|b| state.chars.get(b)).is_some_and(|(_, shift)| shift);
+    state.typing.typist = Typist::of(text.chars().count(), text.chars().filter(shifted).count());
     type_text(state, text);
 }
 
@@ -680,6 +718,7 @@ pub fn type_text_into(state: &mut State, text: &str, target: WlSurface) {
 /// none is typed while the agent's earlier text is (each injection line waits for the text before it).
 fn hold_target(state: &mut State, target: WlSurface) {
     state.typing.target = target.client().map(|client| (target, client));
+    state.typing.rested = Duration::ZERO;
 }
 
 /// Whether the agent's text still reaches the window it is for (see [`Typing::target`]); always so for a person's.
@@ -702,11 +741,11 @@ fn type_strokes(state: &mut State, strokes: Vec<Stroke>) {
     if state.typing.timer.is_some() {
         return;
     }
-    if focus_behind(state).is_none() {
+    if state.typing.typist.is_none() && focus_behind(state).is_none() {
         type_slice(state);
     }
     if state.typing.strokes.is_empty() {
-        state.typing.target = None;
+        (state.typing.target, state.typing.typist) = (None, None);
         restore_keymap(state);
         return;
     }
@@ -718,6 +757,7 @@ fn type_strokes(state: &mut State, strokes: Vec<Stroke>) {
         Err(e) => {
             tracing::error!(%e, "the rest of a text could not be scheduled; it was not typed");
             state.typing.strokes.clear();
+            state.typing.typist = None;
             restore_keymap(state);
         }
     }
@@ -727,8 +767,13 @@ fn type_strokes(state: &mut State, strokes: Vec<Stroke>) {
 /// holding the loop, and the text is dropped once it may wait no more (see [`may_wait`]). Once the text is in (or dropped),
 /// answers what waits for it and applies the input that came behind it, until that input types text of its own.
 fn next_slice(state: &mut State) -> TimeoutAction {
-    let mut typed = Ok(());
-    if !target_kept(state) {
+    let mut typed = strike(state);
+    if let Some(&(pause, _)) = state.typing.beats.front() {
+        return TimeoutAction::ToDuration(pause);
+    }
+    if state.typing.strokes.is_empty() {
+        // The last key of a text typed key by key is in, or the rest of it was dropped.
+    } else if !target_kept(state) {
         tracing::warn!(strokes = state.typing.strokes.len(), "dropped the agent's text: its window lost the keyboard");
         state.typing.strokes.clear();
         typed = Err("target-changed");
@@ -750,7 +795,9 @@ fn next_slice(state: &mut State) -> TimeoutAction {
             }
         };
         let stall = now.saturating_duration_since(since);
+        let rested = state.typing.rested;
         let line = state.typing.agent_keys.map(|(began, _)| now.saturating_duration_since(began));
+        let line = line.map(|line| line.saturating_sub(rested));
         if may_wait(stall, state.typing.waited, line) {
             return TimeoutAction::ToDuration(TYPING_PAUSE);
         }
@@ -760,6 +807,9 @@ fn next_slice(state: &mut State) -> TimeoutAction {
     } else {
         if let Some((since, _)) = state.typing.stalled.take() {
             state.typing.waited += since.elapsed();
+        }
+        if take_key(state) {
+            return TimeoutAction::ToDuration(state.typing.beats.front().map_or(TYPING_PAUSE, |(pause, _)| *pause));
         }
         type_slice(state);
     }
@@ -772,12 +822,14 @@ fn next_slice(state: &mut State) -> TimeoutAction {
             Ok(()) => settle(state),
             Err(_) => state.typing.agent_keys = None,
         }
-        if state.typing.settling.is_some() {
+        // So does one whose line, served by what waited, began a gesture.
+        if typing(state) {
             state.typing.timer = None;
             return TimeoutAction::Drop;
         }
-        // The text is in or dropped: the next one has the whole wait again, and a target of its own.
-        (state.typing.stalled, state.typing.waited, state.typing.target) = (None, Duration::ZERO, None);
+        // The text is in or dropped: the next one has the whole wait again, and a target and a typist of its own.
+        (state.typing.stalled, state.typing.waited) = (None, Duration::ZERO);
+        (state.typing.target, state.typing.typist) = (None, None);
         restore_keymap(state);
         // What waited for the text may type more of its own, which this timer then types.
         let waiting = std::mem::take(&mut state.typing.waiting);
@@ -817,6 +869,59 @@ fn focus_behind(state: &State) -> Option<(usize, usize)> {
     (bytes > UNREAD_LOW_WATER_BYTES || fds > UNREAD_LOW_WATER_FDS).then_some((bytes, fds))
 }
 
+/// Takes the next key of a text typed key by key (see [`crate::pace`]), with its pauses: none for a text that goes in
+/// slices, or once its typist took all its time, after which the rest goes so. A key that some other modifier would
+/// change goes as a slice does it, at once.
+fn take_key(state: &mut State) -> bool {
+    if state.typing.typist.as_ref().is_some_and(Typist::late) {
+        state.typing.typist = None;
+    }
+    unlock_modifiers(state);
+    let alone = state.seat.get_keyboard().is_some_and(|keyboard| keyboard.modifier_state().serialized.depressed == 0);
+    let Some(typist) = state.typing.typist.as_mut().filter(|_| alone) else { return false };
+    let Some(stroke) = state.typing.strokes.pop_front() else { return false };
+    let (code, shift) = match stroke {
+        Stroke::Ascii(key) => key,
+        Stroke::Spare(_) => (SPARE_KEY, false),
+    };
+    state.typing.beats = typist.strike(code, shift);
+    state.typing.striking = Some(stroke);
+    state.typing.rested += state.typing.beats.iter().map(|(pause, _)| *pause).sum::<Duration>();
+    true
+}
+
+/// Does the next event of the key under way, whose pause is over, and those right behind it. A key not yet pressed goes
+/// only while the text still reaches its window: otherwise the rest of the text is dropped, and Shift let go.
+fn strike(state: &mut State) -> Result<(), &'static str> {
+    const SHIFT: u32 = keys::LEFTSHIFT as u32;
+    if let Some((pause, _)) = state.typing.beats.front_mut() {
+        *pause = Duration::ZERO;
+    }
+    while let Some((_, beat)) = state.typing.beats.pop_front_if(|(pause, _)| pause.is_zero()) {
+        let stroke = state.typing.striking;
+        let code = if let Some(Stroke::Ascii((code, _))) = stroke { code } else { SPARE_KEY };
+        match beat {
+            Beat::Shift(pressed) => key(state, SHIFT, pressed),
+            Beat::Up => key(state, code, false),
+            Beat::Down if !target_kept(state) => {
+                let shifted = state.typing.beats.iter().any(|(_, beat)| *beat == Beat::Shift(false));
+                tracing::warn!("dropped the agent's text: its window lost the keyboard");
+                state.typing.strokes.clear();
+                state.typing.beats.clear();
+                if shifted {
+                    key(state, SHIFT, false);
+                }
+                return Err("target-changed");
+            }
+            Beat::Down => match stroke {
+                Some(Stroke::Spare(c)) if spare_key(state, c).is_none() => {}
+                _ => key(state, code, true),
+            },
+        }
+    }
+    Ok(())
+}
+
 fn type_slice(state: &mut State) {
     unlock_modifiers(state);
     let mut budget = STROKES_PER_TURN;
@@ -838,7 +943,7 @@ fn type_slice(state: &mut State) {
 /// waited for the text, still to be told it was not typed.
 fn drop_typing(state: &mut State) -> Vec<WhenTyped> {
     let typing = std::mem::take(&mut state.typing);
-    if let Some(timer) = typing.timer {
+    for timer in [typing.timer, typing.playing].into_iter().flatten() {
         state.handle.remove(timer);
     }
     // A wait for the browser ends with the text: its answer, should it still come, is no later wait's.
@@ -935,22 +1040,28 @@ const SPARE_KEY: u32 = keys::KEY_102ND as u32;
 /// whose spare key produces it unless the keyboard already has that one. Every other key types as in the base keymap,
 /// so the switch back waits for the end of the text. Returns whether a keymap was compiled for it.
 fn type_unicode(state: &mut State, c: char) -> bool {
-    let switch = state.typing.spare != Some(c);
-    if switch {
-        let Some(keyboard) = state.seat.get_keyboard() else { return false };
-        let Some(keymap) = keymap_with(&state.chars.keymap, c) else { return false };
-        if keyboard.set_keymap_from_string(state, keymap).is_err() {
-            tracing::warn!("a character could not be given a key; it was not typed");
-            return true;
-        }
-        state.typing.spare = Some(c);
-    }
+    let Some(switch) = spare_key(state, c) else { return true };
     // After the switch, which derives the new keymap's modifiers from the keys held: a held Control would make the
     // character a shortcut.
     if let Some(keyboard) = state.seat.get_keyboard() {
         tap_alone(&keyboard, state, SPARE_KEY, false);
     }
     switch
+}
+
+/// Has the spare key produce `c`: whether a keymap was compiled for it, or none when the key cannot.
+fn spare_key(state: &mut State, c: char) -> Option<bool> {
+    if state.typing.spare == Some(c) {
+        return Some(false);
+    }
+    let keyboard = state.seat.get_keyboard()?;
+    let keymap = keymap_with(&state.chars.keymap, c)?;
+    if keyboard.set_keymap_from_string(state, keymap).is_err() {
+        tracing::warn!("a character could not be given a key; it was not typed");
+        return None;
+    }
+    state.typing.spare = Some(c);
+    Some(true)
 }
 
 /// The base keymap with the spare key producing `c`.
@@ -1001,7 +1112,7 @@ mod tests {
         assert!(may_wait(ms(500), ms(1400), None));
         assert!(!may_wait(ms(500), ms(1500), None));
         // The answer still has room after the last wait, within what the driver waits.
-        assert!(TYPING_BUDGET < LINE_BUDGET && LINE_BUDGET < Duration::from_secs(5));
+        assert!(TYPING_BUDGET < LINE_BUDGET && crate::pace::TEXT_BUDGET + LINE_BUDGET < Duration::from_secs(18));
     }
 
     use smithay::backend::input::{InputTime, KeyState};

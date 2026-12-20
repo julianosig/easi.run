@@ -4,7 +4,7 @@
     Copyright easi.run contributors. Licensed under AGPL-3.0-only, as the rest of this repository.
   </copyright>
 
-  <interface name="easi_files_v1" version="6">
+  <interface name="easi_files_v1" version="7">
     <description summary="files between the person and the browser">
       Offered only to the browser container's own launcher, on the browser's Wayland socket, and bound at most once per
       display: files move as descriptors, so the display never opens a path the browser can write. A download streams
@@ -134,6 +134,15 @@
       <arg name="id" type="uint"/>
       <arg name="nanos_hi" type="uint"/>
       <arg name="nanos_lo" type="uint"/>
+    </request>
+
+    <request name="aimed" since="7">
+      <description summary="whether a click would land on the element">
+        Answers aim: `hit` is 1 when a click there lands on the element asked about, 0 when something else is on top
+        of it, or the page shown has no such element there or cannot say.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="hit" type="uint"/>
     </request>
 
     <event name="reading">
@@ -277,6 +286,21 @@
         the last passkey's authenticator off its page (nothing is put in if it was not yet), and writes its last line
         once the browser said it is gone.
       </description>
+    </event>
+
+    <event name="aim" since="7">
+      <description summary="say whether a click would land on an element">
+        An agent's click on an element, with the pointer already at its centre (x, y): the launcher answers with aimed
+        whether what is on top there, in the page shown, is the element whose frame is that size around that point
+        (or is inside it, with no other control between), in the window's pixels. The browser's accessibility, which
+        names the element and its frame, does not say what covers it. Nothing the page can see is done for it. A page
+        that takes too long is not waited for.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+      <arg name="width" type="fixed"/>
+      <arg name="height" type="fixed"/>
     </event>
   </interface>
 </protocol>

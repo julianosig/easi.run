@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Aim</title>
+<style>body{margin:0;font:18px system-ui,sans-serif} button{font:inherit;width:200px;height:60px}
+body>button,#veil,#tree{position:absolute;top:40px} #heard{position:absolute;top:340px;margin:0 40px}
+#field{position:absolute;left:40px;top:200px;width:300px;height:40px;font:inherit}
+#veil{left:300px;width:240px;height:100px;top:20px;background:#0002}</style></head>
+<body><button style="left:40px">Free</button>
+<button style="left:320px">Veiled</button><div id="veil"></div>
+<div id="tree" style="left:600px"></div>
+<input id="field" aria-label="Pick" list="picks"><datalist id="picks"><option>Alpha one</option><option>Alpha two</option></datalist>
+<button style="left:165px;top:272px;width:110px;height:36px">Suggested</button>
+<p id="heard">heard:</p>
+<script>
+// What each button hears of a press, in order, and whether a pointer had moved onto it before ("hand") or none had
+// ("none"), as when an accessible action makes the click. One button is free, one is under a veil that takes the
+// pointer, one is under the suggestions of the field above it once something is typed there, and one is in a sandboxed
+// frame (another site's, to the browser) inside a closed shadow tree, as a captcha's box is: nothing this page or an
+// extension runs can reach it there.
+const listen = (tell) => {
+  let on;
+  addEventListener('pointermove', (event) => { on = event.target; }, true);
+  for (const type of ['pointerdown', 'pointerup', 'click', 'dblclick'])
+    addEventListener(type, (event) => {
+      if (event.target.localName !== 'button') return;
+      const by = type !== 'pointerdown' ? '' : on === event.target ? '(hand)' : '(none)';
+      tell(`${type}:${event.target.textContent}${by}`);
+    }, true);
+};
+const tell = (what) => { document.getElementById('heard').textContent += ` ${what}`; };
+listen(tell);
+addEventListener('message', (event) => tell(event.data));
+const tree = document.getElementById('tree').attachShadow({ mode: 'closed' });
+const frame = document.createElement('iframe');
+frame.sandbox = 'allow-scripts';
+frame.style = 'border:0;width:240px;height:80px';
+frame.srcdoc = `<style>body{margin:0}button{width:200px;height:60px;font:18px sans-serif}</style><button>Boxed</button>
+<script>(${listen})((what) => parent.postMessage(what, '*'));<\/script>`;
+tree.append(frame);
+</script></body></html>

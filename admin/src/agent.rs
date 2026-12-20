@@ -22,6 +22,12 @@ use crate::controller::Controller;
 
 /// How long a takeover waits for the in-flight call to answer before killing the agent.
 pub const QUIESCENCE: Duration = Duration::from_secs(5);
+/// How long after the display stopped the agent's input it is told so again, while the call still runs.
+const STOP_AGAIN: Duration = Duration::from_millis(500);
+/// What a batch's step may take for the display to play it at a person's pace (its `pace` module): a text, and
+/// anything else.
+const TYPED_MS: u64 = 18_000;
+const PLAYED_MS: u64 = 4_000;
 /// The longest `timeout_ms` a pinned tool's schema allows (`run_script`'s and `get_window_state`'s).
 const LONGEST_TIMEOUT_MS: u64 = 120_000;
 /// What a call's deadline adds to the longest its tool may take by its own arguments: the driver's work around those
@@ -593,7 +599,7 @@ impl Agent {
         if !self.passkey.settle(2 * QUIESCENCE).await {
             return Err("a passkey put in the page was not confirmed out: the session cannot change hands".into());
         }
-        let proven = match tokio::time::timeout(QUIESCENCE, self.link.lock()).await {
+        let proven = match tokio::time::timeout(QUIESCENCE, self.link_stopped()).await {
             // A lost link's exec may still be running its tool: only a proven stop makes the agent quiescent.
             Ok(state) if matches!(*state, State::Lost) => {
                 drop(state);
@@ -620,6 +626,25 @@ impl Agent {
             return Err("a script sent to the page was not given up: the session cannot change hands".into());
         }
         Ok(proven)
+    }
+
+    /// The link, once no call holds it. While one does, what the agent's hand has under way on the display is stopped
+    /// (its `z` line), as a text is typed at a person's pace, which takes longer than a takeover waits: again and
+    /// again, as the call may go on to more.
+    async fn link_stopped(&self) -> tokio::sync::MutexGuard<'_, State> {
+        let stopping = async {
+            loop {
+                if let Err(why) = crate::inject::send(self.assist.display(), "z".to_owned()).await {
+                    tracing::debug!(session = %self.session, %why, "the display did not stop the agent's input");
+                }
+                tokio::time::sleep(STOP_AGAIN).await;
+            }
+        };
+        tokio::select! {
+            biased;
+            link = self.link.lock() => link,
+            () = stopping => unreachable!("it never ends"),
+        }
     }
 
     /// Blocks new calls for good, then proves the agent quiescent as [`Self::quiesce`] does: for a session being stopped,
@@ -660,7 +685,8 @@ impl Agent {
 /// When a call is treated as stuck: past the longest its tool may take by the call's own arguments (each bounded by
 /// its schema's maximum, or by the longest pinned timeout where the schema sets none), and never before the longest
 /// pinned timeout, plus [`CALL_MARGIN`], and at most [`MAX_CALL_DEADLINE`]. A batch (`run_steps`) may take each
-/// step's target wait, its `wait_for` and `expect` checks, the pauses between steps and its closing read.
+/// step's target wait, the pace its input is played at, its `wait_for` and `expect` checks, the pauses between steps
+/// and its closing read.
 fn deadline(tool: &str, arguments: &Value) -> Duration {
     let ms = |value: Option<&Value>, default: u64, max: u64| value.and_then(Value::as_u64).unwrap_or(default).min(max);
     let longest = LONGEST_TIMEOUT_MS;
@@ -671,7 +697,10 @@ fn deadline(tool: &str, arguments: &Value) -> Duration {
                 let wait = step.get("wait_for").map_or(0, |w| ms(w.get("timeout_ms"), 5_000, longest));
                 let expect = step.get("expect").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
                 let checks: u64 = expect.iter().map(|e| ms(e.get("timeout_ms"), 2_000, longest)).sum();
-                ms(step.get("timeout_ms"), 3_000, 10_000) + wait + checks
+                // Either form of a step: {"tool": "type_text", ...} or {"type_text": {...}}.
+                let typed = step["tool"] == "type_text" || step.get("type_text").is_some();
+                let played = if typed { TYPED_MS } else { PLAYED_MS };
+                ms(step.get("timeout_ms"), 3_000, 10_000) + played + wait + checks
             };
             let pauses = ms(arguments.get("delay_ms"), 0, 2_000) * steps.len().saturating_sub(1) as u64;
             let observe = arguments.get("observe").map_or(0, |o| ms(o.get("timeout_ms"), 1_000, longest));
@@ -1135,8 +1164,15 @@ pub(crate) mod tests {
         let step = json!({"tool": "click", "args": {}, "timeout_ms": 10_000,
             "wait_for": {"text": "a"}, "expect": [{"text": "a"}, {"text": "b"}, {"text": "c"}, {"text": "d"}]});
         let batch = json!({"steps": vec![step; 16], "delay_ms": 2_000, "observe": {"timeout_ms": 5_000}});
-        let own = Duration::from_millis(16 * (10_000 + 5_000 + 4 * 2_000) + 15 * 2_000 + 5_000);
+        let own = Duration::from_millis(16 * (10_000 + PLAYED_MS + 5_000 + 4 * 2_000) + 15 * 2_000 + 5_000);
         assert_eq!(deadline("run_steps", &batch), own + CALL_MARGIN);
+        // A text takes its pace, in either form of a step.
+        let texts = [json!({"tool": "type_text", "text": "a"}), json!({"type_text": {"text": "a"}})];
+        let texts: Vec<&Value> = texts.iter().cycle().take(8).collect();
+        assert_eq!(
+            deadline("run_steps", &json!({"steps": texts})),
+            Duration::from_millis(8 * (3_000 + TYPED_MS)) + CALL_MARGIN
+        );
         // Never more than the bound, whatever the arguments ask.
         let step = json!({"tool": "click", "args": {}, "expect": vec![json!({"timeout_ms": u64::MAX}); 4]});
         assert_eq!(deadline("run_steps", &json!({"steps": vec![step; 64]})), MAX_CALL_DEADLINE);
@@ -1316,6 +1352,30 @@ pub(crate) mod tests {
         assert!(matches!(calling.await.unwrap(), Err(CallError::Blocked)));
         assert!(ops.lock().unwrap().iter().any(|o| o == "agent_terminate"));
         drop(others);
+    }
+
+    #[tokio::test]
+    async fn a_takeover_stops_the_input_of_the_call_it_waits_for() {
+        let (controller, ops, dir) = fake_controller("hurry", None).await;
+        let display = dir.join("display");
+        let lines = crate::inject::fake(display.clone(), |_| "ok".to_owned());
+        let agent = Arc::new(Agent::on("abc".into(), controller, display, budget()));
+        // No call under way: there is nothing to stop.
+        assert!(matches!(agent.quiesce().await, Ok(Quiescence::Idle)));
+        assert!(lines.lock().unwrap().is_empty());
+        // One that ends once the display stopped what it had it play, told again as it went on to more.
+        let link = agent.link.clone().lock_owned().await;
+        let taking = tokio::spawn({
+            let agent = agent.clone();
+            async move { agent.quiesce().await }
+        });
+        while lines.lock().unwrap().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        drop(link);
+        assert!(matches!(taking.await.unwrap(), Ok(Quiescence::Idle)), "and no agent is ended for it");
+        assert!(lines.lock().unwrap().iter().all(|line| line == "z"));
+        assert!(ops.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

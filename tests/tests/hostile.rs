@@ -1199,6 +1199,136 @@ fn an_injected_drag_reaches_the_window_and_one_cut_short_holds_up_no_other() {
     serves_next(&mut compositor);
 }
 
+/// The gaps between `times`, in milliseconds.
+fn gaps(times: &[u32]) -> Vec<u32> {
+    times.windows(2).map(|pair| pair[1] - pair[0]).collect()
+}
+
+/// An agent's click comes as a person's: the pointer travels to it, rests, and holds the button for a moment, once per
+/// click, and a scroll's notches come apart. A bot detector on the page sees nothing else of the hand.
+#[test]
+fn an_injected_click_travels_rests_and_holds_and_a_scroll_turns_notch_by_notch() {
+    let mut compositor = Compositor::start_with_agent();
+    let mut client = Client::connect(&compositor.browser_socket);
+    let _pointer = client.pointer();
+    show_chromium(&mut client);
+    let mut injection = injection(&compositor);
+    // The pointer is on the window first, so that every move after it is one the window sees.
+    for line in ["d 5 5 1 272", "c root:7 w 205.5 150 2 272"] {
+        assert_eq!(inject(&mut injection, line), "ok", "{line}");
+    }
+    client.sync().expect("the clicks");
+    let (first, there) = (client.app.clicked[1], client.app.clicked[2]);
+    assert_eq!(client.app.buttons[2..], [(272, true, 205.5, 150.0), (272, false, 205.5, 150.0)].repeat(2));
+    let way: Vec<u32> = client.app.moved.iter().copied().filter(|&at| at > first).collect();
+    assert!(way.len() >= 10, "{} moves on the way", way.len());
+    assert!(way[way.len() - 1] - way[0] >= 100, "the way took {} ms", way[way.len() - 1] - way[0]);
+    assert!(there - way[way.len() - 1] >= 85, "the pointer rested {} ms", there - way[way.len() - 1]);
+    let [held, between, again] = gaps(&client.app.clicked[2..])[..] else { panic!("two clicks") };
+    assert!(held >= 50 && again >= 50 && between >= 65, "held {held} and {again} ms, {between} ms between");
+
+    // Notches on lines of their own, as the driver sends them, and on one, as the admin does: the window turns apart
+    // either way, and a long scroll still ends in its bound.
+    for _ in 0..4 {
+        assert_eq!(inject(&mut injection, "e 205.5 150 0 15.0"), "ok");
+    }
+    assert_eq!(inject(&mut injection, "s root:7 w 205.5 150 4 0 15.0"), "ok");
+    client.sync().expect("the notches");
+    assert_eq!(client.app.turned.len(), 8);
+    assert!(gaps(&client.app.turned).iter().all(|gap| (20..1000).contains(gap)), "{:?}", client.app.turned);
+    let began = Instant::now();
+    assert_eq!(inject(&mut injection, "s root:7 w 205.5 150 150 0 15.0"), "ok");
+    assert!(began.elapsed() < Duration::from_secs(5), "150 notches took {:?}", began.elapsed());
+    client.sync().expect("the long scroll");
+    assert_eq!(client.app.turned.len(), 158);
+    serves_next(&mut compositor);
+}
+
+/// An agent's short text comes key by key, with a real Shift, and its shortcut holds its keys.
+#[test]
+fn an_injected_text_is_typed_key_by_key_with_a_real_shift() {
+    let mut compositor = Compositor::start_with_agent();
+    let mut client = Client::connect(&compositor.browser_socket);
+    show_chromium(&mut client);
+    let _keyboard = client.keyboard();
+    client.wait(TIMEOUT, |app| app.keymap.is_some()).expect("the seat's keymap");
+    let mut injection = injection(&compositor);
+    // "aBa"
+    assert_eq!(inject(&mut injection, "t chromium 614261"), "ok");
+    client.sync().expect("the text");
+    let key = |code| [(code, true), (code, false)];
+    let shifted = [(42, true), (48, true), (48, false), (42, false)];
+    assert_eq!(client.app.keys, [&key(30)[..], &shifted, &key(30)].concat());
+    for (pair, gap) in client.app.keys.windows(2).zip(gaps(&client.app.keyed)) {
+        // Between keys and while one is down; Shift lets go right behind its key.
+        let least = if pair == [(48, false), (42, false)] { 8 } else { 18 };
+        assert!(gap >= least, "{pair:?} came {gap} ms apart");
+    }
+    (client.app.keys, client.app.keyed) = Default::default();
+    assert_eq!(inject(&mut injection, "h chromium ctrl,shift t"), "ok");
+    client.sync().expect("the shortcut");
+    assert_eq!(client.app.keys, [(29, true), (42, true), (20, true), (20, false), (42, false), (29, false)]);
+    assert!(gaps(&client.app.keyed).iter().all(|&gap| gap >= 8), "{:?}", client.app.keyed);
+    serves_next(&mut compositor);
+}
+
+/// A person taking control stops what the agent's hand has under way at once, whatever is left of it: the admin says so
+/// (`z`) before it waits for the agent's call to end. The text's line is refused, no key stays down, and only the
+/// admin's link may say it.
+#[test]
+fn a_text_under_way_stops_at_once_when_a_person_takes_control() {
+    use display_protocol::frame::Link;
+    let options = Options { agent_uid: Some(current_uid()), stream: true, ..Options::default() };
+    let mut compositor = Compositor::start_with(options);
+    let mut client = Client::connect(&compositor.browser_socket);
+    show_chromium(&mut client);
+    let _keyboard = client.keyboard();
+    client.wait(TIMEOUT, |app| app.keymap.is_some()).expect("the seat's keymap");
+    let mut injection = injection(&compositor);
+    assert_eq!(inject(&mut injection, "z"), "err unknown-command");
+    let began = Instant::now();
+    // 200 capitals take their typist about 12 s.
+    injection.write_all(format!("t chromium {}\n", "41".repeat(200)).as_bytes()).expect("the text");
+    client.wait(TIMEOUT, |app| app.keys.len() >= 10).expect("the first keys");
+    let admin = compositor.stream_socket.clone().expect("a stream socket");
+    // A connection a line, as the admin's are.
+    let stop = || {
+        let mut link = connect_socket(&admin);
+        link.write_all(&Link::Inject { line: "z".into() }.encode()).expect("the admin's line");
+        link
+    };
+    let _first = stop();
+    assert_eq!(answer(&mut injection), "err control-held");
+    assert!(began.elapsed() < Duration::from_secs(6), "stopped after {:?}", began.elapsed());
+    client.sync().expect("the keys");
+    let keys = client.app.keys.clone();
+    for code in [30, 42] {
+        let of = |pressed| keys.iter().filter(|&&key| key == (code, pressed)).count();
+        assert_eq!(of(true), of(false), "key {code} was let go");
+    }
+    assert!(keys.len() < 400, "the rest of the text is not typed");
+    // What its call sends next is refused too, until a moment without another word from the admin: nobody took control
+    // in the end, and the agent goes on.
+    assert_eq!(inject(&mut injection, "t chromium 61"), "err control-held");
+    std::thread::sleep(Duration::from_millis(1100));
+    assert_eq!(inject(&mut injection, "t chromium 61"), "ok");
+    client.sync().expect("the next text");
+    assert_eq!(client.app.keys[keys.len()..], [(30, true), (30, false)]);
+
+    // A click stopped on its way presses nothing where it stopped: the driver sends its press whatever its move's answer.
+    let _pointer = client.pointer();
+    client.sync().expect("the pointer");
+    assert_eq!(inject(&mut injection, "d 5 5 1 272"), "ok");
+    (&injection).write_all(b"m root:7 0 900 600\nb root:7 0 272 1\nb root:7 0 272 0\n").expect("a click's lines");
+    std::thread::sleep(Duration::from_millis(150));
+    let _second = stop();
+    let answers = [answer(&mut injection), answer(&mut injection), answer(&mut injection)];
+    assert_eq!(answers, ["err control-held"; 3]);
+    client.sync().expect("the click");
+    assert_eq!(client.app.buttons.len(), 2, "the first click alone: {:?}", client.app.buttons);
+    serves_next(&mut compositor);
+}
+
 /// A text of exactly its bound is typed into the window named, and one character more is refused before any key, so the
 /// agent's tool call fails at once instead of after the driver's wait, with nothing typed for a retry to repeat. The
 /// line bound takes the longest such text, as the first line shows.
@@ -1273,7 +1403,7 @@ fn a_window_that_pauses_reading_while_a_long_text_is_typed_gets_every_key() {
 
 /// A window that stops reading for good while a long text is typed (a hung browser) is not disconnected either: the
 /// text is dropped once it waited long enough, the agent's line is refused with why, well within the pinned driver's
-/// 5 s wait, and the window gets the start of the text, in order, once it reads again.
+/// wait, and the window gets the start of the text, in order, once it reads again.
 #[test]
 fn a_window_that_stops_reading_while_a_long_text_is_typed_has_the_text_refused() {
     let (mut compositor, mut client, _keyboard, mut injection, text, hex) = long_text();
@@ -2280,6 +2410,12 @@ fn desktop_and_targeted_scroll_lines_reach_the_window_or_refuse_off_it() {
     // While a button is held, a targeted wheel is refused so it cannot go to a surface held by the press.
     assert_eq!(inject(&mut injection, "b root:7 0 272 1"), "ok");
     assert_eq!(inject(&mut injection, "s root:7 w 180 160 1 0 15.0"), "err pointer-busy");
+    // Its own press may have opened a window: the button is let go all the same, though the PID now names neither.
+    let (second, _second_pool, over) = client.window_with_buffer(w, h);
+    client.show(&second.surface, &over, w, h).expect("a second window");
     assert_eq!(inject(&mut injection, "b root:7 0 272 0"), "ok");
+    assert_eq!(inject(&mut injection, "b root:7 0 272 1"), "err ambiguous-root-pid");
+    client.sync().expect("the buttons");
+    assert_eq!(client.app.buttons.iter().map(|button| button.1).collect::<Vec<_>>(), [true, false]);
     serves_next(&mut compositor);
 }

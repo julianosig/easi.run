@@ -5,7 +5,7 @@ Measured 2026-10-18 on one x86-64 host (Linux 6.12, Docker 29.9, Yama `ptrace_sc
 compositor. The probes ran in throwaway containers; the hardened topology is proven again by the security tests
 (`tests/tests/security.rs`). The browser image has since moved to Google Chrome in an ordinary window (kiosk only
 with `BROWSER_KIOSK=1`), and the pinned driver to `cua-driver-rs` 0.77.0, built from its source (commit
-`ea6ca39d49e3337f21ac71e08587926f2393f55d`) with four changes, below: the probes were not run again with them, and the
+`ea6ca39d49e3337f21ac71e08587926f2393f55d`) with five changes, below: the probes were not run again with them, and the
 agents end-to-end tests (`tests/tests/agents.rs`) drive that browser through that driver's desktop tools.
 
 That driver is compiled once for each version, commit and set of patches (the root Dockerfile's `driver` target) and
@@ -31,6 +31,42 @@ plus these globals, offered on the privileged socket only:
 The browser's window is maximized over the whole screen, tab strip included, so `get_desktop_state` shows the
 window's pixels.
 
+## The pace of an agent's input
+
+A page times every event. The driver sends a click to the display as a point, and a text as one line: applied as they
+come, the pointer was on its target in one jump, the button went down and up within a millisecond, and nine characters
+were typed in three. The display now plays each line of `cua-inject v1` at a person's pace (`display/src/pace.rs`) and
+answers it once that is done, as it always answered once the effect was in:
+
+- **The pointer** travels from where it is, along a slightly curved, eased path of 120 to 650 ms by the distance, with
+  a move every 8 to 16 ms, and rests 90 to 220 ms before a press. A button stays down 55 to 125 ms, and a double
+  click presses again 70 to 140 ms after its first release. While a button is held (a drag, whose driver spreads its
+  own moves), it goes to each point at once.
+- **The wheel** turns a notch every 25 to 70 ms, for 3 seconds at most: the rest of a longer scroll turns at once.
+- **A text** of up to 600 characters is typed key by key: a key is down 35 to 75 ms, the gaps are uneven and longer
+  after a word or a clause, and Shift is pressed around what needs it. It takes about 0.12 s a character, and less
+  each when the whole would pass 12 seconds. A longer text goes in at once, as a paste would.
+- **A click by element** (`element_token`) moves the pointer too. The driver's release makes the element's accessible
+  action, which a page hears as a click that no pointer made, and which for a right or a double click is that same
+  plain action. The fifth change made to the driver here (`scripts/patches/cua-driver-pointer-click.patch`) sends the
+  display the element's frame, as the browser gives it now (the `l` line). The pointer goes to its centre, and the
+  display asks the browser's launcher (`aim` of `easi_files_v1`) whether the element is on top there, as
+  accessibility does not say what covers it: the page shown is asked in a world of its own, which changes nothing it can
+  read (`browser/launch/src/aim.js`). It is when what is on top has that frame, or is inside what has it with no
+  other control between, through open shadow trees and frames of the same site; in a frame of another site, when the
+  frame is on top and nothing of that size is under it. Otherwise (covered, by a popup of the browser's too, as a
+  field's suggestions are, off screen, in the browser's own bars, a page that does not answer in half a second) nothing
+  is pressed, and the driver makes the accessible action as before: an agent that wants its click to come from the
+  pointer scrolls the element into view first. That change also has the driver wait 20 seconds for a line's answer,
+  where the release waits 5.
+
+Each session's rhythm is drawn anew, from the system's randomness. What the driver sends through its virtual pointer and
+keyboard (its desktop-scope tools, but for clicks, scrolls and drags) has the driver's own pace. A person's input is
+never paced.
+`hostile::an_injected_click_travels_rests_and_holds_and_a_scroll_turns_notch_by_notch`,
+`hostile::an_injected_text_is_typed_key_by_key_with_a_real_shift` and
+`agents::a_click_by_element_goes_by_the_pointer_unless_something_covers_it` check this.
+
 ## What the admin does around the driver
 
 Five things the admin does for the driver under this compositor (`admin/src/assist.rs`; the pause read in the
@@ -49,9 +85,9 @@ within the agent's call, which holds the agent's link, so a takeover waits for i
   text message (1,024 bytes) per call: a longer text is refused (`text_too_long`) before the driver is asked. Text in `run_steps` and `run_script` still reaches the driver's own refusal.
 - **A pause between characters.** The driver applies `type_text`'s `delay_ms` only when it types into the focused
   application; into a window it sends the whole text to the display at once. A window-targeted `type_text` that asks
-  a pause is refused (`delay_unsupported`) before the driver is asked, rather than typed at once as if the pause had
-  been kept. A `type_text` step inside `run_steps` or `run_script` still reaches the driver alone, which types a
-  window's text at once whatever pause the step asks.
+  a pause is refused (`delay_unsupported`) before the driver is asked, rather than typed at the display's pace as if
+  the pause had been kept. A `type_text` step inside `run_steps` or `run_script` still reaches the driver alone, whose
+  text the display types at its own pace whatever pause the step asks.
 - **A click by element that has no action here.** For an element with no press (a menu item that only selects), the
   driver resolves the element, then falls back to an X11 pointer, which the agent's container has none of (`X11
   connection failed`). The admin clicks the centre of the element's frame in the last snapshot it relayed (read with
@@ -149,14 +185,14 @@ Two things come up when driving rich-text `<div contenteditable="true">` editors
   contenteditable="true">` without `role="textbox"`) and inner blocks of a rich-text editor resolve to `paragraph` or
   `section`, and `type_text` by that token is refused with `AT-SPI Component.GrabFocus returned false`. Clicking inside
   the editor first and calling `type_text` with `pid` and `window_id` alone works.
-- **Long `type_text` calls.** A window-targeted `type_text` has 4.5 s from when its line began for the window to read
-  its keys, inside the driver's 5 s wait, and Chrome reads about 4,000 characters a second at `idle_fps=5`. A text of
-  up to about 17,000 characters is typed whole (measured on a `<textarea>`, Draft.js and Lexical); a longer one is cut
-  with `target-not-reading` when that time is up, and what was typed until then stays in the page, so longer texts go
-  in parts. A window that reads nothing at all for 2 s is given up on at once. An answer of `ok` says the keys were
-  sent, and that Chrome said it handled them or the time for it to say so ran out: a heavy editor can keep the page's
-  main thread busy applying them for much longer before the whole text shows (45 to 90 s for 8,000 characters on the
-  Lexical playground with its debug tree open).
+- **Long `type_text` calls.** A window-targeted `type_text` has 4.5 s from when its line began, besides the pace of a
+  short one, for the window to read its keys, inside the driver's 20 s wait, and Chrome reads about 4,000 characters a
+  second at `idle_fps=5`. A text of up to about 17,000 characters is typed whole (measured on a `<textarea>`, Draft.js
+  and Lexical); a longer one is cut with `target-not-reading` when that time is up, and what was typed until then stays
+  in the page, so longer texts go in parts. A window that reads nothing at all for 2 s is given up on at once. An answer
+  of `ok` says the keys were sent, and that Chrome said it handled them or the time for it to say so ran out: a heavy
+  editor can keep the page's main thread busy applying them for much longer before the whole text shows (45 to 90 s for
+  8,000 characters on the Lexical playground with its debug tree open).
 
 ## Screenshots
 

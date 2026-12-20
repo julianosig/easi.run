@@ -351,7 +351,7 @@ Both decoders run in the display, which has no network and reaches only its own 
 
 **Agent.** The privileged socket (foreign-toplevel lists, screencopy, virtual pointer and keyboard) and `cua-inject`
 live in a directory only the display and the agent can enter. The admin sends the few lines the driver cannot (text
-beyond ASCII, a click by element or window pixel the driver cannot deliver here, [agent
+beyond ASCII, a click by element or window pixel the driver cannot deliver here, the stop at a takeover, [agent
 compatibility](agent-compatibility.md#what-the-admin-does-around-the-driver)) on its own stream link, which the display
 serves under the same rules within the agent's call. The lease gates the agent's input. While a person holds
 control, the agent is blocked; a viewer opened while an agent uses the session (a call placed or running, or one in the
@@ -360,8 +360,10 @@ What the agent may still do then cannot hold the compositor: its virtual pointer
 presses only mouse buttons (another code disconnects it), and a screen copy is made at a composition, one per
 composition and at most one waiting per client, so a flood of them leaves the compositor responsive
 (`hostile::a_screencopy_flood_keeps_the_compositor_responsive`). A
-takeover waits up to 5 seconds for the in-flight call to end. If the call does not end, the agent container is killed
-and proven stopped. If that also fails, the session ends.
+takeover waits up to 5 seconds for the in-flight call to end, and has the display stop at once what it plays for the
+agent at a person's pace (a text half typed, a drag: the `z` line, taken from the admin alone), with every key and
+button let go. If the call does not end, the agent container is killed and proven stopped. If that also fails, the
+session ends.
 
 `inspect_page` reads a page's structure in every session, over the launcher's private DevTools pipe, with no debugging
 port: only for the agent while no person holds control, in an isolated world the page cannot see (no `Runtime.enable`,

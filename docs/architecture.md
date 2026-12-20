@@ -387,7 +387,8 @@ an admin of another release so before replacing it): the admin streams the archi
   would stop at this one. The launcher then says `settled` (`Pages::settle` in
   `browser/launch/src/cdp.rs`). A browser that does not say so within 1.5 s (a page that hangs) is waited for no
   longer and the line is answered as it was before, and a page that still owes an earlier answer is not asked again
-  until it gave it. A line takes 4.7 s at most with its text, within the driver's own 5 s wait. Chrome offers no
+  until it gave it. A line takes 4.7 s at most with its text, and the 12 s more a text typed at a person's pace may
+  (`display/src/pace.rs`), within the driver's own 20 s wait. Chrome offers no
   signal that follows a key exactly without the page seeing it: a key event sent over the pipe does follow it, and
   gives a page back the focus the browser just took from it (measured), so it is not used. What is used is measured,
   not proven: nothing orders a page's answer after the browser's handling of the keys by construction, so an answer

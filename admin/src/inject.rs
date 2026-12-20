@@ -11,9 +11,9 @@ use std::time::Duration;
 use display_protocol::frame::{Link, MAX_INJECTION};
 
 /// How long a line may take to be answered: the display answers it once the text typed before it is in, its own
-/// within the display's budgets for a line (`input::TYPING_BUDGET`, `input::LINE_BUDGET`: inside the driver's 5 s
+/// within the display's budgets for a line (`pace::TEXT_BUDGET` and `input::LINE_BUDGET`: inside the driver's 20 s
 /// wait), so this leaves room for a line waiting behind another.
-const ANSWER_DEADLINE: Duration = Duration::from_secs(10);
+const ANSWER_DEADLINE: Duration = Duration::from_secs(40);
 
 /// Sends `line` to the display whose stream socket is `path`, and returns its answer (`ok`, or `err` and why). A line
 /// no link carries (see `frame::injection`) is refused here, before anything is sent.

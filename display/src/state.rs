@@ -208,6 +208,10 @@ pub struct State {
     pub agent_keyboards: std::collections::HashSet<u64>,
     pub lease: crate::input::Lease,
     pub typing: crate::input::Typing,
+    /// When the agent's pointer last did what its next gesture's pauses count from (see [`crate::pace`]).
+    pub hand: crate::pace::Hand,
+    /// The surface the pointer was last said to be on, and that surface's origin then.
+    pub pointer_on: Option<(WlSurface, smithay::utils::Point<f64, smithay::utils::Logical>)>,
     /// The browser's copy being read for the person holding control.
     pub copy: crate::copy::Job,
     /// Downloads kept for the person (see [`crate::files`]).

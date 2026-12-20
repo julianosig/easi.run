@@ -17,6 +17,7 @@
 //! `browser-launch profile-restore` and `browser-launch profile-save` are the profile's two commands, which the
 //! controller runs beside the launcher (see `profile`).
 
+mod aim;
 mod cdp;
 mod downloads;
 mod files;

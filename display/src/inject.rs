@@ -1,7 +1,7 @@
 //! The `cua-inject v1` control socket, the injection route the pinned Cua Driver uses with its own nested compositor.
 //!
 //! One command per line, each answered by exactly one line, sent only after the effect has been applied to the seat
-//! and flushed to the browser. The socket lives in the privileged directory and accepts only the agent's uid.
+//! and flushed to the browser, at a person's pace (see [`crate::pace`]). The socket lives in the privileged directory and accepts only the agent's uid.
 //!
 //! Process tokens (`pid:N`, `root:N`, `q N`, `g N`, `f N`) come from the agent's PID namespace, which the compositor
 //! does not share, so it cannot read the browser's credentials in that namespace. Its identity check is instead the
@@ -23,6 +23,7 @@ use wayland_server::Resource;
 
 use crate::input::{self, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use crate::limits;
+use crate::pace::{self, Act, Dice, Gesture, Onto};
 use crate::state::{Data, State};
 
 const HELLO: &str = "cua-inject v1";
@@ -215,7 +216,21 @@ fn resume(conn: &Rc<RefCell<Connection>>, state: &mut State, typed: Result<(), &
 
 /// Serves one line the admin sent on the agent's behalf (see `frame::Link::Inject`) as this socket serves a
 /// connection's: after the text still being typed, under the same rules, and answered once its own text is in.
+///
+/// `z` alone is served at once, and only here: a person is taking control, so what the agent has under way stops, with
+/// what it holds let go, and its line is refused as it would be after the change, and so is any other of its call's
+/// (see [`pace::Hand::stop`]). The admin sends it before it waits
+/// for the agent's call to end, which a text's pace would otherwise keep going for seconds.
 pub fn serve_link(state: &mut State, line: String, answer: impl FnOnce(&mut State, String) + 'static) {
+    if line == "z" {
+        if input::agent_may_act(state) {
+            state.hand.stop();
+            let refuse_typed = input::end_grabs(state);
+            refuse_typed(state);
+            let _ = state.dh.flush_clients();
+        }
+        return answer(state, "ok".to_owned());
+    }
     if input::typing(state) {
         input::when_typed(state, move |state, _| serve_link(state, line, answer));
         return;
@@ -410,11 +425,11 @@ fn handle_line(state: &mut State, line: &str) -> String {
         }
         _ => {}
     }
-    if !input::agent_may_act(state) {
+    if !input::agent_may_act(state) || state.hand.is_stopped() {
         return err("control-held");
     }
-    // Every command but `f`, `d`, `e`, `n` and `p` names its target first (`c` and `s` too, and each lands only on that
-    // target). `u` names one already bound (see `held`). A `t` of no text only names it: the driver's text comes that
+    // Every command but `f`, `d`, `e`, `n` and `p` names its target first (`c`, `s` and `l` too, and each lands only on
+    // that target). `u` names one already bound (see `held`). A `t` of no text only names it: the driver's text comes that
     // way when the admin types it with `u` (see `u`), after the driver focused its target.
     // Whatever a `t` names, refused or not, no target an empty `t` named before it waits for a `u` any more.
     if command == "t" {
@@ -422,9 +437,17 @@ fn handle_line(state: &mut State, line: &str) -> String {
     }
     let targeted = matches!(
         (command, words.len()),
-        ("m" | "b" | "a", 5) | ("t", 2 | 3) | ("k", 3) | ("h", 4) | ("c", 7) | ("s", 8)
+        ("m" | "b" | "a", 5) | ("t", 2 | 3) | ("k", 3) | ("h", 4) | ("c", 7) | ("s" | "l", 8)
     );
-    if targeted && let Err(e) = resolve_target(state, words[1]) {
+    // A button held is let go whatever its target became: its own press may have opened a window, and a PID then names
+    // none.
+    let lets_go = command == "b"
+        && words.get(4) == Some(&"0")
+        && words[3].parse().is_ok_and(|button: u32| state.buttons.contains(&button));
+    if targeted
+        && !lets_go
+        && let Err(e) = resolve_target(state, words[1])
+    {
         return e;
     }
     match command {
@@ -447,8 +470,7 @@ fn handle_line(state: &mut State, line: &str) -> String {
             if input::surface_under(state, x, y).is_none() {
                 return err("no-surface-at-point");
             }
-            click(state, x, y, count, button);
-            "ok".to_owned()
+            click(state, x, y, count, button, Onto::Surface)
         }
         "e" if words.len() == 5 => {
             let (Ok(x), Ok(y), Ok(axis), Ok(value)) =
@@ -462,10 +484,7 @@ fn handle_line(state: &mut State, line: &str) -> String {
             if input::surface_under(state, x, y).is_none() {
                 return err("no-surface-at-point");
             }
-            input::pointer_move(state, x, y);
-            let (dx, dy) = if axis == 1 { (value, 0.0) } else { (0.0, value) };
-            input::pointer_notch(state, dx, dy);
-            "ok".to_owned()
+            scroll(state, x, y, 1, (axis, value), Onto::Surface)
         }
         // A desktop drag of the driver's: the pointer moved to a point of the output (`n`), and a button pressed or
         // released at one (`p`), with moves between. The press goes where a `d` click would; its grab keeps the moves
@@ -475,8 +494,7 @@ fn handle_line(state: &mut State, line: &str) -> String {
             if !finite(x, y) {
                 return err("bad-args");
             }
-            input::pointer_move(state, x, y);
-            "ok".to_owned()
+            go(state, x, y)
         }
         "p" if words.len() == 5 => {
             let (Ok(x), Ok(y), Ok(button), Ok(pressed)) =
@@ -503,9 +521,14 @@ fn handle_line(state: &mut State, line: &str) -> String {
                 // Let go already, as when a person took control meanwhile (`end_grabs`): the drag did not end here.
                 return err("button-not-held");
             }
-            input::pointer_move(state, x, y);
-            input::pointer_button(state, button, pressed == 1);
-            "ok".to_owned()
+            let dice = &mut Dice::new();
+            let mut gesture = pace::travel(state, x, y, dice);
+            gesture.push(if pressed == 1 {
+                (pace::rest(state, !gesture.is_empty(), dice), Act::Press(button, Onto::Surface))
+            } else {
+                (pace::hold(state, dice), Act::Release(button))
+            });
+            play(state, gesture)
         }
         // A click on its target alone, at a point of its window (`w`, as `m` takes one) or of the output (`o`, as `d`
         // does): refused unless what is under the point is the target's own. What the admin sends for a click the
@@ -519,12 +542,35 @@ fn handle_line(state: &mut State, line: &str) -> String {
             if ![BTN_LEFT, BTN_RIGHT, BTN_MIDDLE].contains(&button) || count > 3 || !finite(x, y) {
                 return err("bad-args");
             }
-            let (x, y) = match aim_at_target(state, words[2], x, y) {
-                Ok(at) => at,
-                Err(why) => return err(why),
+            match aim_at_target(state, words[2], x, y) {
+                Ok((x, y)) => click(state, x, y, count, button, Onto::Shown),
+                Err(why) => err(why),
+            }
+        }
+        // A click on an element of its target: at the centre (x, y) of its frame, of that size, in the window's pixels.
+        // The pointer goes there, and presses only once the page shown said the element is on top. Refused before
+        // that (`element-not-on-top`, and what `c` is refused with), nothing is pressed: the driver, which sends it
+        // for an agent's click by element, then clicks by the accessibility, which moves no pointer.
+        "l" if words.len() == 8 => {
+            let numbers: Result<Vec<f64>, _> = words[2..6].iter().map(|word| word.parse::<f64>()).collect();
+            let (Ok(numbers), Ok(count), Ok(button)) = (numbers, words[6].parse::<u32>(), words[7].parse::<u32>())
+            else {
+                return err("bad-args");
             };
-            click(state, x, y, count, button);
-            "ok".to_owned()
+            let frame = pace::Frame { x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3] };
+            // What the wire's fixed-point numbers hold, by far.
+            let sound = numbers.iter().all(|n| n.is_finite() && n.abs() <= 1e6);
+            if ![BTN_LEFT, BTN_RIGHT, BTN_MIDDLE].contains(&button) || count > 3 || !sound {
+                return err("bad-args");
+            }
+            match aim_at_target(state, "w", frame.x, frame.y) {
+                Ok((x, y)) => {
+                    let dice = &mut Dice::new();
+                    let way = pace::travel(state, x, y, dice);
+                    play(state, pace::element_clicks(state, way, frame, count, button, dice))
+                }
+                Err(why) => err(why),
+            }
         }
         // Wheel notches on its target alone, at a point of its window (`w`) or of the output (`o`), under the same
         // checks as `c`.
@@ -542,14 +588,10 @@ fn handle_line(state: &mut State, line: &str) -> String {
             {
                 return err("bad-args");
             }
-            if let Err(why) = aim_at_target(state, words[2], x, y) {
-                return err(why);
+            match aim_at_target(state, words[2], x, y) {
+                Ok((x, y)) => scroll(state, x, y, count, (axis, value), Onto::Shown),
+                Err(why) => err(why),
             }
-            let (dx, dy) = if axis == 1 { (value, 0.0) } else { (0.0, value) };
-            for _ in 0..count {
-                input::pointer_notch(state, dx, dy);
-            }
-            "ok".to_owned()
         }
         "m" if words.len() == 5 => {
             let (Ok(index), Ok(x), Ok(y)) = (words[2].parse::<i32>(), words[3].parse::<f64>(), words[4].parse::<f64>())
@@ -563,8 +605,9 @@ fn handle_line(state: &mut State, line: &str) -> String {
                 return err("no-pointer-resource");
             }
             let (x, y) = window_to_output(state, x, y);
-            input::pointer_move(state, x, y);
-            "ok".to_owned()
+            // The presses and notches of the `b` and `a` lines after it go to the window it moved over, or nowhere.
+            state.hand.target = shown(state);
+            go(state, x, y)
         }
         "b" if words.len() == 5 => {
             let (Ok(index), Ok(button), Ok(pressed)) =
@@ -575,8 +618,13 @@ fn handle_line(state: &mut State, line: &str) -> String {
             if index != 0 || ![BTN_LEFT, BTN_RIGHT, BTN_MIDDLE].contains(&button) {
                 return err("no-pointer-resource");
             }
-            input::pointer_button(state, button, pressed != 0);
-            "ok".to_owned()
+            let dice = &mut Dice::new();
+            let act = if pressed != 0 {
+                (pace::rest(state, false, dice), Act::Press(button, Onto::Kept))
+            } else {
+                (pace::hold(state, dice), Act::Release(button))
+            };
+            play(state, vec![act])
         }
         "a" if words.len() == 5 => {
             let (Ok(index), Ok(axis), Ok(value)) =
@@ -587,9 +635,8 @@ fn handle_line(state: &mut State, line: &str) -> String {
             if index != 0 || axis > 1 || !value.is_finite() || value.abs() > 10_000.0 {
                 return err("bad-args");
             }
-            let (dx, dy) = if axis == 1 { (value, 0.0) } else { (0.0, value) };
-            input::pointer_notch(state, dx, dy);
-            "ok".to_owned()
+            let notch = pace::notches(state, Vec::new(), 1, amounts(axis, value), Onto::Kept, &mut Dice::new());
+            play(state, notch)
         }
         "t" if words.len() == 2 => {
             let pid = words[1].strip_prefix("root:").or_else(|| words[1].strip_prefix("pid:")).and_then(parse_pid);
@@ -624,9 +671,8 @@ fn handle_line(state: &mut State, line: &str) -> String {
         },
         "k" if words.len() == 3 => {
             let Some(code) = named_key(words[2]) else { return err("unknown-key") };
-            input::tap(state, code);
             input::agent_keys(state, true);
-            "ok".to_owned()
+            play(state, pace::chord(&[], code, &mut Dice::new()))
         }
         "h" if words.len() == 4 => {
             let mut modifiers = Vec::new();
@@ -638,22 +684,17 @@ fn handle_line(state: &mut State, line: &str) -> String {
                     "meta" | "super" | "win" | "cmd" => keys::LEFTMETA,
                     _ => return err("unknown-hotkey"),
                 };
-                modifiers.push(u32::from(modifier));
+                if !modifiers.contains(&u32::from(modifier)) {
+                    modifiers.push(u32::from(modifier));
+                }
             }
             let key = named_key(words[3]).or_else(|| match words[3].as_bytes() {
                 [c] => state.chars.get(c.to_ascii_lowercase()).map(|(code, _)| code),
                 _ => None,
             });
             let Some(key) = key else { return err("unknown-hotkey") };
-            for &m in &modifiers {
-                input::key(state, m, true);
-            }
-            input::tap(state, key);
-            for &m in modifiers.iter().rev() {
-                input::key(state, m, false);
-            }
             input::agent_keys(state, true);
-            "ok".to_owned()
+            play(state, pace::chord(&modifiers, key, &mut Dice::new()))
         }
         // The window shown asked to close, as its close button would (the admin's `close_window`): it names no PID, so
         // none is ambiguous while several windows show, and it asks no more than a click on that button. The browser
@@ -670,7 +711,7 @@ fn handle_line(state: &mut State, line: &str) -> String {
     }
 }
 
-/// Moves the pointer to `(x, y)` in `frame` (`w` the window's pixels, `o` the output's) when the surface there belongs
+/// The output point of `(x, y)` in `frame` (`w` the window's pixels, `o` the output's), when the surface there belongs
 /// to the shown browser toplevel and the pointer is free to act there.
 fn aim_at_target(state: &mut State, frame: &str, x: f64, y: f64) -> Result<(f64, f64), &'static str> {
     let (x, y) = match frame {
@@ -678,6 +719,19 @@ fn aim_at_target(state: &mut State, frame: &str, x: f64, y: f64) -> Result<(f64,
         "o" => (x, y),
         _ => return Err("bad-args"),
     };
+    aimed(state, x, y)?;
+    state.hand.target = shown(state);
+    Ok((x, y))
+}
+
+/// The browser window shown.
+pub fn shown(state: &State) -> Option<WlSurface> {
+    state.browser_toplevel().map(|top| top.surface.wl_surface().clone())
+}
+
+/// Whether a click or a notch at the output point (x, y) lands on the shown browser toplevel: what is there is its own,
+/// and the pointer is free.
+pub fn aimed(state: &State, x: f64, y: f64) -> Result<(), &'static str> {
     let Some(target) = state.browser_toplevel().and_then(|t| t.surface.wl_surface().client()) else {
         return Err("target-not-found");
     };
@@ -686,15 +740,10 @@ fn aim_at_target(state: &mut State, frame: &str, x: f64, y: f64) -> Result<(f64,
     // What decides where a press or wheel goes: a grab or a held button would deliver it to the surface they hold, and
     // a drag of files keeps the pointer where it is.
     let grabbed = state.seat.get_pointer().is_some_and(|pointer| pointer.is_grabbed());
-    free(grabbed, !state.buttons.is_empty(), crate::drop::dragging_files(state))?;
-    input::pointer_move(state, x, y);
-    let focus = state.seat.get_pointer().and_then(|pointer| pointer.current_focus()).and_then(|f| f.client());
-    landing(focus.as_ref(), &target)?;
-    Ok((x, y))
+    free(grabbed, !state.buttons.is_empty(), crate::drop::dragging_files(state))
 }
 
-/// Whether a click or scroll lands on the target's client: the surface under the point, or the pointer's focus once it
-/// is there, is its own.
+/// Whether a click or scroll lands on the target's client: the surface under the point is its own.
 fn landing<C: PartialEq>(surface: Option<&C>, target: &C) -> Result<(), &'static str> {
     match surface {
         None => Err("no-surface-at-point"),
@@ -709,13 +758,38 @@ fn free(grabbed: bool, held: bool, dragging: bool) -> Result<(), &'static str> {
     if grabbed || held || dragging { Err("pointer-busy") } else { Ok(()) }
 }
 
-/// Moves the pointer to the output point (x, y) and clicks `button` there `count` times (once for none).
-fn click(state: &mut State, x: f64, y: f64, count: u32, button: u32) {
-    input::pointer_move(state, x, y);
-    for _ in 0..count.max(1) {
-        input::pointer_button(state, button, true);
-        input::pointer_button(state, button, false);
+/// Plays `gesture`: the line's answer, which waits for what is left of it (see [`serve`]).
+fn play(state: &mut State, gesture: Gesture) -> String {
+    pace::play(state, gesture).map_or_else(err, |()| "ok".to_owned())
+}
+
+/// Takes the pointer to the output point (x, y).
+fn go(state: &mut State, x: f64, y: f64) -> String {
+    let way = pace::travel(state, x, y, &mut Dice::new());
+    if way.is_empty() {
+        // There already: what is under it may have changed.
+        input::pointer_move(state, x, y);
     }
+    play(state, way)
+}
+
+/// Takes the pointer to the output point (x, y) and clicks `button` there `count` times (once for none).
+fn click(state: &mut State, x: f64, y: f64, count: u32, button: u32, onto: Onto) -> String {
+    let dice = &mut Dice::new();
+    let way = pace::travel(state, x, y, dice);
+    play(state, pace::clicks(state, way, count, button, onto, dice))
+}
+
+/// Takes the pointer to the output point (x, y) and turns the wheel there `count` notches of `value` along `axis`.
+fn scroll(state: &mut State, x: f64, y: f64, count: u32, (axis, value): (u32, f64), onto: Onto) -> String {
+    let dice = &mut Dice::new();
+    let way = pace::travel(state, x, y, dice);
+    play(state, pace::notches(state, way, count, amounts(axis, value), onto, dice))
+}
+
+/// The wheel's horizontal and vertical amounts for `value` along `axis` (1 horizontal).
+fn amounts(axis: u32, value: f64) -> (f64, f64) {
+    if axis == 1 { (value, 0.0) } else { (0.0, value) }
 }
 
 /// Whether a point is one: `nan` and `inf` parse as numbers, but no pointer can be at them.

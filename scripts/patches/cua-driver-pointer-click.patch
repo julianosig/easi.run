@@ -1,0 +1,144 @@
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/atspi/mod.rs b/libs/cua-driver/rust/crates/platform-linux/src/atspi/mod.rs
+index 535aeaed5a..42671d23bd 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/atspi/mod.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/atspi/mod.rs
+@@ -883,6 +883,18 @@ pub fn token_bounds(
+     )
+ }
+ 
++/// easi.run: where the token's element is now, by its object's own answer:
++/// never where its snapshot saw it, where another may be once it is gone.
++/// Chromium answers for its page content too, as
++/// [`native::element_bounds_ref`] does not take for granted.
++pub fn token_bounds_now(
++    pid: u32,
++    xid: Option<u64>,
++    token: &TokenElement,
++) -> Result<(i32, i32, u32, u32)> {
++    native::element_bounds_ref(token.object()?, pid, xid.unwrap_or(0), false)
++}
++
+ /// Scroll the token's element. A fresh walk finds it by its observed
+ /// identity; only where `may_reresolve` allows it does a gone identity fall
+ /// back to the index.
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/tools/click.rs b/libs/cua-driver/rust/crates/platform-linux/src/tools/click.rs
+index 3cce0c9cf6..4b51f5625e 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/tools/click.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/tools/click.rs
+@@ -1297,6 +1297,45 @@ impl Tool for ClickTool {
+                 !matches!(showing, Ok(Ok(false)))
+             };
+             let real_click_role = real_pointer && (needs_real_click || menu_entry_on_screen);
++            // easi.run: a page sees an AT-SPI action as a click no pointer made.
++            // Its compositor clicks the element with the pointer, at a person's
++            // pace, when the page shown says the element is on top at its
++            // centre; otherwise nothing is pressed, and the action goes below.
++            if crate::wayland::is_inject_mode() && modifiers.is_empty() {
++                let element = token.clone();
++                let pressed = spawn_blocking_bounded(
++                    "element click",
++                    foreground_budget(0),
++                    move || -> anyhow::Result<bool> {
++                        let Some(xid) = xid_hint else {
++                            return Ok(false);
++                        };
++                        let Ok(bounds) = crate::atspi::token_bounds_now(pid, xid_hint, &element)
++                        else {
++                            return Ok(false);
++                        };
++                        crate::wayland::inject_element_click(pid, xid, bounds, count as u32, button)
++                    },
++                )
++                .await;
++                match pressed {
++                    Ok(Ok(false)) => {}
++                    Ok(Ok(true)) => {
++                        return ToolResult::text(format!(
++                            "Clicked element [{idx}] (pid {pid}) with the pointer."
++                        ))
++                        .with_structured(json!({
++                            "path": "wayland_cua_compositor",
++                            "verified": false,
++                            "effect": "unverifiable",
++                        }));
++                    }
++                    Ok(Err(error)) => {
++                        return input_error_result(error.context("element click failed"))
++                    }
++                    Err(error) => return ToolResult::error(format!("Task error: {error}")),
++                }
++            }
+             // Without a real pointer, an editable / table cell cannot take a
+             // background click that gives it focus: refuse instead of firing
+             // an AT-SPI action whose effect is not a click.
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs b/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs
+index 2652f7b9f8..6a8da691d3 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs
+@@ -4269,7 +4269,9 @@ fn inject_exchange(lines: &[String]) -> anyhow::Result<Vec<String>> {
+             Err(_) => anyhow::bail!("could not connect to inject socket {path}"),
+         }
+     };
+-    let read_by = crate::interaction::operation_deadline(std::time::Duration::from_secs(5));
++    // easi.run: its compositor answers a line once it is played at a person's
++    // pace, a text within about 18 seconds (5 here before).
++    let read_by = crate::interaction::operation_deadline(std::time::Duration::from_secs(20));
+     let mut writer = stream.try_clone()?;
+     let mut reader = BufReader::new(stream);
+     let read_line = |reader: &mut BufReader<UnixStream>| {
+@@ -4538,6 +4540,41 @@ pub fn inject_click(
+     inject_send(&lines)
+ }
+ 
++/// easi.run: clicks an element with the pointer, at the centre of its screen
++/// `bounds`. The compositor presses only once the page shown said the element
++/// is on top there; `false` is its refusal, with nothing pressed. An error
++/// leaves it unknown whether the click was made, or a person holds control.
++pub fn inject_element_click(
++    target_pid: u32,
++    window_id: u64,
++    bounds: (i32, i32, u32, u32),
++    count: u32,
++    button: u8,
++) -> anyhow::Result<bool> {
++    let app = inject_target_for_window_with_pid(window_id, Some(target_pid))?;
++    let Some((window_x, window_y, _, _)) = window_geometry(window_id) else {
++        return Ok(false);
++    };
++    let (x, y, width, height) = bounds;
++    let line = format!(
++        "l {app} {:.1} {:.1} {width} {height} {count} {}",
++        f64::from(x) + f64::from(width) / 2.0 - f64::from(window_x),
++        f64::from(y) + f64::from(height) / 2.0 - f64::from(window_y),
++        evdev_button(u32::from(button)),
++    );
++    let replies = inject_exchange(&[line])?;
++    element_click_landed(replies.first().map_or("", String::as_str))
++}
++
++/// easi.run: what the compositor's answer makes of an element click.
++fn element_click_landed(reply: &str) -> anyhow::Result<bool> {
++    let refusal = reply.trim().strip_prefix("err").map(str::trim);
++    if refusal.is_some_and(|reason| reason != "control-held") {
++        return Ok(false);
++    }
++    parse_inject_reply(reply).map(|()| true)
++}
++
+ /// A single pointer drag for `inject_parallel_drags`: window-local waypoints,
+ /// driven by cursor `idx` so several run concurrently on one window.
+ pub struct InjectDrag {
+@@ -6204,6 +6241,13 @@ mod tests {
+ 
+     #[test]
+     fn command_reply_parses_ok_and_surfaces_error_reason() {
++        assert!(element_click_landed("ok\n").unwrap());
++        // Nothing was pressed: the accessible action may still be made.
++        assert!(!element_click_landed("err element-not-on-top\n").unwrap());
++        assert!(!element_click_landed("err unknown-command\n").unwrap());
++        // A person holds control, or nobody knows what became of the click.
++        assert!(element_click_landed("err control-held\n").is_err());
++        assert!(element_click_landed("maybe\n").is_err());
+         parse_inject_reply("ok\n").expect("ok is success");
+         parse_inject_reply("ok").expect("ok without newline is success");
+         let err = parse_inject_reply("err ambiguous-app-id\n").unwrap_err();
