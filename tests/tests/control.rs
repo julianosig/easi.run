@@ -556,17 +556,18 @@ async fn a_new_window_shows_on_top_and_closing_it_returns_to_the_page() {
     let admin = Admin::login().await;
     let session = admin.create(FIXTURE).await;
     // The page has loaded and the window is active before the person types.
-    observe(&admin, &session, window(&admin, &session).await).await;
+    let page = window(&admin, &session).await;
+    observe(&admin, &session, page).await;
     let person = admin.watch(&session, 0).await;
     let held = admin.take(&session, &person).await;
     ctrl(&person, held, N).await;
     admin.hand_back(&session, &person).await;
     // The key was delivered while the person held control; Chrome may map the window only after give back.
     admin.wait_windows(&session, "a second window, which Ctrl+N opens,", |w| (w.len() == 2).then_some(())).await;
-    // The agent's input by PID names no window, so with two shown it is refused rather than sent to the wrong one.
-    let (pid, id) = window(&admin, &session).await;
+    // The agent's input for the window now under it is refused rather than sent to the one on top.
+    let (pid, id) = page;
     let typed = admin.agent(&session, "type_text", json!({"pid": pid, "window_id": id, "text": "x"})).await;
-    assert!(typed.is_err() || typed.as_ref().unwrap().to_string().contains("ambiguous"), "{typed:?}");
+    assert!(typed.as_ref().is_ok_and(|typed| typed.to_string().contains("window-not-shown")), "{typed:?}");
     let held = admin.take(&session, &person).await;
     // The new window is the one on top and focused: closing it with the keyboard works, and the page is back.
     ctrl(&person, held, W).await;

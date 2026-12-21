@@ -1274,7 +1274,8 @@ async fn a_click_by_element_goes_by_the_pointer_unless_something_covers_it() {
 /// What an agent typed into a labelled field of a page is in its next read of the window, as that field's value, and
 /// so is a labelled text area's text: Chrome tells assistive technology what they hold through their text and an
 /// editable state, not through an editable-text interface, and the driver reads both (scripts/patches,
-/// cua-driver-editable-value.patch). A password field's text is never in a read.
+/// cua-driver-editable-value.patch). A password field's text is never in a read. A `<select>` holds the option chosen in
+/// it, its list closed, and the next one once the agent chose that.
 #[tokio::test]
 #[ignore = "needs the bench stack: scripts/e2e.sh"]
 async fn what_an_agent_typed_into_a_labelled_field_is_its_value_and_a_password_never_shows() {
@@ -1306,26 +1307,169 @@ async fn what_an_agent_typed_into_a_labelled_field_is_its_value_and_a_password_n
     let text = json!({"pid": pid, "window_id": window, "element_token": token, "text": "Easi field proof"});
     let typed = admin.agent(&session, "type_text", text).await.expect("an answer");
     assert_ne!(typed["isError"], true, "{typed}");
-    let read = common::until!(40, Duration::from_millis(250), {
+    let now = common::until!(40, Duration::from_millis(250), {
         read("both").await.filter(|read| {
             row(read, "entry", "Customer name").is_some_and(|row| row.contains("value=\"Easi field proof\""))
         })
     });
-    let Some(read) = read else {
+    let Some(now) = now else {
         panic!("the typed text never became the field's value: {}", common::page_text(&admin, &session).await);
     };
-    let text = read["structuredContent"]["tree_markdown"].as_str().unwrap();
+    let text = now["structuredContent"]["tree_markdown"].as_str().unwrap();
     // The text area's two lines on its one row, each line break written as JSON writes it; its value as it is.
-    let note = row(&read, "entry", "Delivery note").unwrap_or_else(|| panic!("no row for the text area: {text}"));
+    let note = row(&now, "entry", "Delivery note").unwrap_or_else(|| panic!("no row for the text area: {text}"));
     assert!(note.contains(r#"value="Leave it\nat the door""#), "{note}");
-    let elements = read["structuredContent"]["elements"].as_array().expect("its elements");
+    let elements = now["structuredContent"]["elements"].as_array().expect("its elements");
     let value =
         |label: &str| elements.iter().find(|e| e["role"] == "entry" && e["label"] == label).map(|e| e["value"].clone());
     assert_eq!(value("Customer name"), Some(json!("Easi field proof")), "{elements:?}");
     assert_eq!(value("Delivery note"), Some(json!("Leave it\nat the door")), "{elements:?}");
+    // The option the page selected, and the one after it once Down was pressed in the list, in both forms.
+    let holds = |read: &Value, option: &str| {
+        let elements = read["structuredContent"]["elements"].as_array();
+        let list = elements.and_then(|all| all.iter().find(|e| e["role"] == "combo box" && e["label"] == "Box size"));
+        row(read, "combo box", "Box size").is_some_and(|row| row.contains(&format!("value=\"{option}\"")))
+            && list.is_some_and(|list| list["value"] == option)
+    };
+    assert!(holds(&now, "Medium box"), "{now}");
+    let size = row(&now, "combo box", "Box size").unwrap();
+    let index = size.split_once('[').unwrap().1.split_once(']').unwrap().0.to_owned();
+    let token = format!("{}:{index}", now["structuredContent"]["snapshot_id"].as_str().unwrap());
+    let down = json!({"pid": pid, "window_id": window, "element_token": token, "key": "down"});
+    let pressed = admin.agent(&session, "press_key", down).await.expect("an answer");
+    assert_ne!(pressed["isError"], true, "{pressed}");
+    let chosen =
+        common::until!(40, Duration::from_millis(250), read("both").await.filter(|read| holds(read, "Large box")));
+    assert!(chosen.is_some(), "the next option never became the value");
     // The password field is in the same read, and its text nowhere.
     assert!(text.lines().any(|line| line.contains("] password text ")), "no row for the password field: {text}");
-    assert!(!read.to_string().contains("hunter2-never-shown"), "a password in a read: {read}");
+    assert!(!now.to_string().contains("hunter2-never-shown"), "a password in a read: {now}");
+    admin.stop(&session).await;
+}
+
+/// While the browser has two windows, the keyboard goes to the one shown, for a call that names it by its `window_id` or
+/// by an element of it, and a call for the other is refused with nothing pressed. A window that opens in the middle of a
+/// text ends the text and gets none of it, and the number of a window that closed stays its own.
+#[tokio::test]
+#[ignore = "needs the bench stack: scripts/e2e.sh"]
+async fn with_two_windows_the_keyboard_goes_to_the_one_shown_and_only_for_a_call_that_names_it() {
+    let admin = Admin::login().await;
+    let session = admin.create("https://fixture.bench/windows.html").await;
+    admin.wait_title(&session, "Main window").await;
+    let (pid, main) = admin.wait_windows(&session, "the page's window", common::first_window).await;
+    // The fields' rows and their tokens, of one read, which shows the fields of both windows.
+    let fields = async |names: &[&str]| {
+        let found = common::until!(40, Duration::from_millis(250), {
+            let state = json!({"pid": pid, "window_id": main});
+            let read = admin.agent(&session, "get_window_state", state).await.unwrap_or_default();
+            let read = &read["structuredContent"];
+            let field = |name: &&str| {
+                let tree = read["tree_markdown"].as_str()?;
+                let row = tree.lines().find(|line| line.contains(&format!("] entry \"{name}\"")))?;
+                let index = row.split_once('[')?.1.split_once(']')?.0;
+                Some((row.to_owned(), format!("{}:{index}", read["snapshot_id"].as_str()?)))
+            };
+            names.iter().map(field).collect::<Option<Vec<_>>>()
+        });
+        found.unwrap_or_else(|| panic!("no fields {names:?}"))
+    };
+    let field = async |name: &str| fields(&[name]).await.remove(0);
+    // Waits for the lines where the pages list the keys pressed on them, as they say them whole.
+    let pressed = async |lines: &[&str]| {
+        let mut tree = String::new();
+        let said = common::until!(20, Duration::from_millis(250), {
+            let read = admin.agent(&session, "get_window_state", json!({"pid": pid, "window_id": main})).await;
+            tree = read.unwrap_or_default()["structuredContent"]["tree_markdown"].as_str().unwrap_or("").to_owned();
+            lines.iter().all(|line| tree.contains(&format!("static = \"{line}\""))).then_some(())
+        });
+        assert!(said.is_some(), "not {lines:?}: {tree}");
+    };
+    let call = async |tool: &str, mut target: Value, what: Value| {
+        target["pid"] = json!(pid);
+        target.as_object_mut().unwrap().extend(what.as_object().unwrap().clone());
+        admin.agent(&session, tool, target).await.expect("an answer")
+    };
+    let popup = async || {
+        let listed = |windows: &[Value]| {
+            let popup = windows.iter().find(|w| w["title"].as_str().is_some_and(|t| t.starts_with("Popup window")))?;
+            popup["window_id"].as_u64()
+        };
+        admin.wait_windows(&session, "the second window", listed).await
+    };
+
+    // The page opens a window at the word "open", in the middle of the text.
+    let (_, token) = field("Main field").await;
+    let text = format!("please open {}", "and go on ".repeat(8));
+    let cut = call("type_text", json!({"element_token": token}), json!({"text": text})).await;
+    assert!(cut["isError"] == true && cut.to_string().contains("target-changed"), "{cut}");
+    let second = popup().await;
+    assert!(!field("Popup field").await.0.contains("value="), "the window that opened got some of the text");
+    let held = field("Main field").await.0;
+    assert!(held.contains("value=\"please open"), "{held}");
+
+    // The window shown, by its number and by its field, with what the driver types itself and what the admin does.
+    let shown = || json!({"window_id": second});
+    for (tool, what) in [
+        ("type_text", json!({"text": "front"})),
+        ("type_text", json!({"text": " olá"})),
+        ("press_key", json!({"key": "home"})),
+        ("press_key", json!({"key": "delete"})),
+        ("hotkey", json!({"keys": ["ctrl", "b"]})),
+    ] {
+        let done = call(tool, shown(), what).await;
+        assert_ne!(done["isError"], true, "{tool}: {done}");
+    }
+    let both = fields(&["Popup field", "Main field"]).await;
+    let (token, main_token) = (&both[0].1, &both[1].1);
+    let done = call("press_key", json!({"element_token": token}), json!({"key": "end"})).await;
+    assert_ne!(done["isError"], true, "{done}");
+    let done = call("type_text", json!({"element_token": token}), json!({"text": "!"})).await;
+    assert_ne!(done["isError"], true, "{done}");
+
+    // The window under it, by either; the one shown by an element of the other, and the other way round; and neither.
+    for (target, refusal) in [
+        (json!({"window_id": main}), "window-not-shown"),
+        (json!({"element_token": main_token}), "window-not-shown"),
+        (json!({"window_id": main, "element_token": token}), "the element is in window"),
+        (json!({"window_id": second, "element_token": main_token}), "conflicting_element_target"),
+        (json!({}), "window_id"),
+    ] {
+        for (tool, what) in [
+            ("type_text", json!({"text": "behind"})),
+            ("type_text", json!({"text": "atrás"})),
+            ("press_key", json!({"key": "f9"})),
+            ("hotkey", json!({"keys": ["ctrl", "i"]})),
+        ] {
+            let refused = call(tool, target.clone(), what).await;
+            let said = refused.to_string();
+            assert!(refused["isError"] == true && said.contains(refusal), "{tool} {target}: {refused}");
+        }
+    }
+    let refused = call("press_key", json!({"window_id": main}), json!({"key": "f9"})).await.to_string();
+    assert!(refused.contains("window-not-shown") && refused.contains("close_window"), "{refused}");
+    let typed = common::until!(20, Duration::from_millis(250), {
+        field("Popup field").await.0.contains("value=\"ront olá!\"").then_some(())
+    });
+    assert!(typed.is_some(), "{}", field("Popup field").await.0);
+    assert_eq!(
+        field("Main field").await.0.split_once("value=").unwrap().1,
+        held.split_once("value=").unwrap().1,
+        "the window under it changed"
+    );
+    pressed(&["Popup keys: Home Delete Control Control+b End Shift", "Main keys:"]).await;
+
+    // Closed, neither its number nor a field of it names another window; the one left takes the keyboard again.
+    let (_, token) = field("Popup field").await;
+    let closed = admin.agent(&session, "close_window", json!({})).await.expect("an answer");
+    assert_ne!(closed["isError"], true, "{closed}");
+    admin.wait_windows(&session, "the page's window alone", |w| (w.len() == 1).then_some(())).await;
+    for target in [json!({"element_token": token}), shown()] {
+        let refused = call("press_key", target, json!({"key": "f9"})).await;
+        assert_eq!(refused["isError"], true, "{refused}");
+    }
+    let done = call("press_key", json!({"window_id": main}), json!({"key": "end"})).await;
+    assert_ne!(done["isError"], true, "{done}");
+    pressed(&["Main keys: End"]).await;
     admin.stop(&session).await;
 }
 

@@ -381,7 +381,7 @@ Browser-Image enthält kein Google Chrome, das jede Installation selbst hinzufü
 mitliefert.
 
 Der Treiber des Agenten ist der [Cua Driver](https://github.com/trycua/cua) (MIT), aus dem Quellcode seiner offiziellen
-Version in einem festgelegten Commit gebaut, mit drei Änderungen:
+Version in einem festgelegten Commit gebaut, mit sechs Änderungen, darunter
 [`scripts/patches/cua-driver-occlusion.patch`](../../scripts/patches/cua-driver-occlusion.patch), mit der eine dichte
 Seite etwa fünfzehnmal schneller gelesen wird als mit der offiziellen Version (ihr erster Teil, wie ein Agent ihn
 anfragt; die ganze Seite sechs- bis zehnmal), Element für Element gleich

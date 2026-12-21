@@ -3463,7 +3463,7 @@ index c1c30c6cac..7eaf1792a3 100644
      async fn element_tokens_resolve_only_in_the_runtime_that_published_them() {
          let pid = 8_675_309;
 diff --git a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
-index c0e25c3030..07f0790e88 100644
+index 5ac076314a..903f2ed13b 100644
 --- a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
 +++ b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
 @@ -686,7 +686,14 @@ mod editable_text_value_tests {

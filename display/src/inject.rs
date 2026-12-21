@@ -6,8 +6,9 @@
 //! Process tokens (`pid:N`, `root:N`, `q N`, `g N`, `f N`) come from the agent's PID namespace, which the compositor
 //! does not share, so it cannot read the browser's credentials in that namespace. Its identity check is instead the
 //! socket: every toplevel belongs to a client of the browser socket, whose uid the kernel attested. A token resolves
-//! only while exactly one browser toplevel is mapped, and the first PID the agent names is bound for the life of
-//! that toplevel; a later different PID is refused as unknown until another toplevel (a relaunched browser) shows.
+//! only while exactly one browser toplevel is mapped, or while the one shown is the one it also names by the number `v`
+//! gave for it (`root:N:W`). The first PID the agent names is bound for the life of that toplevel; a later different PID
+//! is refused as unknown until another toplevel (a relaunched browser) shows.
 
 use display_protocol::keys;
 use std::cell::{Cell, RefCell};
@@ -253,17 +254,40 @@ fn parse_pid(text: &str) -> Option<u32> {
     text.parse::<u32>().ok().filter(|&pid| pid > 0)
 }
 
-/// Resolves a PID the agent names against the browser toplevel, binding the first one it names. A PID names no window
-/// (the driver drops the window it means), so input targeted by PID is refused while more than one window is shown:
-/// it could reach another window than the agent's. Desktop-scope input still goes to the window shown.
-fn resolve_pid(state: &mut State, pid: u32) -> Result<(), &'static str> {
-    let mapped = state.toplevels.iter().filter(|t| state.scene.is_mapped(t.surface.wl_surface())).count();
-    if mapped > 1 {
-        return Err("ambiguous-pid");
-    }
+/// How many browser windows are mapped, of which the top one is shown.
+fn mapped(state: &State) -> usize {
+    state.toplevels.iter().filter(|t| state.scene.is_mapped(t.surface.wl_surface())).count()
+}
+
+/// Resolves a PID the agent names against the browser toplevel, binding the first one it names. Every window of the
+/// browser shares its PID, so while more than one is mapped input targeted by PID is refused unless it also names, by
+/// its number (see [`Toplevel::id`]), the one shown: it could reach another window than the agent's. Desktop-scope
+/// input goes to the window shown.
+///
+/// [`Toplevel::id`]: crate::state::Toplevel::id
+fn resolve_pid(state: &mut State, pid: u32, window: Option<u32>) -> Result<(), &'static str> {
     let Some(top) = state.browser_toplevel() else { return Err("unknown-pid") };
+    names(top.id, mapped(state), window)?;
     let surface = top.surface.wl_surface().clone();
     bind(&mut state.inject_binding, pid, surface)
+}
+
+/// Whether a line that names `window`, or none, means the window `shown`, the top one of `mapped`.
+fn names(shown: u32, mapped: usize, window: Option<u32>) -> Result<(), &'static str> {
+    match window {
+        Some(window) if window == shown => Ok(()),
+        Some(_) => Err("window-not-shown"),
+        None if mapped > 1 => Err("ambiguous-pid"),
+        None => Ok(()),
+    }
+}
+
+/// The PID of a target, and the number of the window it names with it, if it does (`7`, `7:3`).
+fn parse_target(text: &str) -> Option<(u32, Option<u32>)> {
+    match text.split_once(':') {
+        Some((pid, window)) => Some((parse_pid(pid)?, Some(parse_pid(window)?))),
+        None => Some((parse_pid(text)?, None)),
+    }
 }
 
 /// The toplevel shown, which a line's text is for once its target resolved to it, while the keyboard's focus is its
@@ -280,21 +304,20 @@ fn keyboard_target(state: &State) -> Option<WlSurface> {
 /// a `u` consumes it.
 pub type Pending = (u32, (WlSurface, wayland_server::Client));
 
-/// The toplevel shown, with its client, alone: what a PID resolves to (see [`resolve_pid`]).
-fn shown_alone(state: &State) -> Option<(WlSurface, wayland_server::Client)> {
-    let mapped = state.toplevels.iter().filter(|t| state.scene.is_mapped(t.surface.wl_surface())).count();
-    let toplevel = state.browser_toplevel().filter(|_| mapped == 1)?.surface.wl_surface().clone();
+/// The toplevel shown, with its client: what a target resolved to (see [`resolve_pid`]).
+fn shown_client(state: &State) -> Option<(WlSurface, wayland_server::Client)> {
+    let toplevel = shown(state)?;
     let client = toplevel.client()?;
     Some((toplevel, client))
 }
 
 /// Checks the target of a `u` line, and consumes it: the PID of the empty `t` just before it, whose toplevel and client
-/// must still be the ones shown, alone. It binds nothing, so a window that replaced that toplevel in between is
-/// refused, whatever was bound since.
+/// must still be the ones shown. It binds nothing, so a window that replaced that toplevel in between, or opened over
+/// it, is refused, whatever was bound since.
 fn held_target(state: &mut State, target: &str) -> Result<(), &'static str> {
     let pid = target.strip_prefix("root:").or_else(|| target.strip_prefix("pid:")).and_then(parse_pid);
     let Some(pid) = pid else { return Err("bad-args") };
-    let shown = shown_alone(state);
+    let shown = shown_client(state);
     claim(&mut state.pending_text, pid, shown.as_ref())
 }
 
@@ -319,13 +342,13 @@ fn bind<S: PartialEq>(binding: &mut Option<(u32, S)>, pid: u32, surface: S) -> R
 }
 
 fn resolve_target(state: &mut State, target: &str) -> Result<(), String> {
-    if let Some(pid) = target.strip_prefix("root:") {
-        let pid = parse_pid(pid).ok_or_else(|| err("bad-root-pid"))?;
-        return resolve_pid(state, pid).map_err(|e| err(&e.replace("pid", "root-pid")));
+    if let Some(target) = target.strip_prefix("root:") {
+        let (pid, window) = parse_target(target).ok_or_else(|| err("bad-root-pid"))?;
+        return resolve_pid(state, pid, window).map_err(|e| err(&e.replace("pid", "root-pid")));
     }
-    if let Some(pid) = target.strip_prefix("pid:") {
-        let pid = parse_pid(pid).ok_or_else(|| err("bad-pid"))?;
-        return resolve_pid(state, pid).map_err(err);
+    if let Some(target) = target.strip_prefix("pid:") {
+        let (pid, window) = parse_target(target).ok_or_else(|| err("bad-pid"))?;
+        return resolve_pid(state, pid, window).map_err(err);
     }
     let mapped: Vec<&str> = state
         .toplevels
@@ -401,14 +424,14 @@ fn handle_line(state: &mut State, line: &str) -> String {
     match (command, words.len()) {
         ("q", 2) => {
             let Some(pid) = parse_pid(words[1]) else { return err("bad-args") };
-            return match resolve_pid(state, pid) {
+            return match resolve_pid(state, pid, None) {
                 Ok(()) => format!("state {pid} foreground"),
                 Err(_) => "state 0 not_found".to_owned(),
             };
         }
         ("g", 2) => {
             let Some(pid) = parse_pid(words[1]) else { return err("bad-args") };
-            if let Err(e) = resolve_pid(state, pid) {
+            if let Err(e) = resolve_pid(state, pid, None) {
                 return err(if e == "unknown-pid" { "target-not-found" } else { e });
             }
             let Some(top) = state.browser_toplevel() else { return err("target-not-found") };
@@ -419,9 +442,16 @@ fn handle_line(state: &mut State, line: &str) -> String {
         // number for it and its size by its accessible title, which Chrome changes while a tab plays sound or after its
         // page crashed, and lists the window with none of them then.
         ("w", 1) => {
-            let mapped = state.toplevels.iter().filter(|t| state.scene.is_mapped(t.surface.wl_surface())).count();
             let shown = state.browser_toplevel().map(|top| (top.id, crate::shell::toplevel_size(top)));
-            return window_line(state.files.browser, mapped, shown);
+            return window_line(state.files.browser, mapped(state), shown);
+        }
+        // How many windows are mapped, and the number of the one shown, for a line of the driver's to name (see
+        // `resolve_pid`): the driver checks in between that the browser holds the window its call names for the active
+        // one, so it is told whether the browser has taken in that this one is.
+        ("v", 1) => {
+            let Some(top) = state.browser_toplevel() else { return err("no-window") };
+            let said = if crate::shell::knows_active(top) { "shown" } else { "changing" };
+            return format!("{said} {} {}", mapped(state), top.id);
         }
         _ => {}
     }
@@ -453,7 +483,7 @@ fn handle_line(state: &mut State, line: &str) -> String {
     match command {
         "f" if words.len() == 2 => {
             let Some(pid) = parse_pid(words[1]) else { return err("bad-args") };
-            match resolve_pid(state, pid) {
+            match resolve_pid(state, pid, None) {
                 Ok(()) => "ok".to_owned(),
                 Err(e) => err(e),
             }
@@ -639,8 +669,8 @@ fn handle_line(state: &mut State, line: &str) -> String {
             play(state, notch)
         }
         "t" if words.len() == 2 => {
-            let pid = words[1].strip_prefix("root:").or_else(|| words[1].strip_prefix("pid:")).and_then(parse_pid);
-            state.pending_text = pid.zip(shown_alone(state));
+            let target = words[1].strip_prefix("root:").or_else(|| words[1].strip_prefix("pid:"));
+            state.pending_text = target.and_then(parse_target).map(|(pid, _)| pid).zip(shown_client(state));
             "ok".to_owned()
         }
         "t" if words.len() == 3 => {
@@ -671,7 +701,7 @@ fn handle_line(state: &mut State, line: &str) -> String {
         },
         "k" if words.len() == 3 => {
             let Some(code) = named_key(words[2]) else { return err("unknown-key") };
-            input::agent_keys(state, true);
+            input::agent_chord(state);
             play(state, pace::chord(&[], code, &mut Dice::new()))
         }
         "h" if words.len() == 4 => {
@@ -693,7 +723,7 @@ fn handle_line(state: &mut State, line: &str) -> String {
                 _ => None,
             });
             let Some(key) = key else { return err("unknown-hotkey") };
-            input::agent_keys(state, true);
+            input::agent_chord(state);
             play(state, pace::chord(&modifiers, key, &mut Dice::new()))
         }
         // The window shown asked to close, as its close button would (the admin's `close_window`): it names no PID, so
@@ -859,6 +889,21 @@ mod tests {
     }
 
     #[test]
+    fn several_windows_take_a_line_only_by_the_number_of_the_one_shown() {
+        assert_eq!(names(3, 1, None), Ok(()));
+        assert_eq!(names(3, 2, None), Err("ambiguous-pid"));
+        assert_eq!(names(3, 2, Some(3)), Ok(()));
+        assert_eq!(names(3, 2, Some(2)), Err("window-not-shown"));
+        // The window named is gone, whatever is left.
+        assert_eq!(names(3, 1, Some(2)), Err("window-not-shown"));
+        assert_eq!(parse_target("7"), Some((7, None)));
+        assert_eq!(parse_target("7:3"), Some((7, Some(3))));
+        for bad in ["", "0", "7:", "7:0", ":3", "7:3:1", "7:x"] {
+            assert_eq!(parse_target(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
     fn a_pid_stays_bound_to_its_toplevel_and_a_new_toplevel_takes_a_new_pid() {
         let mut binding = None;
         assert_eq!(bind(&mut binding, 10, "first"), Ok(()));
@@ -882,7 +927,7 @@ mod tests {
         let mut pending = Some((7, "A"));
         assert_eq!(claim(&mut pending, 7, Some(&"A")), Ok(()));
         assert_eq!(claim(&mut pending, 7, Some(&"A")), Err("target-changed"));
-        // Another PID, or nothing shown alone.
+        // Another PID, or nothing shown.
         assert_eq!(claim(&mut Some((7, "A")), 8, Some(&"A")), Err("target-changed"));
         assert_eq!(claim(&mut Some((7, "A")), 7, None), Err("target-changed"));
     }

@@ -357,7 +357,7 @@ AV1로만 인코딩하며, H.264 인코더는 선택해서 켜는 빌드 기능�
 커밋이 소스 코드입니다. 브라우저 이미지에는 Google Chrome이 들어 있지 않으며, 각 설치가 직접 추가합니다. 각 이미지는
 `/usr/share/doc/easi.run`에 이 라이선스, 소스가 있는 곳, 함께 담긴 것들의 라이선스와 고지 문구를 담고 있습니다.
 
-에이전트의 드라이버는 [Cua Driver](https://github.com/trycua/cua)(MIT)입니다. 공식 릴리스의 소스를 고정된 커밋에서 가져와 세 가지를 바꿔 빌드합니다. 첫째,
+에이전트의 드라이버는 [Cua Driver](https://github.com/trycua/cua)(MIT)입니다. 공식 릴리스의 소스를 고정된 커밋에서 가져와 여섯 가지를 바꿔 빌드합니다. 그중 첫째,
 [`scripts/patches/cua-driver-occlusion.patch`](../../scripts/patches/cua-driver-occlusion.patch)로 요소가 많은 페이지를 공식 릴리스보다 약
 15배 빠르게(에이전트가 처음 받는 부분 기준, 페이지 전체는 6~10배), 요소 하나하나 같은 결과로 읽습니다([벤치마크](../benchmark.md#agent-page-reads)). 둘째,
 [`scripts/patches/cua-driver-active-tab.patch`](../../scripts/patches/cua-driver-active-tab.patch)로 탭 제목으로 알 수 없을 때, 제목

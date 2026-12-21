@@ -15,7 +15,7 @@ ARG BROWSER_BASE=browser-base
 # (scripts/driver.sh), so that no other build compiles it again. CUA_DRIVER names what the agent image takes it from:
 # that image by digest, or the `driver` stage, which builds it here (`--build-arg CUA_DRIVER=driver`). Its recipe is
 # the version and commit below and the patches in scripts/patches; the agent image refuses a driver built from another.
-ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.77.0-ea6ca39d49e3-33dfdd12c650@sha256:0e683a8feacfceb4f71995fb45050661d4e6c3cd775bece2b0aa8fbc5a8a6494
+ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.77.0-ea6ca39d49e3-a350d87fa755@sha256:17d3958a25ddb3e2de8ca49196091138e76d7cd5d7b71a7e409cd70779ac8646
 ARG CUA_DRIVER_VERSION=0.77.0
 ARG CUA_DRIVER_COMMIT=ea6ca39d49e3337f21ac71e08587926f2393f55d
 
@@ -141,17 +141,21 @@ ENTRYPOINT ["/usr/local/bin/admin"]
 # - cua-driver-editable-value.patch: a window read gives a labelled text field of a page (an input, a text area, the
 #   address bar) what it holds as its value, which Chrome says through the field's text and editable state rather than
 #   the editable-text interface the release looks for (trycua/cua#8517, kept to text fields, and a text area's lines
-#   kept on its row); a password field's text is never shown;
+#   kept on its row), and a closed list of options the one chosen; a password field's text is never shown;
 # - cua-driver-pacing.patch: the page tools' trusted input comes at a person's pace, as a page measures it: the pointer
 #   travels to where it clicks, hovers, scrolls or drags along an eased, slightly curved path, a button stays down for
 #   a moment, a wheel turns in notches, and a text of up to 120 characters is typed key by key (its physical key and
 #   code, Shift around a capital, a typist's uneven pauses) in either `browser_type` mode, `insert_text` inserting a
 #   text with a line break whole and at once what twelve seconds did not type, where the release presses and releases
-#   in the same millisecond where the pointer never was and inserts a text at once.
+#   in the same millisecond where the pointer never was and inserts a text at once;
 # - cua-driver-pointer-click.patch: a click by element asks the display to make it with the pointer, which it does when
 #   the page shown says the element is on top (the display's `l` line), where the release makes the element's accessible
 #   action, a click no pointer made; and an injection line is waited for 20 seconds, as the display plays it at a
-#   person's pace, where the release waits 5.
+#   person's pace, where the release waits 5;
+# - cua-driver-window-keyboard.patch: while the browser has several windows, a keyboard call goes to the one shown when it
+#   names it (by its number or an element of it), which the driver checks with the display (its `v` line) and with the
+#   browser's accessibility, where the release names the process alone, which the display refuses; a window's number stays
+#   its own once another closed; and the display's navigation keys are no longer refused by the driver.
 # The source is the release's tag by its commit, which names every byte fetched, and of it only the driver's
 # workspace and what its build reads beside it.
 FROM docker.io/library/rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS driver-build

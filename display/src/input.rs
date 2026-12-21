@@ -520,6 +520,9 @@ pub struct Typing {
     /// The window the agent's text is for, while it is typed: its toplevel and that toplevel's client. Each slice goes
     /// only while that toplevel is the one shown and the keyboard's focus is its client's (a popup of it included).
     target: Option<(WlSurface, wayland_server::Client)>,
+    /// Whether another toplevel showed since the agent's line under way began (see [`let_go`]): the line ends there, even
+    /// when its own shows again.
+    pub cut: bool,
     /// Since when an agent's line runs whose keys the browser has not been asked about yet, and whether any of them
     /// is one the browser itself may act on (see [`agent_keys`]).
     agent_keys: Option<(Instant, bool)>,
@@ -576,6 +579,13 @@ pub fn played(state: &mut State, done: Result<(), &'static str>) {
 pub fn agent_keys(state: &mut State, browser: bool) {
     let (_, strict) = state.typing.agent_keys.get_or_insert_with(|| (Instant::now(), false));
     *strict |= browser;
+}
+
+/// An agent's named key or shortcut begins, for the toplevel shown now alone.
+pub fn agent_chord(state: &mut State) {
+    state.hand.target = crate::inject::shown(state);
+    state.typing.cut = false;
+    agent_keys(state, true);
 }
 
 /// Starts the wait for the browser to have handled the agent's keys, once they are all in: what waits for typed text
@@ -718,6 +728,7 @@ pub fn type_text_into(state: &mut State, text: &str, target: WlSurface) {
 /// none is typed while the agent's earlier text is (each injection line waits for the text before it).
 fn hold_target(state: &mut State, target: WlSurface) {
     state.typing.target = target.client().map(|client| (target, client));
+    state.typing.cut = false;
     state.typing.rested = Duration::ZERO;
 }
 
@@ -726,7 +737,21 @@ pub fn target_kept(state: &State) -> bool {
     let Some((toplevel, client)) = &state.typing.target else { return true };
     let shown = state.browser_toplevel().map(|top| top.surface.wl_surface());
     let focus = state.seat.get_keyboard().and_then(|keyboard| keyboard.current_focus()).and_then(|f| f.client());
-    kept((toplevel, client), shown, focus.as_ref())
+    !state.typing.cut && kept((toplevel, client), shown, focus.as_ref())
+}
+
+/// `shown` is about to take the keyboard: when the agent's line under way is for another toplevel, the keys it holds are
+/// let go while that one still has it, and its next key ends it.
+pub fn let_go(state: &mut State, shown: Option<&WlSurface>) {
+    let keys = state.typing.acts.iter().any(|(_, act)| matches!(act, Act::Key(..)));
+    let text = state.typing.target.as_ref().map(|(toplevel, _)| toplevel);
+    if text.or(state.hand.target.as_ref().filter(|_| keys)).is_none_or(|target| Some(target) == shown) {
+        return;
+    }
+    state.typing.cut = true;
+    if let Some(keyboard) = state.seat.get_keyboard() {
+        keyboard.release_source(state, smithay::input::keyboard::KeyboardSource::MAIN);
+    }
 }
 
 /// Whether a target (its toplevel and client) is the toplevel `shown` and holds the keyboard's `focus`.
@@ -901,9 +926,9 @@ fn strike(state: &mut State) -> Result<(), &'static str> {
         let stroke = state.typing.striking;
         let code = if let Some(Stroke::Ascii((code, _))) = stroke { code } else { SPARE_KEY };
         match beat {
-            Beat::Shift(pressed) => key(state, SHIFT, pressed),
+            Beat::Shift(false) => key(state, SHIFT, false),
             Beat::Up => key(state, code, false),
-            Beat::Down if !target_kept(state) => {
+            Beat::Shift(true) | Beat::Down if !target_kept(state) => {
                 let shifted = state.typing.beats.iter().any(|(_, beat)| *beat == Beat::Shift(false));
                 tracing::warn!("dropped the agent's text: its window lost the keyboard");
                 state.typing.strokes.clear();
@@ -913,6 +938,7 @@ fn strike(state: &mut State) -> Result<(), &'static str> {
                 }
                 return Err("target-changed");
             }
+            Beat::Shift(true) => key(state, SHIFT, true),
             Beat::Down => match stroke {
                 Some(Stroke::Spare(c)) if spare_key(state, c).is_none() => {}
                 _ => key(state, code, true),

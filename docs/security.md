@@ -431,7 +431,10 @@ person does (`cdp` and `inspect` unit tests,
 
 While the browser shows more than one window (a page's popup, a site's app window), the display refuses the driver's
 PID-targeted input: every window shares the browser's PID, so a key could reach another window than the one the agent
-meant (`display/src/inject.rs`). `close_window` (`admin/src/windows.rs`) is the way out: the display asks the window
+meant (`display/src/inject.rs`). Only a line that also names the window shown, by the display's own number for it, is
+taken, and the driver sends one only for a call that names that very window (the keyboard while the browser has several
+windows, in [agent compatibility](agent-compatibility.md)). To reach a window under it, the agent closes the one shown
+with `close_window` (`admin/src/windows.rs`): the display asks the window
 shown to close, as its close button would (its `x` line), naming no PID; it is refused while a person holds control, ends
 nothing but that window, and the last one closing has the launcher open the browser again at the session's first page.
 
@@ -498,9 +501,10 @@ removed, so nothing attached changes the profile after it is saved
 client reaching Chrome, and the port closing with the session).
 
 Chrome's windows (a person's `Ctrl+N`, a page's popup after a click) stack maximized, the newest on top and focused,
-and closing one returns to the one below. The driver's input by PID names no window, so it is refused while more than
-one window is shown (`control::a_new_window_shows_on_top_and_closing_it_returns_to_the_page`); desktop-scope input
-reaches the window shown.
+and closing one returns to the one below. The driver's input for another window than the one shown is refused
+(`control::a_new_window_shows_on_top_and_closing_it_returns_to_the_page`,
+`agents::with_two_windows_the_keyboard_goes_to_the_one_shown_and_only_for_a_call_that_names_it`); desktop-scope clicks
+and scrolls reach the window shown, and desktop-scope keys only the browser's one window.
 
 **Viewers.** Input is accepted only from the lease holder's connection at the current epoch. The admin and the display
 each enforce this independently. A watcher's input, a stale epoch, and an unknown message are refused or close the

@@ -131,7 +131,7 @@ pub struct Hand {
     wheel: Option<(Instant, Instant)>,
     /// How many times the launcher was asked whether a click would land on its element.
     aims: u32,
-    /// The toplevel shown when the line under way was aimed (see [`Onto::Shown`]).
+    /// The toplevel shown when the line under way was aimed (see [`Onto::Shown`]), or its first key went.
     pub target: Option<WlSurface>,
     /// When a person asked for control of what the agent was doing.
     stopped: Option<Instant>,
@@ -401,6 +401,10 @@ fn perform(state: &mut State, act: Act) -> Result<(), &'static str> {
             let now = Instant::now();
             let began = state.hand.wheel.filter(|(_, last)| now.duration_since(*last) < WHEEL_REST);
             state.hand.wheel = Some((began.map_or(now, |(began, _)| began), now));
+        }
+        // Another window came up since the line began: the rest of it is not for that one.
+        Act::Key(_, true) if state.typing.cut || crate::inject::shown(state) != state.hand.target => {
+            return Err("target-changed");
         }
         Act::Key(code, pressed) => input::key(state, code, pressed),
     }

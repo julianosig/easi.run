@@ -1,9 +1,8 @@
 //! `close_window`: the agent closes the browser window shown, as that window's close button would. While Chrome has more
-//! than one window (a page's popup, a site's app window), the display refuses the driver's keyboard: its tools name a
-//! PID, which every window of the browser shares, so a key could reach another window than the one meant (see the
-//! display's `inject.rs`). Closing the window shown names none, so nothing is ambiguous, and once one window is left the
-//! keyboard works again. Like the desktop tools, it takes its turn after the agent's call before it (and may be busy),
-//! and does nothing while a person holds control.
+//! than one window (a page's popup, a site's app window), the keyboard reaches only the one shown, and only for a call
+//! that names it (see the display's `inject.rs`): closing it is how the agent gets to type in the one under it. Like the
+//! desktop tools, it takes its turn after the agent's call before it (and may be busy), and does nothing while a person
+//! holds control.
 
 use std::sync::LazyLock;
 
@@ -15,12 +14,14 @@ use crate::service::Called;
 pub const NAME: &str = "close_window";
 
 /// What a driver's refusal says when the keyboard was refused for several windows, or for no window known in front.
-const REFUSALS: [&str; 3] = ["ambiguous-root-pid", "ambiguous-pid", "no verified foreground target"];
+const REFUSALS: [&str; 4] =
+    ["window-not-shown", "ambiguous-root-pid", "ambiguous-pid", "no verified foreground target"];
 
 /// What the agent is told beside such a refusal.
-pub const HINT: &str = "If the browser has more than one window open (a popup, an app window), its keyboard is refused \
-    until one is left: close_window closes the window shown on the screen, as its close button would; read the screen \
-    again after it.";
+pub const HINT: &str = "If the browser has more than one window open (a popup, an app window), keys reach only the \
+    window shown on the screen, and only when the call names it: pass its pid and window_id from list_windows, or an \
+    element_token of it. To type in a window under it, close_window closes the window shown, as its close button \
+    would; read the screen again after it.";
 
 pub fn known(name: &str) -> bool {
     name == NAME
@@ -32,7 +33,7 @@ static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         "description": "Close the browser window shown on the screen (what get_desktop_state captures), as its close \
             button would; a page may ask to stay. The window under it then shows; closing the last one opens the browser \
             again at the session's first page. While the browser has more than one window (a popup, a site's app \
-            window), the keyboard tools are refused: close the windows you do not need first.",
+            window), the keyboard tools reach only the one shown, named by its pid and window_id or by an element_token.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
     })]
@@ -82,6 +83,7 @@ mod tests {
     fn a_keyboard_refused_for_several_windows_is_told_apart() {
         let refused = |text: &str| json!({"content": [{"type": "text", "text": text}], "isError": true});
         assert!(refused_for_windows(&refused("cua-compositor rejected the command: ambiguous-root-pid")));
+        assert!(refused_for_windows(&refused("window-not-shown: window 7 is not the one on the screen")));
         assert!(refused_for_windows(&refused(
             "foreground_unavailable: cua-compositor has no verified foreground target; call bring_to_front"
         )));

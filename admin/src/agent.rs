@@ -838,9 +838,9 @@ async fn ask(
 
 /// `answer`, the driver's listing of every window (asked with `whole`), or the one to give in its place. The driver
 /// places a window (its process, number and size) by its title, which Chrome's accessibility changes on an error page,
-/// among others (see [`crate::assist::unplaced`]): a listing that places none is asked again of the browser's process
+/// among others (see [`crate::assist::unplaced`]): a listing that leaves one unplaced is asked again of its process
 /// alone, which the driver lists by accessibility, with what its tools take, and that answer is given when it lists
-/// only such windows. When it does not, the listing is asked as it first was. All of it by the call's one `deadline`.
+/// as many, all such windows. When it does not, the listing is asked as it first was. All of it by the call's one `deadline`.
 ///
 /// The answer in hand is given back before the next is asked: one that waited for its share of [`ANSWERS`] while the
 /// call held another could wait behind an answer that waits for what this one holds. Nothing more is asked once a
@@ -858,7 +858,7 @@ async fn relisted(
         answer.as_ref().ok()?.0.get("result")
     }
     let unplaced = result(&answer).and_then(|listing| crate::assist::unplaced(shown, listing));
-    let Some(pid) = unplaced.filter(|_| !gate.is_blocked()) else { return Some(answer) };
+    let Some((pid, listed)) = unplaced.filter(|_| !gate.is_blocked()) else { return Some(answer) };
     drop(answer);
     // Of that process alone, with what else the caller asked of the listing.
     let mut alone = json!({"pid": pid});
@@ -868,7 +868,7 @@ async fn relisted(
         }
     }
     let answer = ask(link, gate, "list_windows", alone, deadline).await;
-    let placed = result(&answer).is_some_and(|listing| crate::assist::placed(listing, pid));
+    let placed = result(&answer).is_some_and(|listing| crate::assist::placed(listing, (pid, listed)));
     if answer.is_err() || placed {
         return Some(answer);
     }

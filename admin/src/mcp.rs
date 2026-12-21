@@ -56,8 +56,8 @@ A session keeps a limited number of browser tabs: a new tab past it closes as it
 close a tab you no longer need, then open it again. When the server is restarted (an update), a session that ran \
 starts again once the administrator's password is back, under another id: a call with the id you hold says which, or \
 that it still waits; its pages were loaded again, so read the window before going on. A tab's page that crashes (the browser reached its memory limit, \
-say) is told the same way: reload it or open another address in it. While the browser has more than one window, its keyboard is \
-refused: close_window closes the window shown.";
+say) is told the same way: reload it or open another address in it. While the browser has more than one window, its keyboard \
+reaches only the one shown, for a call that names it by its pid and window_id or an element_token: close_window closes that one.";
 
 /// Why a request is answered with a JSON-RPC error, or with no JSON-RPC at all (a token revoked mid-call).
 enum Fault {

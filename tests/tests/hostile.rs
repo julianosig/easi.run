@@ -2379,6 +2379,83 @@ fn the_keyboard_returns_to_a_window_mapped_again_at_once() {
     serves_next(&mut compositor);
 }
 
+/// With several windows, a line for the keyboard goes only to the one shown, named by the number `v` gives for it once
+/// its client knows it is the active one. A window that comes up in the middle of a text or of a shortcut gets none of
+/// it.
+#[test]
+fn with_several_windows_the_keyboard_reaches_the_one_named_while_it_shows() {
+    let mut compositor = Compositor::start_with_agent();
+    let (w, h) = OUTPUT;
+    let mut client = Client::connect(&compositor.browser_socket);
+    let _keyboard = client.keyboard();
+    let (first, _first_pool, under) = client.window_with_buffer(w, h);
+    let mut injection = injection(&compositor);
+    assert_eq!(inject(&mut injection, "v"), "err no-window");
+    client.show(&first.surface, &under, w, h).expect("a window");
+    assert_eq!(inject(&mut injection, "v"), "shown 1 1");
+    assert_eq!(inject(&mut injection, "k root:7 enter"), "ok", "alone, its PID names it");
+
+    let (second, _second_pool, over) = client.window_with_buffer(w, h);
+    client.show(&second.surface, &over, w, h).expect("a second window");
+    assert_eq!(inject(&mut injection, "v"), "changing 2 2");
+    client.ack_configure(&second.xdg_surface).expect("the second window is told it is active");
+    client.sync().expect("acknowledged");
+    assert_eq!(inject(&mut injection, "v"), "shown 2 2");
+
+    (client.app.keys, client.app.keys_on) = Default::default();
+    for (target, refusal) in [("root:7", "err ambiguous-root-pid"), ("root:7:1", "err window-not-shown")] {
+        for (command, what) in [("t", " 61"), ("t", ""), ("k", " delete"), ("h", " ctrl a")] {
+            assert_eq!(inject(&mut injection, &format!("{command} {target}{what}")), refusal, "{command}{what}");
+        }
+        assert_eq!(inject(&mut injection, "u root:7 c3a9"), "err target-changed");
+    }
+    client.sync().expect("what came");
+    assert_eq!(client.app.keys, [], "a line refused types nothing");
+
+    for line in ["t root:7:2 61", "k root:7:2 delete", "h root:7:2 ctrl a", "t root:7:2", "u root:7 c3a9"] {
+        assert_eq!(inject(&mut injection, line), "ok", "{line}");
+    }
+    client.sync().expect("the keys");
+    let front = Some(second.surface.id().protocol_id());
+    assert!(client.app.keys.len() >= 10, "{:?}", client.app.keys);
+    assert!(client.app.keys_on.iter().all(|&on| on == front), "{:?} is not {front:?}", client.app.keys_on);
+
+    // Capitals, whose Shift goes first, and a shortcut, cut at each of their first keys' events.
+    let text = format!("t root:7:2 {}", "41".repeat(40));
+    let cuts = (1..=6).map(|n| (n, text.as_str())).chain((1..=4).map(|n| (n, "h root:7:2 ctrl,shift,alt,meta a")));
+    // By a window that stays, and by one gone again before the line's next key.
+    for ((n, line), brief) in cuts.flat_map(|cut| [(cut, false), (cut, true)]) {
+        // The second window's own configures, which it need not acknowledge, are not the third's first one.
+        client.app.configure = None;
+        let (third, _third_pool, above) = client.window_with_buffer(w, h);
+        let third_id = third.surface.id().protocol_id();
+        (client.app.keys, client.app.keys_on) = Default::default();
+        injection.write_all(format!("{line}\n").as_bytes()).expect("write to the injection socket");
+        client.wait(TIMEOUT, |app| app.keys.len() >= n).expect("the line begins");
+        client.show(&third.surface, &above, w, h).expect("a window over it");
+        let close = |client: &mut Client| {
+            third.toplevel.destroy();
+            third.xdg_surface.destroy();
+            third.surface.destroy();
+            client.sync().expect("the second window shows again");
+        };
+        if brief {
+            close(&mut client);
+        }
+        assert_eq!(answer(&mut injection), "err target-changed", "{line} cut at {n}");
+        client.sync().expect("what came");
+        let (keys, on) = (&client.app.keys, &client.app.keys_on);
+        assert!(!on.contains(&Some(third_id)), "{line} cut at {n}: {keys:?} on {on:?}, not {third_id}");
+        assert_eq!(client.app.entered_held, [], "{line} cut at {n}: a key held went to the window that opened");
+        let down = |pressed| keys.iter().filter(|key| key.1 == pressed).count();
+        assert_eq!(down(true), down(false), "{line} cut at {n} left a key held: {keys:?}");
+        if !brief {
+            close(&mut client);
+        }
+    }
+    serves_next(&mut compositor);
+}
+
 /// Desktop (`e`) and targeted (`s`) wheel lines move the pointer and scroll only when a surface of the target takes
 /// input there and the pointer is free.
 #[test]

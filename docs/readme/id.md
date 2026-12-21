@@ -380,7 +380,7 @@ setiap instalasi. Masing-masing membawa, di `/usr/share/doc/easi.run`, lisensi i
 lisensi serta pemberitahuan dari apa yang dibawanya.
 
 Driver agen adalah [Cua Driver](https://github.com/trycua/cua) (MIT), dibangun dari kode sumber rilis resminya pada
-commit yang dipatok, dengan tiga perubahan:
+commit yang dipatok, dengan enam perubahan, di antaranya
 [`scripts/patches/cua-driver-occlusion.patch`](../../scripts/patches/cua-driver-occlusion.patch), yang membaca halaman
 padat sekitar lima belas kali lebih cepat daripada rilis resminya (bagian pertamanya, seperti yang diminta agen; seluruh
 halaman enam sampai sepuluh kali), dengan setiap elemen tetap sama ([benchmark](../benchmark.md#agent-page-reads)), dan

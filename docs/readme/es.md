@@ -379,7 +379,7 @@ del navegador no lleva Google Chrome, que cada instalación añade por su cuenta
 incluye.
 
 El driver del agente es el [Cua Driver](https://github.com/trycua/cua) (MIT), compilado del código fuente de su versión
-oficial en un commit fijado, con tres cambios:
+oficial en un commit fijado, con seis cambios, entre ellos
 [`scripts/patches/cua-driver-occlusion.patch`](../../scripts/patches/cua-driver-occlusion.patch), que lee una página
 densa unas quince veces más rápido que la versión oficial (su primera parte, tal como la pide un agente; la página
 entera, de seis a diez veces), elemento por elemento igual ([benchmark](../benchmark.md#agent-page-reads)), y

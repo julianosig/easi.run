@@ -373,7 +373,7 @@ Each carries, in `/usr/share/doc/easi.run`, this license, where its source is, a
 it ships.
 
 The agent's driver is the [Cua Driver](https://github.com/trycua/cua) (MIT), built from its release's source at a pinned
-commit with three changes: [`scripts/patches/cua-driver-occlusion.patch`](scripts/patches/cua-driver-occlusion.patch),
+commit with six changes, among them [`scripts/patches/cua-driver-occlusion.patch`](scripts/patches/cua-driver-occlusion.patch),
 which reads a dense page about fifteen times faster than the release (its first piece, as an agent asks it; the whole
 page six to ten times), element for element the same ([benchmark](docs/benchmark.md#agent-page-reads)), and
 [`scripts/patches/cua-driver-active-tab.patch`](scripts/patches/cua-driver-active-tab.patch), which names a window's

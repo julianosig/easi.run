@@ -1,5 +1,5 @@
 diff --git a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
-index a8164a64f7..c0e25c3030 100644
+index a8164a64f7..5ac076314a 100644
 --- a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
 +++ b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
 @@ -527,14 +527,19 @@ mod text_read_range_tests {
@@ -83,20 +83,21 @@ index a8164a64f7..c0e25c3030 100644
          assert_eq!(
              editable_text_value(false, false, None, "static label"),
              None
-@@ -2288,6 +2335,12 @@ async fn collect_visited_bounded_opts<'a>(
+@@ -2288,6 +2335,13 @@ async fn collect_visited_bounded_opts<'a>(
          };
          let focused = matches!(state_r.as_ref(), Some(Ok(s)) if s.contains(State::Focused));
          let role_lower = role.to_ascii_lowercase();
 +        // Chromium's text fields (`<input>`, `<textarea>`, the omnibox, a
-+        // `role="textbox"` editor) are `entry` nodes with State::Editable; the
-+        // paragraphs and links inside a rich editor carry the state too, and
-+        // would repeat the editor's text as values of their own.
-+        let editable_state = role_lower == "entry"
++        // `role="textbox"` editor) are `entry` nodes with State::Editable, and
++        // `combo box` ones where they suggest what to type; the paragraphs and
++        // links inside a rich editor carry the state too, and would repeat the
++        // editor's text as values of their own.
++        let editable_state = matches!(role_lower.as_str(), "entry" | "combo box")
 +            && matches!(state_r.as_ref(), Some(Ok(s)) if s.contains(State::Editable));
          // Chromium puts the Document interface on nearly every node; only a
          // document's own URI names the rendered page, so read it there alone.
          let has_document = ifaces.contains(Interface::Document)
-@@ -2402,9 +2455,11 @@ async fn collect_visited_bounded_opts<'a>(
+@@ -2402,20 +2456,26 @@ async fn collect_visited_bounded_opts<'a>(
          // and the display name of an unnamed text widget (see
          // `promote_text_content`).
          let terminal = is_terminal_role(&role_lower);
@@ -109,7 +110,14 @@ index a8164a64f7..c0e25c3030 100644
              has_value,
              value,
              text_content,
-@@ -2416,6 +2471,7 @@ async fn collect_visited_bounded_opts<'a>(
+             name,
+         );
++        if value.is_none() && role_lower == "combo box" && !editable_state {
++            value = selected_option(conn, &acc).await;
++        }
+ 
+         // AT-SPI `Description` for controls (one `Get` per actionable node,
+         // never for passive containers/labels): Qt reports tooltips there.
          let is_control = has_action
              || has_value
              || has_editable
@@ -117,7 +125,7 @@ index a8164a64f7..c0e25c3030 100644
              || (has_component && is_control_role(&role_lower));
          let mut description = String::new();
          if is_control {
-@@ -2426,7 +2482,9 @@ async fn collect_visited_bounded_opts<'a>(
+@@ -2426,7 +2486,9 @@ async fn collect_visited_bounded_opts<'a>(
          // An unnamed value/editable control: its `LABELLED_BY` relation names
          // it (GTK grids, Qt forms with buddies). One relation read plus one
          // name read, only for the controls that need it.
@@ -128,7 +136,39 @@ index a8164a64f7..c0e25c3030 100644
              if let Some(label) = labelled_by_name(conn, &acc).await {
                  name = label;
              }
-@@ -2982,7 +3040,7 @@ fn indexed_row_body(
+@@ -2730,6 +2792,31 @@ async fn labelled_by_name(
+     None
+ }
+ 
++/// The option a combo box holds, which its own text does not say: the one
++/// selected in its list, a child of it that Chromium (a `<select>`) hides from
++/// the walk while the list is closed.
++async fn selected_option(
++    conn: &AccessibilityConnection,
++    acc: &AccessibleProxy<'_>,
++) -> Option<String> {
++    let children = call(acc.get_children()).await?.ok()?;
++    let list = RawObjectRef::from_atspi(children.first()?)?;
++    let list = call(accessible_for(conn, &list)).await?.ok()?;
++    if !call(list.get_interfaces())
++        .await?
++        .ok()?
++        .contains(Interface::Selection)
++    {
++        return None;
++    }
++    let proxies = call(list.proxies()).await?.ok()?;
++    let selection = call(proxies.selection()).await?.ok()?;
++    let option = RawObjectRef::from_atspi(&call(selection.get_selected_child(0)).await?.ok()?)?;
++    let option = call(accessible_for(conn, &option)).await?.ok()?;
++    let name = call(option.name()).await?.ok()?;
++    Some(name.trim().to_owned()).filter(|name| !name.is_empty())
++}
++
+ /// Prefix of the description note an unnamed value control carries; the
+ /// element builder turns it into `unlabelled: true`.
+ pub const UNLABELLED_NOTE_PREFIX: &str = "unlabelled";
+@@ -2982,7 +3069,7 @@ fn indexed_row_body(
  ) -> String {
      let attrs = indexed_row_attrs(enabled, actions);
      let val_part = match value {

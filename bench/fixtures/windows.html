@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Main window</title>
+<style>body{margin:40px;font:18px system-ui,sans-serif}input{font:inherit;width:400px;padding:8px}button{font:inherit}</style></head>
+<body>
+<!-- Two windows of one browser, each with a field and the keys pressed in it: the button opens the second, and so does
+     the word "open" typed in the first one's field, in the middle of whatever text holds it. -->
+<label><span id="label">Main field</span> <input id="field" autofocus autocomplete="off"></label>
+<p><button id="open">Open a window</button></p>
+<p id="keys">Main keys:</p>
+<script>
+const popup = location.search === '?popup';
+const keys = document.getElementById('keys');
+const open = document.getElementById('open');
+if (popup) {
+  document.title = 'Popup window';
+  document.getElementById('label').textContent = 'Popup field';
+  keys.textContent = 'Popup keys:';
+  open.remove();
+}
+const second = () => window.open('windows.html?popup', '_blank', 'popup,width=700,height=500');
+open.addEventListener('click', second);
+let opened = popup;
+const field = document.getElementById('field');
+field.addEventListener('input', () => {
+  if (!opened && field.value.includes('open')) { opened = true; second(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key.length > 1 || e.ctrlKey) keys.textContent += ' ' + (e.ctrlKey && e.key !== 'Control' ? 'Control+' : '') + e.key;
+});
+</script>
+</body></html>

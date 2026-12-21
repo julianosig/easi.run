@@ -3,10 +3,14 @@
 </head>
 <body>
 <!-- Form fields with labels, as Chrome tells assistive technology about them: a text field and a text area say what
-     they hold through their text, not through an editable-text interface, and a password field never says it. -->
+     they hold through their text, not through an editable-text interface, a password field never says it, and a
+     `<select>` says it only by which of its options is selected, its list closed. -->
 <label>Customer name <input id="name" autofocus autocomplete="off"></label>
 <label>Delivery note <textarea id="note" autocomplete="off"></textarea></label>
 <label>Password <input id="password" type="password" autocomplete="off"></label>
+<label>Box size <select id="size"><option>Small box</option><option selected>Medium box</option><option>Large box</option></select></label>
+<label>Extras <select id="extras" multiple size="2"><option>Ribbon</option><option selected>Card</option></select></label>
+<label>City <input id="city" list="cities" autocomplete="off"><datalist id="cities"><option>Recife</datalist></label>
 <script>
 document.getElementById('note').value = 'Leave it\nat the door';
 document.getElementById('password').value = 'hunter2-never-shown';

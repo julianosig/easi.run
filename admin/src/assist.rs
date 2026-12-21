@@ -16,12 +16,9 @@
 //!   it) had no screenshot: it captures none under this display, whose windows it cannot place. The admin clicks or
 //!   scrolls at that pixel of the window (and at an element's centre when a scroll by element falls back to X11). A
 //!   window never read, read by another session, or not the one named, keeps the driver's refusal.
-//! - A navigation or editing key (`delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, and their aliases) in
-//!   `press_key` or `hotkey`, or any key of `press_key` or `hotkey` into the focused application (`scope: "desktop"`
-//!   with no process): the driver's injection client omits those six from its named-key whitelist, and into the
-//!   focused application it asks for a foreground target that only `bring_to_front` (which this installation does not
-//!   offer) sets. The admin sends the display's `k` or `h` line for that window's process, or, into the focused
-//!   application, for the browser shown alone.
+//! - A key of `press_key` or `hotkey` into the focused application (`scope: "desktop"` with no process): the driver
+//!   asks for a foreground target that only `bring_to_front` (which this installation does not offer) sets. The admin
+//!   sends the display's `k` or `h` line for the browser shown alone.
 //!
 //! Either click or scroll goes with the display's `c` or `s` line to the process the driver targets the window by,
 //! which the display delivers only while that process's window is the one shown and what is under the point is its own.
@@ -52,10 +49,7 @@ const NO_X11: &str = "X11 connection failed";
 /// read had none.
 const NO_SCREENSHOT: &str = "screenshot_context_missing";
 const NO_SCREENSHOT_IN_READ: &str = "no_screenshot";
-/// What the driver's injection client answers a key or hotkey name outside its whitelist, after focusing the target,
-/// and what it answers `press_key` or `hotkey` into the focused application without `bring_to_front`.
-const NO_INJECT_KEY: &str = "cua-compositor does not support key ";
-const NO_INJECT_HOTKEY: &str = "cua-compositor does not support hotkey key ";
+/// What the driver answers `press_key` or `hotkey` into the focused application without `bring_to_front`.
 const NO_FOREGROUND_TARGET: &str = "foreground_unavailable: cua-compositor has no verified foreground target";
 /// The path the display's own injection takes, as the driver names it in its answers.
 const PATH: &str = "wayland_cua_compositor";
@@ -239,7 +233,7 @@ impl Assist {
             }
             result = scrolled(arguments, (x, y), direction, ticks);
         } else if matches!(tool, "press_key" | "hotkey")
-            && let Some((line, answered_key)) = self.navigation_fallback(tool, arguments, &result).await
+            && let Some((line, answered_key)) = self.desktop_key(tool, arguments, &result).await
         {
             if let Err(why) = self.inject(&blocked, line).await? {
                 return Ok(refused(&why));
@@ -409,23 +403,19 @@ impl Assist {
         Some(Fallback { pid, frame: 'w', at: (at("x")?, at("y")?), element: None })
     }
 
-    /// The display's `k` or `h` line and answer for a navigation key the driver refused by whitelist alone (after it
-    /// validated and focused the call's target), or for any key into the focused application that the driver refused
-    /// for having no foreground target from `bring_to_front`.
-    async fn navigation_fallback(&self, tool: &str, arguments: &Value, result: &Value) -> Option<(String, Value)> {
-        let said = text(result);
-        let focused = focused_desktop(arguments);
-        let whitelist = said.starts_with(NO_INJECT_KEY) || said.starts_with(NO_INJECT_HOTKEY);
-        let unverified_focus = focused && said.starts_with(NO_FOREGROUND_TARGET);
-        if !whitelist && !unverified_focus {
+    /// The display's `k` or `h` line and answer for a key into the focused application that the driver refused for having
+    /// no foreground target from `bring_to_front`.
+    async fn desktop_key(&self, tool: &str, arguments: &Value, result: &Value) -> Option<(String, Value)> {
+        if !focused_desktop(arguments) || !text(result).starts_with(NO_FOREGROUND_TARGET) {
             return None;
         }
-        let (command, (tail, answered)) = key_injection(tool, arguments, focused, unverified_focus)?;
-        let pid = match focused {
-            true => self.shown().await.filter(|shown| shown.mapped == 1 && shown.pid > 0)?.pid,
-            false => self.pid(arguments)?,
-        };
-        Some((format!("{command} root:{pid}{tail}"), answered))
+        let (command, keys, said) = key_injection(tool, arguments)?;
+        let pid = self.shown().await.filter(|shown| shown.mapped == 1 && shown.pid > 0)?.pid;
+        let answer = json!({
+            "content": [{"type": "text", "text": said}],
+            "structuredContent": {"scope": "desktop", "path": "wayland_focused", "effect": "unverifiable"},
+        });
+        Some((format!("{command} root:{pid} {keys}"), answer))
     }
 
     /// Where a call that succeeded acted, in output pixels, if it acts at a place (see [`acts`]): the point the driver
@@ -485,11 +475,12 @@ fn desktop(arguments: &Value) -> bool {
 }
 
 /// Whether the call goes to the focused application rather than a window: a desktop call that names no process either
-/// way it can (`target` of kind `window` names a window even beside `coordinate_frame` `desktop`).
+/// way it can (`target` of kind `window` names a window even beside `coordinate_frame` `desktop`), nor a window or an
+/// element of one.
 fn focused_desktop(arguments: &Value) -> bool {
-    let names_process = arguments.get("pid").is_some() || arguments.pointer("/target/pid").is_some();
+    let named = ["/pid", "/window_id", "/element_token", "/target/pid", "/target/window_id", "/target/element_token"];
     let window_target = arguments.pointer("/target/kind").and_then(Value::as_str) == Some("window");
-    desktop(arguments) && !names_process && !window_target
+    desktop(arguments) && !window_target && named.iter().all(|at| arguments.pointer(at).is_none())
 }
 
 /// Whether the driver's injection client refuses `text` for its characters alone: one outside printable ASCII, tab and
@@ -595,25 +586,27 @@ impl Shown {
     }
 }
 
-/// The browser's process, when the driver placed none of the windows of `result` (a listing of every window): none has
+/// The browser's process, when the driver left a window of `result` (a listing of every window) unplaced: without
 /// its process. It finds a window's process, number and size by the window's accessible title (see
 /// [`Assist::listed`]), which Chrome also changes while its tab shows an error page ("Network error"): a session
-/// whose first listing came then got a window no tool takes. None when a window has its process, the listing failed,
+/// whose first listing came then got a window no tool takes. None when every window has its process, the listing failed,
 /// or the display says no browser yet.
-pub fn unplaced(shown: Option<&Shown>, result: &Value) -> Option<u64> {
+///
+/// With it, how many windows the listing has.
+pub fn unplaced(shown: Option<&Shown>, result: &Value) -> Option<(u64, usize)> {
     let windows = result.pointer("/structuredContent/windows").and_then(Value::as_array)?;
-    let none = !failed(result) && !windows.is_empty() && windows.iter().all(|window| window["pid"].is_null());
-    shown.map(|shown| shown.pid).filter(|&pid| none && pid > 0)
+    let some = !failed(result) && windows.iter().any(|window| window["pid"].is_null());
+    shown.map(|shown| (shown.pid, windows.len())).filter(|&(pid, _)| some && pid > 0)
 }
 
-/// Whether `result` lists windows of the process `pid` alone, each with its size: the driver's own listing of the
-/// browser's windows, which answers for one that placed none (see [`unplaced`]).
-pub fn placed(result: &Value, pid: u64) -> bool {
+/// Whether `result` lists `listed` windows or more, of the process `pid` alone, each with its size: the driver's own listing of the
+/// browser's windows, which answers for one that left some unplaced (see [`unplaced`]).
+pub fn placed(result: &Value, (pid, listed): (u64, usize)) -> bool {
     let windows = result.pointer("/structuredContent/windows").and_then(Value::as_array);
     let whole = |window: &Value| {
         window["pid"].as_u64() == Some(pid) && window["width"].as_u64() > Some(0) && window["height"].as_u64() > Some(0)
     };
-    !failed(result) && windows.is_some_and(|windows| !windows.is_empty() && windows.iter().all(whole))
+    !failed(result) && windows.is_some_and(|windows| windows.len() >= listed && windows.iter().all(whole))
 }
 
 /// `result` (a listing) with each window the driver found no process for filled in: as `known` (that window, as it was
@@ -786,47 +779,30 @@ fn scrolled(arguments: &Value, (x, y): (f64, f64), direction: &str, ticks: u32) 
     })
 }
 
-/// A navigation or editing key the display presses and the pinned driver's injection whitelist omits.
-fn navigation_key(name: &str) -> Option<&'static str> {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "delete" | "del" => Some("delete"),
-        "insert" | "ins" => Some("insert"),
-        "home" => Some("home"),
-        "end" => Some("end"),
-        "pageup" | "pgup" | "page_up" => Some("pageup"),
-        "pagedown" | "pgdn" | "page_down" => Some("pagedown"),
-        _ => None,
-    }
-}
-
-/// Every named key the display's `k` and `h` lines press, in its canonical spelling.
-fn display_named_key(name: &str) -> Option<String> {
-    if let Some(nav) = navigation_key(name) {
-        return Some(nav.to_owned());
-    }
+/// What the display's `k` or `h` line takes for the key `name`: a named key in its canonical spelling, or, with
+/// modifiers, a printable ASCII character.
+fn display_key(name: &str, with_modifiers: bool) -> Option<String> {
     let lower = name.trim().to_ascii_lowercase();
-    match lower.as_str() {
-        "enter" | "return" => Some("enter".to_owned()),
-        "tab" => Some("tab".to_owned()),
-        "escape" | "esc" => Some("escape".to_owned()),
-        "backspace" => Some("backspace".to_owned()),
-        "space" => Some("space".to_owned()),
-        "up" | "down" | "left" | "right" => Some(lower),
-        f if f.starts_with('f') && f[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) => Some(f.to_owned()),
-        _ => None,
-    }
-}
-
-/// Resolves `name` to what the display's `k` or `h` line takes: any key of the display's when `any_display_key` is set
-/// (including a printable ASCII character when `with_modifiers` holds), or a [`navigation_key`] alone otherwise.
-fn resolved_key(name: &str, with_modifiers: bool, any_display_key: bool) -> Option<String> {
-    if !any_display_key {
-        return navigation_key(name).map(str::to_owned);
-    }
-    display_named_key(name).or_else(|| match name.trim().as_bytes() {
-        [c] if with_modifiers && (0x21..0x7f).contains(c) => Some(char::from(c.to_ascii_lowercase()).to_string()),
-        _ => None,
-    })
+    let named = match lower.as_str() {
+        "enter" | "return" => "enter",
+        "tab" => "tab",
+        "escape" | "esc" => "escape",
+        "backspace" => "backspace",
+        "space" => "space",
+        "delete" | "del" => "delete",
+        "insert" | "ins" => "insert",
+        "home" => "home",
+        "end" => "end",
+        "pageup" | "pgup" | "page_up" => "pageup",
+        "pagedown" | "pgdn" | "page_down" => "pagedown",
+        "up" | "down" | "left" | "right" => &lower,
+        f if f.starts_with('f') && f[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) => f,
+        _ => match lower.as_bytes() {
+            [c] if with_modifiers && (0x21..0x7f).contains(c) => &lower,
+            _ => return None,
+        },
+    };
+    Some(named.to_owned())
 }
 
 /// A modifier the display's `h` line holds, in its canonical spelling.
@@ -840,14 +816,9 @@ fn modifier_name(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Parses a `press_key` or `hotkey` call into its command letter (`k` or `h`), the arguments after `root:{pid}`, and
-/// the answer the agent gets.
-fn key_injection(
-    tool: &str,
-    arguments: &Value,
-    focused: bool,
-    any_display_key: bool,
-) -> Option<(char, (String, Value))> {
+/// Parses a `press_key` or `hotkey` call into the display's command for it (`k` or `h`), what follows its target, and
+/// what the agent is told.
+fn key_injection(tool: &str, arguments: &Value) -> Option<(char, String, String)> {
     let array_modifiers = |field: &str| -> Option<Vec<&'static str>> {
         let Some(items) = arguments.get(field) else { return Some(Vec::new()) };
         items.as_array()?.iter().map(|v| v.as_str().and_then(modifier_name)).collect()
@@ -856,7 +827,7 @@ fn key_injection(
         "press_key" => {
             let raw = arguments.get("key")?.as_str()?;
             let mut modifiers = array_modifiers("modifiers")?;
-            let key_part = match raw.rsplit_once('+') {
+            let key = match raw.rsplit_once('+') {
                 Some((prefix, last)) if !last.is_empty() => {
                     for part in prefix.split('+') {
                         modifiers.push(modifier_name(part)?);
@@ -865,57 +836,33 @@ fn key_injection(
                 }
                 _ => raw,
             };
-            let canonical = resolved_key(key_part, !modifiers.is_empty(), any_display_key)?;
-            let display = key_part.trim();
-            let said = match focused {
-                true => format!("Pressed desktop key '{display}'."),
-                false => format!("Pressed key '{display}' (focus-free via cua-compositor)."),
-            };
-            let (cmd, tail) = match modifiers.is_empty() {
-                true => ('k', format!(" {canonical}")),
-                false => ('h', format!(" {} {canonical}", modifiers.join(","))),
-            };
-            Some((cmd, (tail, key_answered(said, focused))))
+            let canonical = display_key(key, !modifiers.is_empty())?;
+            let said = format!("Pressed desktop key '{}'.", key.trim());
+            Some(match modifiers.is_empty() {
+                true => ('k', canonical, said),
+                false => ('h', format!("{} {canonical}", modifiers.join(",")), said),
+            })
         }
         "hotkey" => {
-            let (modifiers, display, canonical) = if let Some(items) = arguments.get("keys") {
-                let items = items.as_array()?;
-                let (last, rest) = items.split_last()?;
-                let raw_key = last.as_str()?;
-                let modifiers: Vec<&'static str> =
-                    rest.iter().map(|v| v.as_str().and_then(modifier_name)).collect::<Option<_>>()?;
-                if modifiers.is_empty() {
-                    return None;
-                }
-                let raw_parts: Vec<&str> = items.iter().map(|v| v.as_str()).collect::<Option<_>>()?;
-                (modifiers, raw_parts.join("+"), resolved_key(raw_key, true, any_display_key)?)
+            let (modifiers, display, key) = if let Some(items) = arguments.get("keys") {
+                let keys: Vec<&str> = items.as_array()?.iter().map(Value::as_str).collect::<Option<_>>()?;
+                let (key, held) = keys.split_last()?;
+                let modifiers: Vec<&str> = held.iter().map(|name| modifier_name(name)).collect::<Option<_>>()?;
+                (modifiers, keys.join("+"), *key)
             } else {
-                let raw_key = arguments.get("key")?.as_str()?;
+                let key = arguments.get("key")?.as_str()?;
                 let modifiers = array_modifiers("modifiers")?;
-                if modifiers.is_empty() {
-                    return None;
-                }
-                let raw_mods: Vec<&str> =
-                    arguments.get("modifiers")?.as_array()?.iter().filter_map(Value::as_str).collect();
-                (modifiers, format!("{}+{raw_key}", raw_mods.join("+")), resolved_key(raw_key, true, any_display_key)?)
+                let held = arguments.get("modifiers")?.as_array()?.iter().filter_map(Value::as_str);
+                (modifiers, held.chain([key]).collect::<Vec<_>>().join("+"), key)
             };
-            let said = match focused {
-                true => format!("Pressed desktop hotkey {display}."),
-                false => format!("Pressed hotkey '{display}' (focus-free via cua-compositor)."),
-            };
-            Some(('h', (format!(" {} {canonical}", modifiers.join(",")), key_answered(said, focused))))
+            if modifiers.is_empty() {
+                return None;
+            }
+            let keys = format!("{} {}", modifiers.join(","), display_key(key, true)?);
+            Some(('h', keys, format!("Pressed desktop hotkey {display}.")))
         }
         _ => None,
     }
-}
-
-fn key_answered(said: String, focused: bool) -> Value {
-    let structured = match focused {
-        true => json!({"scope": "desktop", "path": "wayland_focused", "effect": "unverifiable"}),
-        false => json!({"delivery": {"mode": "unknown"}, "effect": "unverifiable", "route": "synthetic_events",
-            "summary": said}),
-    };
-    json!({"content": [{"type": "text", "text": said}], "structuredContent": structured})
 }
 
 #[cfg(test)]
@@ -1160,18 +1107,26 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_listing_that_places_no_window_is_asked_again_of_the_browsers_process() {
+    fn a_listing_that_leaves_a_window_unplaced_is_asked_again_of_the_browsers_process() {
         let shown = Shown::parse("window 31 1 1 1280 800");
         // The driver placed none: the browser's process is whose windows to ask it for.
-        assert_eq!(unplaced(shown.as_ref(), &listing(false)), Some(31));
+        assert_eq!(unplaced(shown.as_ref(), &listing(false)), Some((31, 1)));
+        // Nor placed one of two: the one shown, say, whose tab plays sound.
+        let mut mixed = listing(true);
+        mixed["structuredContent"]["windows"]
+            .as_array_mut()
+            .unwrap()
+            .push(listing(false)["structuredContent"]["windows"][0].clone());
+        assert_eq!(unplaced(shown.as_ref(), &mixed), Some((31, 2)));
         // Not when it placed its window, when it refused, or before the display knows a browser.
         assert_eq!(unplaced(shown.as_ref(), &listing(true)), None);
         assert_eq!(unplaced(shown.as_ref(), &refused("no")), None);
         assert_eq!(unplaced(None, &listing(false)), None);
         assert_eq!(unplaced(Shown::parse("window 0 1 1 1280 800").as_ref(), &listing(false)), None);
-        // What it then lists answers only as that process's windows, each with its size.
-        assert!(placed(&listing(true), 31));
-        assert!(!placed(&listing(true), 77) && !placed(&listing(false), 31) && !placed(&refused("no"), 31));
+        // What it then lists answers only as that process's windows, as many, each with its size.
+        assert!(placed(&listing(true), (31, 1)));
+        assert!(!placed(&listing(true), (31, 2)) && !placed(&listing(true), (77, 1)));
+        assert!(!placed(&listing(false), (31, 1)) && !placed(&refused("no"), (31, 1)));
     }
 
     #[tokio::test]
@@ -1422,88 +1377,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn navigation_keys_the_driver_refuses_by_whitelist_go_to_the_display() {
-        let dir = crate::private::test_dir("assist-nav-keys");
-        let lines = crate::inject::fake(dir.join("display.sock"), |line| {
-            if line == "w" { "window 7 1 3 1280 800".to_owned() } else { "ok".to_owned() }
-        });
-        let assist = Assist::new(dir.join("display.sock"));
-        let window = json!({"pid": 7, "window_id": 2});
-        assist.answered(|| false, "get_window_state", Some(&window), Route::Driver, snapshot(1.0)).await.unwrap();
-
-        let no_key = |k: &str| {
-            json!({"content": [{"type": "text", "text":
-                format!("{NO_INJECT_KEY}{k:?}; supported keys: enter, return, tab")}],
-                "isError": true, "structuredContent": {"code": "tool_invocation_failed"}})
-        };
-        let no_hotkey = |k: &str| {
-            json!({"content": [{"type": "text", "text": format!("{NO_INJECT_HOTKEY}{k:?}")}],
-                "isError": true, "structuredContent": {"code": "tool_invocation_failed"}})
-        };
-
-        // Window-targeted press_key: by pid, by element_token, with modifiers, and as a key+modifier string.
-        let answer = assist
-            .answered(|| false, "press_key", Some(&json!({"pid": 7, "key": "pageup"})), Route::Driver, no_key("pageup"))
-            .await
-            .unwrap();
-        assert_eq!(answer["isError"], Value::Null, "{answer}");
-        assert_eq!(answer["content"][0]["text"], "Pressed key 'pageup' (focus-free via cua-compositor).");
-
-        let call = json!({"element_token": "s0000002a:3", "key": "Page_Down", "modifiers": ["Shift"]});
-        let answer =
-            assist.answered(|| false, "press_key", Some(&call), Route::Driver, no_hotkey("page_down")).await.unwrap();
-        assert_eq!(answer["isError"], Value::Null, "{answer}");
-
-        let call = json!({"pid": 7, "key": "ctrl+End"});
-        let answer =
-            assist.answered(|| false, "press_key", Some(&call), Route::Driver, no_hotkey("end")).await.unwrap();
-        assert_eq!(answer["isError"], Value::Null, "{answer}");
-
-        // Window-targeted hotkey, and desktop-scope press_key once the driver verified focus.
-        let call = json!({"pid": 7, "keys": ["Control", "Home"]});
-        let answer = assist.answered(|| false, "hotkey", Some(&call), Route::Driver, no_hotkey("home")).await.unwrap();
-        assert_eq!(answer["content"][0]["text"], "Pressed hotkey 'Control+Home' (focus-free via cua-compositor).");
-
-        let call = json!({"scope": "desktop", "key": "delete"});
-        let answer =
-            assist.answered(|| false, "press_key", Some(&call), Route::Driver, no_key("delete")).await.unwrap();
-        assert_eq!(answer["content"][0]["text"], "Pressed desktop key 'delete'.");
-
-        assert_eq!(
-            *lines.lock().unwrap(),
-            [
-                "k root:7 pageup",
-                "h root:7 shift pagedown",
-                "h root:7 ctrl end",
-                "h root:7 ctrl home",
-                "w",
-                "k root:7 delete",
-            ]
-        );
-
-        // Keys outside the navigation set, other refusals, and a person holding control stay refused or blocked.
-        for (tool, call, refusal) in [
-            ("press_key", json!({"pid": 7, "key": "f13"}), no_key("f13")),
-            ("press_key", json!({"pid": 7, "key": "a"}), no_key("a")),
-            ("hotkey", json!({"pid": 7, "keys": ["home"]}), no_hotkey("home")),
-            (
-                "press_key",
-                json!({"scope": "desktop", "key": "pageup"}),
-                json!({"content": [{"type": "text", "text": "foreground_unavailable"}], "isError": true}),
-            ),
-        ] {
-            let got = assist.answered(|| false, tool, Some(&call), Route::Driver, refusal.clone()).await.unwrap();
-            assert_eq!(got, refusal, "{tool} {call}");
-        }
-        assert!(matches!(
-            assist
-                .answered(|| true, "press_key", Some(&json!({"pid": 7, "key": "home"})), Route::Driver, no_key("home"))
-                .await,
-            Err(CallError::Blocked)
-        ));
-    }
-
-    #[tokio::test]
     async fn desktop_keys_the_driver_refuses_without_bring_to_front_go_to_the_browser_shown_alone() {
         let dir = crate::private::test_dir("assist-desktop-keys");
         let answer = std::sync::Arc::new(std::sync::Mutex::new("window 7 1 3 1280 800".to_owned()));
@@ -1545,6 +1418,15 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(chord["content"][0]["text"], "Pressed desktop hotkey ctrl+L.");
 
+        // One that names a window, or an element of one, is not for whatever shows.
+        for (named, value) in [("window_id", json!(1835008)), ("element_token", json!("s00000001:4"))] {
+            let mut call = json!({"scope": "desktop", "key": "Return"});
+            call[named] = value;
+            let refused =
+                assist.answered(|| false, "press_key", Some(&call), Route::Driver, no_foreground.clone()).await;
+            assert_eq!(refused.unwrap()["isError"], true, "{named}");
+        }
+
         let nav = assist
             .answered(
                 || false,
@@ -1557,23 +1439,25 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(nav["content"][0]["text"], "Pressed desktop key 'Page_Down'.");
 
-        // A window named in `target` beside `coordinate_frame: "desktop"` uses `/target/pid` without asking `w`.
-        let no_key = json!({"content": [{"type": "text", "text": format!("{NO_INJECT_KEY}\"end\"")}], "isError": true});
-        let window_target = json!({"target": {"kind": "window", "pid": 9, "window_id": 2}, "coordinate_frame": "desktop", "key": "End"});
-        let targeted =
-            assist.answered(|| false, "press_key", Some(&window_target), Route::Driver, no_key).await.unwrap();
-        assert_eq!(targeted["content"][0]["text"], "Pressed key 'End' (focus-free via cua-compositor).");
-
         assert_eq!(
             *lines.lock().unwrap(),
-            ["w", "k root:7 enter", "w", "h root:7 ctrl l", "w", "h root:7 ctrl pagedown", "k root:9 end",]
+            ["w", "k root:7 enter", "w", "h root:7 ctrl l", "w", "h root:7 ctrl pagedown"]
         );
+
+        // A window's keys are the driver's, also where `target` names it beside `coordinate_frame: "desktop"`.
+        let window_target = json!({"target": {"kind": "window", "pid": 9, "window_id": 2}, "coordinate_frame": "desktop", "key": "End"});
+        let targeted = assist
+            .answered(|| false, "press_key", Some(&window_target), Route::Driver, no_foreground.clone())
+            .await
+            .unwrap();
+        assert_eq!(targeted, no_foreground);
 
         // Unsupported keys, single characters without modifiers, and ambiguous multi-window state stay refused.
         for (tool, call) in [
             ("press_key", json!({"scope": "desktop", "key": "f13"})),
             ("press_key", json!({"scope": "desktop", "key": "a"})),
             ("hotkey", json!({"scope": "desktop", "keys": ["ctrl", " "]})),
+            ("hotkey", json!({"scope": "desktop", "keys": ["home"]})),
         ] {
             let got = assist.answered(|| false, tool, Some(&call), Route::Driver, no_foreground.clone()).await.unwrap();
             assert_eq!(got, no_foreground, "{tool} {call}");

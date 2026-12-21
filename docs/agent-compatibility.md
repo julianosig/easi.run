@@ -5,7 +5,7 @@ Measured 2026-10-18 on one x86-64 host (Linux 6.12, Docker 29.9, Yama `ptrace_sc
 compositor. The probes ran in throwaway containers; the hardened topology is proven again by the security tests
 (`tests/tests/security.rs`). The browser image has since moved to Google Chrome in an ordinary window (kiosk only
 with `BROWSER_KIOSK=1`), and the pinned driver to `cua-driver-rs` 0.77.0, built from its source (commit
-`ea6ca39d49e3337f21ac71e08587926f2393f55d`) with five changes, below: the probes were not run again with them, and the
+`ea6ca39d49e3337f21ac71e08587926f2393f55d`) with six changes, below: the probes were not run again with them, and the
 agents end-to-end tests (`tests/tests/agents.rs`) drive that browser through that driver's desktop tools.
 
 That driver is compiled once for each version, commit and set of patches (the root Dockerfile's `driver` target) and
@@ -100,13 +100,11 @@ within the agent's call, which holds the agent's link, so a takeover waits for i
   another session, or another than the one named keeps the driver's refusal. Desktop pixels from `get_desktop_state`
   work through the driver itself (its `d` click, `e` wheel, and, for a drag since 0.77.0, `n` move and `p` button lines
   on `cua-inject v1`).
-- **Navigation and desktop keys.** `press_key` and `hotkey` advertise `delete`, `insert`, `home`, `end`, `pageup` and
-  `pagedown` (with `del`, `ins`, `pgup`/`page_up` and `pgdn`/`page_down`), which the driver's injection client omits
-  from its named-key whitelist after checking and focusing the target (`cua-compositor does not support key ...`); and
-  into the focused application (`scope` `desktop` with no process) the driver asks for a foreground target that only
-  `bring_to_front` (not offered here) sets (`foreground_unavailable: cua-compositor has no verified foreground target`).
-  The admin sends the display's `k` or `h` line for that window's process, or, into the focused application, for the
-  browser shown alone; any other key name or earlier refusal stays the driver's.
+- **Desktop keys.** For a `press_key` or `hotkey` into the focused application (`scope` `desktop` with no process) the
+  driver asks for a foreground target that only `bring_to_front` (not offered here) sets (`foreground_unavailable:
+  cua-compositor has no verified foreground target`). The admin sends the display's `k` or `h` line for the browser shown
+  alone; with several windows, and for `type_text`, the driver's refusal stays, and a call that names the window works
+  (below).
 
 Either click or scroll is the display's `c` or `s` line, which names the process the driver targets the window by, as
 `t` does: the display acts only while that process's window is the one shown, what is under the point is its own, and
@@ -115,6 +113,41 @@ no pointer grab, held button or drag of files would take the press or wheel else
 Where the agent acts (a click's point, an element's centre, for keys the last such place) goes to the session's
 viewers as `AgentPointer`, at most ten a second each, and the viewer draws the agent's cursor there; no picture the
 display composes, records or gives the agent holds it.
+
+## The keyboard while the browser has several windows
+
+A site may open a window of its own (to sign in, to share). Every window of the browser shares its PID, which is all the
+driver's release gives the display of the window a keyboard call names, so `type_text`, `press_key` and `hotkey` were
+all refused until one window was left (`ambiguous-root-pid`). With the sixth change made to the driver here
+(`scripts/patches/cua-driver-window-keyboard.patch`) they reach the window shown, for a call that names it by its
+`window_id` or by an element of it:
+
+- The driver asks the display how many windows are mapped, the number of the one shown, and whether the browser
+  acknowledged it as the active one (the `v` line of `cua-inject v1`).
+- It then asks the browser, by accessibility, which of its windows is active, and goes on only when that is the call's
+  own: the one named and, with an element, the one that is in, whatever window its snapshot was read of. Nothing is
+  focused before that. A window that just came up has a second to become the active one.
+- The line it then sends names the window by the display's number (`root:<pid>:<number>`). The display refuses it
+  (`window-not-shown`) when another one shows by then, and a text or a shortcut under way ends (`target-changed`) when
+  one comes up: the keys it holds are let go on the window it was for, and the new one gets none of it.
+
+With one window the same holds, for another may have taken its place since the agent read it: a call that names a window
+that closed is refused, and so is one for an element that is gone, which the release looks for again by its place in the
+tree.
+
+A call for a window under the one shown is refused (`window-not-shown`, which names the one shown) with nothing pressed
+or focused; `close_window` closes the one over it. So is any call for a window while a bubble of the browser's own (a
+permission asked, what the lock in the address bar shows) is over one of several: the browser then says none is active.
+A window's number is its own: in the release it is the window's place among those open, and named another window once
+one before it closed. The first one, and the first snapshot's, are drawn for each run of the driver, so one from before
+a restart names nothing. A listing by process has every window of it, also while one of them alone plays sound. In
+`run_steps` and `run_script`, a key for a process alone is one that names no window, and a field whose token went stale
+is not looked for again by its label when its read showed several windows. The change also has the driver take the
+names of the navigation keys (`delete`, `insert`, `home`, `end`, `pageup`, `pagedown` and their aliases), which its
+tools advertise and its injection client refused. Clicks and scrolls are as they were: by element, or on the desktop's
+pixels.
+`hostile::with_several_windows_the_keyboard_reaches_the_one_named_while_it_shows` and
+`agents::with_two_windows_the_keyboard_goes_to_the_one_shown_and_only_for_a_call_that_names_it` check this.
 
 ## The window list while a tab plays sound, shows an error page, or after its page crashed
 
@@ -125,16 +158,16 @@ down), "Crashed" once its page's process ended (all in the browser's language). 
 with no process, another number and no size, and its tools that name a window take neither: an agent that listed its
 windows at such a moment could not act on them.
 
-The admin sees to the listing (`admin/src/agent.rs` `relisted`, `admin/src/assist.rs`). When the driver placed none of
-the windows of a listing of every window, the admin asks it again for the windows of the browser's process alone,
+The admin sees to the listing (`admin/src/agent.rs` `relisted`, `admin/src/assist.rs`). When the driver left a window of
+a listing of every window without its process, the admin asks it again for the windows of the browser's process alone,
 which the driver lists by their accessibility, with the numbers and sizes its tools take: that answer is given when
 each window in it has its process and a size, and otherwise the listing is asked once more as it first was. Nothing
-more is asked once a person took control. The admin then fills the listing in (`listed`). The display says, on its `w` line, the browser's
-process (which the launcher tells it at each launch, `easi_files_v1` `browser_started`), how many toplevels are mapped,
-and the number and size of the one shown. A window listed alone with its process is remembered with that toplevel;
+more is asked once a person took control. The admin then fills the listing in (`listed`). The display says, on its `w`
+line, the browser's process (which the launcher tells it at each launch, `easi_files_v1` `browser_started`), how many
+toplevels are mapped, and the number and size of the one shown. A window listed alone with its process is remembered with that toplevel;
 listed without one while that toplevel still shows, it is given back with the process and number it had and the size
-the display says. With nothing remembered of the toplevel shown, or with
-several windows, a window gets the browser's process alone, which the keyboard tools go by. A display that does not
+the display says. With nothing remembered of the toplevel shown, or with several windows, a window gets the browser's
+process alone, which the keyboard tools go by while it is the only one. A display that does not
 answer leaves the listing as the driver gave it.
 `agents::a_window_first_listed_on_an_error_page_is_one_the_tools_take` and
 `agents::a_window_keeps_its_process_in_the_agents_list_while_its_tab_plays_sound` check these.
@@ -156,7 +189,10 @@ agent reading its window could not see what it had typed. The third change made 
 (`scripts/patches/cua-driver-editable-value.patch`, from trycua/cua#8517 by kruschdev) reads the editable state of those
 fields (an `entry`, not the paragraphs of a rich editor, which have it too and would repeat its text): their text is
 their `value`, in `elements[]` and on their row of `tree_markdown`, where a text area's line breaks show as `\n` (and
-its backslashes as `\\`, as JSON escapes them) so its row stays one line. A password field's text is never shown.
+its backslashes as `\\`, as JSON escapes them) so its row stays one line. A password field's text is never shown. A
+field that suggests what to type (a `combo box` with that state, as an `<input list>` or a search box often is) is read
+the same way. A closed `<select>` is a `combo box` too, and says what it holds only by which option is selected in its
+list, which Chrome keeps under it and hides: that option's text is its `value`.
 `agents::what_an_agent_typed_into_a_labelled_field_is_its_value_and_a_password_never_shows` checks this against the
 running stack.
 

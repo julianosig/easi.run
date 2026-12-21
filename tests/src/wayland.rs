@@ -76,6 +76,10 @@ pub struct App {
     pub keyed: Vec<u32>,
     /// The surface with the keyboard focus (its protocol id), from the last `wl_keyboard.enter` or `leave`.
     pub keyboard_on: Option<u32>,
+    /// The surface each of those reached, as `keyboard_on` had it then.
+    pub keys_on: Vec<Option<u32>>,
+    /// The surfaces the keyboard entered with a key held.
+    pub entered_held: Vec<u32>,
     /// `xdg_popup.popup_done` events, of every popup.
     pub popups_done: usize,
     /// `wl_buffer.release` events, of every buffer.
@@ -145,11 +149,18 @@ impl Dispatch<WlKeyboard, ()> for App {
     fn event(app: &mut App, _: &WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<App>) {
         match event {
             wl_keyboard::Event::Keymap { fd, size, .. } => app.keymap = Some((fd, size)),
-            wl_keyboard::Event::Enter { surface, .. } => app.keyboard_on = Some(surface.id().protocol_id()),
+            wl_keyboard::Event::Enter { surface, keys, .. } => {
+                app.keyboard_on = Some(surface.id().protocol_id());
+                if !keys.is_empty() {
+                    app.entered_held.extend(app.keyboard_on);
+                }
+            }
             wl_keyboard::Event::Leave { .. } => app.keyboard_on = None,
             wl_keyboard::Event::Key { key, state, time, .. } => {
+                let pressed = state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
                 app.keyed.push(time);
-                app.keys.push((key, state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed)));
+                app.keys.push((key, pressed));
+                app.keys_on.push(app.keyboard_on);
             }
             _ => {}
         }

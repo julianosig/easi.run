@@ -11,8 +11,8 @@ use smithay::utils::Serial;
 use smithay::wayland::compositor::{get_role, with_states};
 use smithay::wayland::foreign_toplevel_list::ForeignToplevelHandle;
 use smithay::wayland::shell::xdg::{
-    PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XDG_POPUP_ROLE, XDG_TOPLEVEL_ROLE,
-    XdgPopupSurfaceData,
+    PopupSurface, PositionerState, SurfaceCachedState, ToplevelConfigure, ToplevelSurface, XDG_POPUP_ROLE,
+    XDG_TOPLEVEL_ROLE, XdgPopupSurfaceData, XdgToplevelSurfaceData,
 };
 use wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1;
 use wayland_server::Resource;
@@ -120,6 +120,7 @@ fn activate_top(state: &mut State) {
     let Some(keyboard) = state.seat.get_keyboard() else { return };
     // None while no toplevel is shown: a hidden one takes no keys.
     let shown = state.browser_toplevel().map(|t| t.surface.wl_surface().clone());
+    crate::input::let_go(state, shown.as_ref());
     // Another toplevel's grabbing popups would keep the keyboard (their grab refuses every other focus): they go.
     if state.popup_grab.as_ref().is_some_and(|grab| grab.keyboard_grab_start_data().focus != shown) {
         end_popup_grab(state);
@@ -397,6 +398,17 @@ pub fn toplevel_size(top: &Toplevel) -> Option<(i32, i32)> {
     with_states(top.surface.wl_surface(), |states| {
         let geometry = states.cached_state.get::<SurfaceCachedState>().current().geometry;
         geometry.map(|g| (g.size.w, g.size.h))
+    })
+}
+
+/// Whether the toplevel's client has taken in that it is the active one: it acknowledged all it was told, the last of it
+/// with that.
+pub fn knows_active(top: &Toplevel) -> bool {
+    with_states(top.surface.wl_surface(), |states| {
+        let Some(data) = states.data_map.get::<XdgToplevelSurfaceData>() else { return false };
+        let data = data.lock().unwrap();
+        let told = |last: &ToplevelConfigure| last.state.states.contains(xdg_toplevel::State::Activated);
+        data.pending_configures().is_empty() && data.last_acked.as_ref().is_some_and(told)
     })
 }
 
