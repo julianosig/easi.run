@@ -1,6 +1,38 @@
 {
   "releases": [
     {
+      "commit": "8835b04ff5c66729dcfa9de83fb0fec291c0bcc4",
+      "date": "2026-12-20",
+      "changes": [
+        {
+          "en": "While the browser has more than one window open, an agent can now type and press keys in the window on top, when it names that window or one of its fields. A call for a window behind it is still refused with no effect, and a window that opens in the middle of a text stops the text, nothing typed into it.",
+          "pt-BR": "Com mais de uma janela do navegador aberta, um agente agora digita e pressiona teclas na janela da frente, quando indica essa janela ou um campo dela. Um pedido para uma janela de trás continua recusado, sem efeito, e uma janela que abre no meio de um texto interrompe o texto, sem que nada seja digitado nela.",
+          "es": "Con más de una ventana del navegador abierta, un agente ahora escribe y pulsa teclas en la ventana de delante cuando indica esa ventana o uno de sus campos. Una petición para una ventana de detrás sigue rechazada, sin efecto, y una ventana que se abre en medio de un texto lo detiene, sin que nada se escriba en ella.",
+          "fr": "Quand le navigateur a plusieurs fenêtres ouvertes, un agent peut désormais taper et appuyer sur des touches dans la fenêtre au premier plan, quand il désigne cette fenêtre ou l’un de ses champs. Une demande pour une fenêtre à l’arrière reste refusée, sans effet, et une fenêtre qui s’ouvre au milieu d’un texte l’interrompt, sans que rien n’y soit tapé.",
+          "de": "Hat der Browser mehrere Fenster offen, kann ein Agent jetzt im vorderen Fenster tippen und Tasten drücken, wenn er dieses Fenster oder eines seiner Felder nennt. Eine Anfrage für ein Fenster dahinter wird weiterhin ohne Wirkung abgelehnt, und ein Fenster, das sich mitten in einem Text öffnet, beendet den Text, ohne dass etwas darin getippt wird.",
+          "id": "Saat browser membuka lebih dari satu jendela, agen kini bisa mengetik dan menekan tombol di jendela paling depan, jika agen menyebut jendela itu atau salah satu kolomnya. Permintaan untuk jendela di belakangnya tetap ditolak tanpa efek, dan jendela yang terbuka di tengah pengetikan menghentikan teks itu, tanpa ada yang diketik ke dalamnya.",
+          "hi": "जब ब्राउज़र में एक से ज़्यादा विंडो खुली हों, तो एजेंट अब सामने वाली विंडो में टाइप कर सकता है और कुंजियाँ दबा सकता है, जब वह उस विंडो या उसके किसी फ़ील्ड को बताता है। पीछे की विंडो के लिए अनुरोध पहले की तरह बिना किसी असर के मना हो जाता है, और टेक्स्ट के बीच में खुलने वाली विंडो टेक्स्ट को रोक देती है, उसमें कुछ भी टाइप नहीं होता।",
+          "ja": "ブラウザーで複数のウィンドウが開いているとき、エージェントがそのウィンドウかその中の入力欄を指定すれば、最前面のウィンドウで文字を入力したりキーを押したりできるようになりました。背後のウィンドウへの要求はこれまでどおり何も起こさずに拒否され、入力の途中で新しいウィンドウが開くと入力は止まり、そのウィンドウには何も入力されません。",
+          "ko": "브라우저에 창이 여러 개 열려 있을 때, 에이전트가 그 창이나 그 안의 입력란을 지정하면 이제 맨 앞 창에서 입력하고 키를 누를 수 있어요. 뒤에 있는 창에 대한 요청은 전처럼 아무 영향 없이 거부되고, 입력 도중에 새 창이 열리면 입력이 멈추며 그 창에는 아무것도 입력되지 않아요.",
+          "ru": "Когда в браузере открыто несколько окон, агент теперь может печатать и нажимать клавиши в переднем окне, если называет это окно или одно из его полей. Запрос для окна позади по-прежнему отклоняется без последствий, а окно, открывшееся посреди ввода текста, прерывает его, и в него ничего не вводится.",
+          "zh-CN": "浏览器打开了多个窗口时，只要代理指明这个窗口或其中的某个输入框，现在就能在最前面的窗口中输入文字和按键。对后面窗口的请求仍会被拒绝，不产生任何效果；输入文字时如果有新窗口打开，输入会停止，新窗口中不会输入任何内容。"
+        },
+        {
+          "en": "Reading a window now shows the option chosen in a page’s drop-down list, and it changes when the agent picks another.",
+          "pt-BR": "A leitura de uma janela agora mostra a opção escolhida numa lista de seleção da página, e ela muda quando o agente escolhe outra.",
+          "es": "La lectura de una ventana ahora muestra la opción elegida en una lista desplegable de la página, y cambia cuando el agente elige otra.",
+          "fr": "La lecture d’une fenêtre montre désormais l’option choisie dans une liste déroulante de la page, et elle change quand l’agent en choisit une autre.",
+          "de": "Beim Lesen eines Fensters erscheint jetzt die gewählte Option einer Auswahlliste der Seite, und sie ändert sich, wenn der Agent eine andere wählt.",
+          "id": "Membaca jendela kini menampilkan opsi yang dipilih di daftar pilihan halaman, dan opsi itu berubah saat agen memilih yang lain.",
+          "hi": "किसी विंडो को पढ़ने पर अब पेज की ड्रॉप-डाउन सूची में चुना गया विकल्प दिखता है, और एजेंट के दूसरा विकल्प चुनने पर वह बदल जाता है।",
+          "ja": "ウィンドウを読み取ると、ページのドロップダウンリストで選ばれている項目が表示されるようになり、エージェントが別の項目を選ぶとそれに合わせて変わります。",
+          "ko": "이제 창을 읽으면 페이지의 드롭다운 목록에서 선택된 항목이 보이고, 에이전트가 다른 항목을 고르면 바뀌어요.",
+          "ru": "При чтении окна теперь видно, какой вариант выбран в раскрывающемся списке страницы, и он меняется, когда агент выбирает другой.",
+          "zh-CN": "读取窗口时，现在会显示页面下拉列表中选中的选项，代理选择其他选项后它会随之改变。"
+        }
+      ]
+    },
+    {
       "commit": "eb0df1d4b73e0e7249c270a301d9d7125e6d8b4b",
       "date": "2026-12-19",
       "changes": [
