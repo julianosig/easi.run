@@ -21,6 +21,7 @@
   "demo-yours": "Von deiner Adresse aus ist bereits eine Demo geöffnet.",
   "display-not-started": "Der Bildschirm der Sitzung konnte nicht starten. Versuche es erneut.",
   "download-gone": "Dieser Download ist nicht mehr verfügbar.",
+  "replay-busy": "Zu viele Wiedergaben werden gleichzeitig als Bilder gelesen. Versuche es gleich noch einmal.",
   "downloads-busy": "Zu viele Downloads gleichzeitig. Versuche es, wenn einer abgeschlossen ist.",
   "forbidden": "Das ist hier nicht erlaubt.",
   "generic.failed": "Auf dem Server ist etwas schiefgelaufen. Versuche es gleich noch einmal.",

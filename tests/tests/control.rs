@@ -786,6 +786,134 @@ async fn the_agent_s_screen_is_recorded_while_it_holds_control_and_never_while_a
     admin.stop(&session).await;
 }
 
+/// A picture of the replay, decoded: its pixels as RGB, its width and height.
+fn decoded(jpeg: &str) -> (Vec<u8>, usize, usize) {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(jpeg).expect("base64");
+    let options =
+        zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGB);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(zune_core::bytestream::ZCursor::new(&bytes), options);
+    let rgb = decoder.decode().expect("a JPEG");
+    let info = decoder.info().expect("its size");
+    (rgb, usize::from(info.width), usize::from(info.height))
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
+}
+
+/// The replay as still pictures (`/replay/frames`): the screen at each instant asked, before and after the agent's
+/// click changed the page, with the agent's arrow where it clicked; while the session runs, what is not sealed yet is
+/// left to a later call; a query out of bounds is refused, and a session with no replay has none.
+#[tokio::test]
+#[ignore = "needs the bench stack: scripts/e2e.sh"]
+async fn a_replay_is_given_as_pictures_of_the_screen_at_the_instants_asked() {
+    let admin = Admin::login().await;
+    let session = admin.create("https://fixture.bench/frames.html").await;
+    admin.wait_title(&session, "Frames").await;
+    let (pid, window) = window(&admin, &session).await;
+    // Once the recorder sealed its first segment, a busy host's late start is behind: the range starts after it.
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let index = admin.get(&format!("/api/sessions/{session}/replay")).await.expect("the replay's index");
+        if index["segments"].as_array().is_some_and(|s| !s.is_empty()) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "no segment sealed: {index}");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let before = now_ms();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let target = json!({"pid": pid, "window_id": window});
+    admin.agent(&session, "get_window_state", target.clone()).await.expect("the window read");
+    let clicking = now_ms();
+    let click = json!({"pid": pid, "window_id": window, "x": 300, "y": 300});
+    let answer = admin.agent(&session, "click", click).await.expect("the agent's click");
+    assert_ne!(answer["isError"], true, "{answer}");
+    let clicked = now_ms();
+    // Where on the screen it clicked, as the driver resolved it.
+    let point = &answer["structuredContent"]["screen_point"];
+    let (Some(click_x), Some(click_y)) = (point[0].as_f64(), point[1].as_f64()) else { panic!("no point: {answer}") };
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let path = format!("/api/sessions/{session}/replay/frames");
+
+    // While it runs, the answer goes as far as what is sealed, and says where to ask again from.
+    let live = admin.get(&format!("{path}?from={before}&to={}&fps=1", before + 60_000)).await.expect("an answer");
+    let until = live["available_until"].as_u64().expect("up to when it can tell");
+    let next = live["next_at"].as_u64().expect("where to ask again");
+    assert!(next >= until.min(before) && next < before + 60_000, "{live}");
+    for (query, why) in [
+        (format!("from={before}&to={before}&fps=1"), "from comes before to"),
+        (format!("from={before}&to={}&fps=1", before + 600_001), "at most 10 minutes"),
+        (format!("from={before}&to={}&fps=6", before + 1000), "fps is from"),
+        (format!("to={}&fps=1", before + 1000), "from is missing"),
+    ] {
+        let refused = admin.get(&format!("{path}?{query}")).await.expect_err(&query);
+        assert_eq!(refused.0, 400, "{query}: {refused:?}");
+        assert!(refused.1.contains(why), "{query}: {refused:?}");
+    }
+
+    // Stopped, the run's replay is whole: each second of it as a picture.
+    admin.stop(&session).await;
+    let stopped = now_ms();
+    let answer = admin.get(&format!("{path}?from={before}&to={stopped}&fps=1")).await.expect("the pictures");
+    assert_eq!(answer["next_at"], Value::Null, "{}", answer["gaps"]);
+    let frames = answer["frames"].as_array().expect("its pictures");
+    // Each second a picture, but where the recorder had nothing (one it started again): there the answer says so.
+    let gaps = answer["gaps"].as_array().expect("its gaps");
+    let in_gap = |at: u64| gaps.iter().any(|g| g["from"].as_u64().unwrap() <= at && at < g["to"].as_u64().unwrap());
+    let framed: Vec<u64> = frames.iter().map(|f| f["at"].as_u64().unwrap()).collect();
+    for at in (before..stopped).step_by(1000) {
+        assert!(framed.contains(&at) != in_gap(at), "at {at}: a picture or a gap, and not both: {}", answer["gaps"]);
+    }
+    let color = |rgb: &[u8], w: usize, x: usize, y: usize| {
+        [rgb[(y * w + x) * 3], rgb[(y * w + x) * 3 + 1], rgb[(y * w + x) * 3 + 2]]
+    };
+    let near = |got: [u8; 3], want: [u8; 3]| got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 32);
+    let (mut four, mut amber, mut arrows) = (0, 0, 0);
+    for frame in frames {
+        let (at, captured) = (frame["at"].as_u64().unwrap(), frame["captured_at"].as_u64().unwrap());
+        assert!(captured <= at, "{at} shows a picture recorded at {captured}");
+        let (rgb, w, h) = decoded(frame["jpeg"].as_str().unwrap());
+        assert!(w <= 1280 && w * 800 == h * 1280, "{w}x{h}: the screen's shape, at most 1280 wide");
+        // Screen pixels at this picture's scale.
+        let at_screen = |x: usize, y: usize| color(&rgb, w, x * w / 1280, y * w / 1280);
+        if at < clicking {
+            let quarters = [
+                (200, 250, [220, 30, 30]),
+                (900, 250, [30, 160, 60]),
+                (200, 650, [40, 70, 220]),
+                (900, 650, [250, 250, 250]),
+            ];
+            for (x, y, want) in quarters {
+                assert!(near(at_screen(x, y), want), "at {at}, ({x}, {y}) is {:?}, not {want:?}", at_screen(x, y));
+            }
+            four += 1;
+        } else if at > clicked + 1500 {
+            assert!(
+                near(at_screen(900, 650), [245, 158, 11]),
+                "at {at}, the page is not amber: {:?}",
+                at_screen(900, 650)
+            );
+            amber += 1;
+            // The agent's arrow, 28 pixels high whatever the scale, its tip where it clicked.
+            let tip = ((click_x * w as f64 / 1280.0) as usize, (click_y * w as f64 / 1280.0) as usize);
+            if near(color(&rgb, w, tip.0 + 7, tip.1 + 6), [0x24, 0x57, 0xf5]) {
+                arrows += 1;
+            }
+        }
+    }
+    assert!(four >= 1 && amber >= 1, "{four} pictures before the click, {amber} after it");
+    assert_eq!(arrows, amber, "every picture after the click shows the agent's arrow where it clicked");
+    // Before the session: nothing recorded there.
+    let earlier = admin.get(&format!("{path}?from={}&to={}&fps=1", before - 120_000, before - 60_000)).await.unwrap();
+    assert_eq!(earlier["frames"], json!([]));
+    assert_eq!(earlier["gaps"], json!([{"from": before - 120_000, "to": before - 60_000}]));
+
+    let none = admin.get(&format!("/api/sessions/nosuchsession/replay/frames?from={before}&to={stopped}&fps=1")).await;
+    assert_eq!(none.expect_err("no such session").0, 404);
+}
+
 mod exclusive {
     use super::*;
 

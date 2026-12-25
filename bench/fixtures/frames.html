@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Frames</title>
+<style>html,body{margin:0;height:100%;overflow:hidden}
+main{display:grid;grid-template:1fr 1fr/1fr 1fr;height:100%}
+#r{background:#dc1e1e}#g{background:#1ea03c}#b{background:#2846dc}#w{background:#fafafa}
+body.clicked main div{background:#f59e0b!important}</style></head>
+<body><main><div id="r"></div><div id="g"></div><div id="b"></div><div id="w"></div></main>
+<!-- The replay frames' test (tests/tests/agents.rs): four colors, all amber once anything is clicked. -->
+<script>addEventListener('click', () => document.body.classList.add('clicked'));</script></body></html>

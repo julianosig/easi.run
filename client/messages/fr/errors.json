@@ -21,6 +21,7 @@
   "demo-yours": "Une démo est déjà ouverte depuis votre adresse.",
   "display-not-started": "L’écran de la session n’a pas démarré. Réessayez.",
   "download-gone": "Ce téléchargement n’est plus disponible.",
+  "replay-busy": "Trop de relectures sont lues en images en même temps. Réessayez dans un instant.",
   "downloads-busy": "Trop de téléchargements simultanés. Réessayez lorsqu’un d’eux sera terminé.",
   "forbidden": "Ce n’est pas autorisé ici.",
   "generic.failed": "Un problème est survenu sur le serveur. Réessayez dans un instant.",

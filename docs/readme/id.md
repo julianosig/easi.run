@@ -65,7 +65,8 @@ kendali, dan agen melanjutkan.
 - 🎥 **Rekam sesi** di server dalam kualitas tinggi, dengan kamera dan mikrofon Anda jika mau.
 - 🧾 **Lihat apa yang terjadi selama Anda pergi.** Tiap sesi menyimpan linimasa aksi agennya: siapa yang melakukan
   tiap aksi dan hasilnya, ketikan dicatat sebagai jumlah karakter. Dengan rekaman aktif, seperti bawaannya, Anda juga
-  bisa memutar ulang layar agen ([caranya](https://docs.easi.run/id/#/sessions)). Keduanya tetap terenkripsi di server Anda dan bertahan saat dimulai ulang.
+  bisa memutar ulang layar agen, dan program yang memeriksa kerjanya bisa menerimanya sebagai gambar
+  ([caranya](https://docs.easi.run/id/#/sessions)). Keduanya tetap terenkripsi di server Anda dan bertahan saat dimulai ulang.
 - 💬 **Mengobrol dengan agen Anda sendiri di samping halaman.** Buka Claude Code, Codex, Antigravity, atau Muse Code Anda di terminal di atas
   sesi, dengan akun Anda sendiri: di bawah atau sebagai bilah samping, ukurannya bisa diubah dan sebagian transparan,
   kembali seperti saat Anda tinggalkan. Satu akun terbuka di beberapa sesi. Ia hanya menjangkau browser itu dan tidak

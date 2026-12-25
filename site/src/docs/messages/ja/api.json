@@ -40,6 +40,7 @@
   "route.get-api-sessions-id-files-ticket": "1 回限りのチケットで、ダウンロードを取得します。",
   "route.get-api-sessions-id-replay": "実行中、または停止して保持されているセッションのリプレイ: <code>{started, segments: [{n, start, end, size, starts, whole}], stopped, recording}</code>。時刻は <code>started</code> からのミリ秒です。",
   "route.get-api-sessions-id-replay-n": "その 1 つのセグメントを開いたもの: そのレコードで、それぞれビッグエンディアンの <code>u32</code> の時刻、種類（0 は視聴者が受け取るディスプレイメッセージ、1 はエージェントのポインター、2 は空白）、<code>u32</code> の長さ、そのバイト列です。",
+  "route.get-api-sessions-id-replay-frames": "エージェントが何をしたかを確かめるプログラムのための、リプレイの画面の静止画です。<code>from</code> と <code>to</code> は Unix ミリ秒（間隔は最大 10 分）、<code>fps</code> は 0.1〜5。応答は <code>{frames: [{at, captured_at, jpeg}], gaps: [{from, to}], next_at, available_until}</code> で、各時点についてその時点以前に記録された最後の画像（幅最大 1280 ピクセルの base64 の JPEG で、エージェントが最後に操作した場所に矢印付き）、何も記録されていない区間、応答が打ち切られたとき（最大 30 枚、約 8 MiB）や残りがまだ記録されていないときに次に要求を始める時点（それ以外は null）、そして応答できる上限の時点を返します。ほかの 2 件の呼び出しがデコード中のときは 503 <code>replay-busy</code>。",
   "route.get-api-sessions-id-picture": "実行中のセッションの現在の画面を半分のサイズで返します。シーケンスヘッダー付きの AV1 キーフレーム 1 枚で、ストリームの接続中に表示するためのものです。3 秒以内に届かなければ内容なしで応答します。",
   "route.get-api-runs": "保存されている終了済みセッション、パスワードでのみ開ける数、サーバーの再起動時に実行中だったセッションのうち再開を待っている数と、再開に失敗したもの： <code>{runs: [{id, label, started, stopped}], locked, resumes: {waiting, failed: [{was, label, code, error, again}]}}</code>。",
   "route.get-api-sessions-id-stats": "セッション、そのコンテナーの使用量、および viewer を返します。",

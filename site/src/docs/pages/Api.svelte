@@ -31,6 +31,7 @@
     ['GET', '/api/sessions/{id}/timeline', 'api.route.get-api-sessions-id-timeline', 'login'],
     ['GET', '/api/sessions/{id}/replay', 'api.route.get-api-sessions-id-replay', 'login'],
     ['GET', '/api/sessions/{id}/replay/{n}', 'api.route.get-api-sessions-id-replay-n', 'login'],
+    ['GET', '/api/sessions/{id}/replay/frames?from=…&to=…&fps=…', 'api.route.get-api-sessions-id-replay-frames', 'login'],
     ['GET', '/api/sessions/{id}/picture', 'api.route.get-api-sessions-id-picture', 'login'],
     ['GET', '/api/runs', 'api.route.get-api-runs', 'login'],
     ['DELETE', '/api/runs/{id}', 'api.route.delete-api-runs-id', 'login + CSRF'],

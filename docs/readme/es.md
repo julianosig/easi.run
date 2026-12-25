@@ -67,7 +67,8 @@ agente sigue.
 - 🎥 **Graba una sesión** en el servidor en alta calidad, con tu cámara y tu micrófono si quieres.
 - 🧾 **Mira qué pasó mientras no estabas.** Cada sesión guarda una cronología de las acciones de su agente: quién hizo
   cada una y cómo fue, con lo tecleado contado en caracteres. Con la grabación activa, como viene por defecto, también
-  repites la pantalla del agente ([cómo](https://docs.easi.run/es/#/sessions)). Ambas quedan cifradas en tu servidor y sobreviven a un reinicio.
+  repites la pantalla del agente, y un programa que revisa su trabajo puede recibirla en imágenes
+  ([cómo](https://docs.easi.run/es/#/sessions)). Ambas quedan cifradas en tu servidor y sobreviven a un reinicio.
 - 💬 **Chatea con tu propio agente junto a la página.** Abre tu Claude Code, Codex, Antigravity o Muse Code en una terminal sobre una sesión,
   con tu propia cuenta: abajo o como barra lateral, de tamaño ajustable y en parte transparente, tal como lo dejaste.
   Una cuenta se abre en varias sesiones. Solo alcanza ese navegador y no puede actuar mientras tienes el control ([cómo](https://docs.easi.run/#/sessions)).

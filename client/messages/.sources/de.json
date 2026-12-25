@@ -264,6 +264,7 @@
   "errors.demo-yours": "475524cddc27d8bc",
   "errors.display-not-started": "b263542794560485",
   "errors.download-gone": "6bfb5157dd6d0566",
+  "errors.replay-busy": "9ecd45d6456a6a6a",
   "errors.downloads-busy": "42964b067d03f8d7",
   "errors.forbidden": "f3567f50d9107d6a",
   "errors.generic.failed": "1e45b916ee025926",

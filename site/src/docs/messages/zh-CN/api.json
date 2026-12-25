@@ -40,6 +40,7 @@
   "route.get-api-sessions-id-files-ticket": "通过一次性票据获取的下载。",
   "route.get-api-sessions-id-replay": "会话的回放，无论会话正在运行，还是已停止且仍被保留：<code>{started, segments: [{n, start, end, size, starts, whole}], stopped, recording}</code>，时间为自 <code>started</code> 起的毫秒数。",
   "route.get-api-sessions-id-replay-n": "其中一个已打开的片段：它的记录，每条包含一个大端序 <code>u32</code> 时间、一个类型（0 表示观看者收到的显示消息，1 表示智能体的指针，2 表示间隙）、一个 <code>u32</code> 长度及其字节。",
+  "route.get-api-sessions-id-replay-frames": "回放屏幕的静态图片，供检查智能体做了什么的程序使用：<code>from</code> 和 <code>to</code> 为 Unix 毫秒，相隔最多 10 分钟，<code>fps</code> 为 0.1 到 5。返回 <code>{frames: [{at, captured_at, jpeg}], gaps: [{from, to}], next_at, available_until}</code>：每个时刻在该时刻或之前录下的最后一张图片，为宽度最多 1280 像素的 base64 JPEG，在智能体最后操作的位置画有箭头；没有任何录制的片段；回答被截断时（最多 30 张图片，约 8 MiB）或其余部分尚未录制时从哪里再次请求，否则为 null；以及它最多能回答到什么时候。另有两个调用正在解码时，返回 503 <code>replay-busy</code>。",
   "route.get-api-sessions-id-picture": "正在运行的会话此刻的屏幕，缩小为一半：一个带序列头的 AV1 关键帧，用于在其视频流连接期间显示；3 秒内没有得到则返回无内容。",
   "route.get-api-runs": "保留的已结束会话、只有密码才能打开的数量，以及服务器重启时正在运行的会话中有多少在等待重新启动、哪些启动失败：<code>{runs: [{id, label, started, stopped}], locked, resumes: {waiting, failed: [{was, label, code, error, again}]}}</code>。",
   "route.get-api-sessions-id-stats": "会话、其容器的资源用量及其观看者。",

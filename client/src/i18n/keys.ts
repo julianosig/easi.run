@@ -307,6 +307,7 @@ export interface MessageParams {
   "errors.proxy-name-taken": Record<string, never>;
   "errors.proxy-timezone": Record<string, never>;
   "errors.proxy-url": Record<string, never>;
+  "errors.replay-busy": Record<string, never>;
   "errors.save-failed": Record<string, never>;
   "errors.save-not-durable": Record<string, never>;
   "errors.save-too-large": { max: string | number };

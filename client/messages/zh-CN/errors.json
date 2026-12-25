@@ -21,6 +21,7 @@
   "demo-yours": "你的地址已经打开了一个演示。",
   "display-not-started": "会话的屏幕未能启动。请重试。",
   "download-gone": "此下载已不可用。",
+  "replay-busy": "同时以图片形式读取的回放过多。请稍后再试。",
   "downloads-busy": "同时进行的下载过多。请等待其中一个结束后再试。",
   "forbidden": "此处不允许该操作。",
   "generic.failed": "服务器出现问题。请稍后再试。",

@@ -40,6 +40,7 @@
   "route.get-api-sessions-id-files-ticket": "일회용 티켓으로 다운로드해요.",
   "route.get-api-sessions-id-replay": "실행 중이거나, 중지되었지만 보관 중인 세션의 리플레이: <code>{started, segments: [{n, start, end, size, starts, whole}], stopped, recording}</code>. 시간은 <code>started</code>부터의 밀리초예요.",
   "route.get-api-sessions-id-replay-n": "그중 한 세그먼트를 연 것: 레코드 목록이며, 각 레코드는 빅 엔디언 <code>u32</code> 시간, 종류(0은 시청자가 받는 디스플레이 메시지, 1은 에이전트의 포인터, 2는 공백), <code>u32</code> 길이와 그 바이트로 이루어져요.",
+  "route.get-api-sessions-id-replay-frames": "에이전트가 한 일을 확인하는 프로그램을 위한, 리플레이 화면의 정지 이미지예요. <code>from</code>과 <code>to</code>는 Unix 밀리초(최대 10분 간격), <code>fps</code>는 0.1~5예요. 응답은 <code>{frames: [{at, captured_at, jpeg}], gaps: [{from, to}], next_at, available_until}</code>이고, 각 시점에 그 시점이나 그 전에 녹화된 마지막 이미지(너비 최대 1280픽셀의 base64 JPEG, 에이전트가 마지막으로 동작한 곳에 화살표 표시), 아무것도 녹화되지 않은 구간, 응답이 잘렸거나(최대 30장, 약 8 MiB) 나머지가 아직 녹화되지 않았을 때 다시 요청할 시점(그 밖에는 null), 그리고 응답할 수 있는 마지막 시점을 담아요. 다른 호출 두 개가 디코딩하는 동안에는 503 <code>replay-busy</code>.",
   "route.get-api-sessions-id-picture": "실행 중인 세션의 지금 화면을 절반 크기로 돌려줘요. 시퀀스 헤더가 포함된 AV1 키프레임 하나로, 스트림이 연결되는 동안 보여 주기 위한 것이에요. 3초 안에 오지 않으면 내용 없이 응답해요.",
   "route.get-api-runs": "보관 중인 끝난 세션, 비밀번호로만 열리는 수, 그리고 서버가 재시작될 때 실행 중이던 세션 가운데 다시 시작되기를 기다리는 수와 실패한 시작: <code>{runs: [{id, label, started, stopped}], locked, resumes: {waiting, failed: [{was, label, code, error, again}]}}</code>.",
   "route.get-api-sessions-id-stats": "세션, 그 컨테이너의 사용량, 그리고 뷰어 목록을 반환해요.",

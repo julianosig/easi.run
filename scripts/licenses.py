@@ -35,8 +35,10 @@ RUST_BINARIES = {
     "admin": ["admin"],
     "controller": ["controller"],
 }
+# IJG: the Independent JPEG Group's license, of the DCT jpeg-encoder (the admin's replay pictures) ported from it; it
+# asks that the documentation say IJG code is used, which the crate's LICENSE-IJG in the image's notices does.
 PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "0BSD", "Unicode-3.0", "Unlicense",
-              "BSL-1.0", "CC0-1.0", "MIT-0", "BSD-3-Clause-Clear", "CDLA-Permissive-2.0"}
+              "BSL-1.0", "CC0-1.0", "MIT-0", "BSD-3-Clause-Clear", "CDLA-Permissive-2.0", "IJG"}
 
 # The display's encoders (two video, one sound), with the license of what the image ships. All are compiled into the
 # display binary from source, so the SBOM's package list cannot show them. Their versions come from where the build

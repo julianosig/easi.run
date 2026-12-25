@@ -140,6 +140,7 @@ export interface MessageParams {
   "api.route.get-api-sessions-id-files-ticket": Record<string, never>;
   "api.route.get-api-sessions-id-picture": Record<string, never>;
   "api.route.get-api-sessions-id-replay": Record<string, never>;
+  "api.route.get-api-sessions-id-replay-frames": Record<string, never>;
   "api.route.get-api-sessions-id-replay-n": Record<string, never>;
   "api.route.get-api-sessions-id-stats": Record<string, never>;
   "api.route.get-api-sessions-id-timeline": Record<string, never>;
@@ -602,6 +603,7 @@ export interface MessageParams {
   "sessions.replay.3": Record<string, never>;
   "sessions.replay.4": Record<string, never>;
   "sessions.replay.5": Record<string, never>;
+  "sessions.replay.6": Record<string, never>;
   "sessions.replay.title": Record<string, never>;
   "sessions.sound.1": Record<string, never>;
   "sessions.sound.title": Record<string, never>;

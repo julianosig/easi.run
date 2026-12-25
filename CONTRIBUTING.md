@@ -114,9 +114,10 @@ tests/fuzz/run.sh 600
   application, or the client, which stay app-agnostic. Running another app means writing another adapter.
 - **Bounds everywhere.** Every input from a client, a page, or the network is bounded and validated, and an
   unexpected input closes the connection rather than being guessed at.
-- **No `unsafe`** outside `display/src/stream/av1.rs` and `display/src/stream/opus.rs` (the C encoders' FFI), and the
-  empty `unsafe extern` block through which the `microphone_packet` fuzz target links libopus. Both workspaces, the
-  main one and `tests/fuzz`, deny it; a new use needs a stated justification and a test.
+- **No `unsafe`** outside `display/src/stream/av1.rs` and `display/src/stream/opus.rs` (the C encoders' FFI),
+  `admin/src/av1.rs` (the calls into rav1d's C interface, the replay frames' AV1 decoder), and the empty `unsafe
+  extern` block through which the `microphone_packet` fuzz target links libopus. Both workspaces, the main one and
+  `tests/fuzz`, deny it; a new use needs a stated justification and a test.
 - **The protocol is closed and versioned.** A wire change updates `protocol/src/lib.rs`, its golden vectors in
   `protocol/vectors/`, and the browser's half of it in TypeScript, `client/src/protocol.ts`, together.
 - **Performance claims are measured.** A change made for speed comes with numbers from the benchmark runner or a

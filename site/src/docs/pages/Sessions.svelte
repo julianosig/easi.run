@@ -43,6 +43,7 @@
   <li><Rich message="sessions.replay.3" /></li>
   <li><Rich message="sessions.replay.4" /></li>
   <li><Rich message="sessions.replay.5" /></li>
+  <li><Rich message="sessions.replay.6" /></li>
 </ul>
 
 <h2><Rich message="sessions.chat.title" /></h2>

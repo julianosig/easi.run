@@ -310,6 +310,17 @@ room is left out, and recording goes on from a whole picture asked for at once. 
 (`Cache-Control: no-store`) and may forget one at any time; a session started with `replay` off keeps its timeline alone,
 and the public demo records nothing.
 
+**Replay pictures.** `GET /api/sessions/{id}/replay/frames` gives a replay as JPEGs of the screen at the instants a range
+and a rate name (`admin/src/frames.rs`), for a program that checks what an agent did, to the administrator alone, as the
+replay. The admin decodes the recorded AV1 itself, in its own process (`admin/src/av1.rs`): what it decodes is what the
+display sent, which a page that took the display over could shape, so the decoder is rav1d (dav1d ported to Rust,
+without its assembly, eight-bit pictures only), memory-safe but for the calls into its C interface and its own audited
+`unsafe` parts, on one thread, with one frame of delay and pictures of at most 3840x2160. A call names at most 10 minutes
+at 0.1 to 5 pictures a second; it answers within 20 seconds with at most 30 pictures and about 8 MiB, the rest left to
+`next_at`, holds at most 16 MiB of video not decoded yet, and two are made at once in the whole admin, a third refused
+(503, `replay-busy`). A picture shows the agent's arrow where it last acted and nothing of a person's control, which is
+never recorded; the answer is `no-store`, and what the program that asked does with the pictures is its own.
+
 **Requests for a person.** An agent's `request_person` carries a reason from a closed set and a message of at most
 300 characters, which the administrator's page shows as text (never markup) and the timeline keeps; it gives the agent
 nothing but the session's `watch_url`, which needs the administrator's login. `wait_for_control` only waits and reads

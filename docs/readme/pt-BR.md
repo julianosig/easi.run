@@ -65,7 +65,8 @@ espera. Você digita a senha, aprova o 2FA ou resolve o desafio. Você devolve o
 - 🎥 **Grave uma sessão** no servidor em alta qualidade, com a sua câmera e o seu microfone se quiser.
 - 🧾 **Veja o que aconteceu enquanto você estava fora.** Cada sessão guarda uma linha do tempo das ações do agente:
   quem fez cada uma e como foi, com a digitação contada em caracteres. Com a gravação ligada, como vem por padrão,
-  você também assiste ao replay da tela do agente ([como](https://docs.easi.run/pt-BR/#/sessions)). Os dois ficam criptografados no seu servidor e sobrevivem a um reinício.
+  você também assiste ao replay da tela do agente, e um programa que confere o trabalho dele pode recebê-lo em imagens
+  ([como](https://docs.easi.run/pt-BR/#/sessions)). Os dois ficam criptografados no seu servidor e sobrevivem a um reinício.
 - 💬 **Converse com seu próprio agente ao lado da página.** Abra seu Claude Code, Codex, Antigravity ou Muse Code em um terminal sobre a sessão,
   na sua conta: embaixo ou como barra lateral, redimensionável e parcialmente transparente, de volta como você o deixou.
   Uma conta abre em várias sessões. Ele só alcança aquele navegador e não pode agir enquanto você tem o controle ([como](https://docs.easi.run/#/sessions)).

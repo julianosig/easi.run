@@ -298,6 +298,17 @@ impl Recording {
         self.left_out.swap(false, Ordering::Relaxed)
     }
 
+    /// Its segments as they stand, in order (see `frames`).
+    pub fn segments(&self) -> Vec<Segment> {
+        let mut inner = self.inner.lock().unwrap();
+        self.read_segments(&mut inner).to_vec()
+    }
+
+    /// Whether it records now: its session runs, and what it recorded since its last segment is not sealed yet.
+    pub fn recording_now(&self) -> bool {
+        self.live.load(Ordering::Acquire)
+    }
+
     /// Segment `n`'s records, opened, if it is there.
     pub fn segment(&self, n: u32) -> Option<Vec<u8>> {
         let whole = {
@@ -912,7 +923,7 @@ pub fn spawn(app: Arc<App>, session: Arc<Session>, recording: Arc<Recording>) {
                 break;
             }
         }
-        recording.live.store(false, Ordering::Relaxed);
+        recording.live.store(false, Ordering::Release);
     });
 }
 

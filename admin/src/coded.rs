@@ -98,6 +98,7 @@ codes! {
     DownloadsBusy = "downloads-busy",
     ControlMoved = "control-moved",
     DownloadGone = "download-gone",
+    ReplayBusy = "replay-busy",
 
     // Agent tokens.
     /// With `max`.

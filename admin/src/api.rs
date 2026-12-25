@@ -5,6 +5,7 @@
 //! A download is fetched with the single-use ticket its holder was given, by the same login, while that viewer still
 //! holds control at the ticket's epoch; the response is checked again before every piece.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -69,6 +70,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sessions/{id}/stats", get(stats))
         .route("/api/sessions/{id}/timeline", get(timeline))
         .route("/api/sessions/{id}/replay", get(replay_index))
+        .route("/api/sessions/{id}/replay/frames", get(replay_frames))
         .route("/api/sessions/{id}/replay/{segment}", get(replay_segment))
         .route("/api/sessions/{id}/picture", get(picture).head(no_head))
         .route("/api/runs", get(list_runs))
@@ -1513,6 +1515,36 @@ async fn replay_segment(
         )
             .into_response(),
         None => error(StatusCode::NOT_FOUND, Code::NoSession, "no such segment"),
+    }
+}
+
+/// A session's replay as still pictures at the instants a range and a rate name (see `frames`), never stored by a cache.
+async fn replay_frames(
+    State(app): State<Shared>,
+    Administrator(login): Administrator,
+    Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    service::open_archives(&app).await;
+    let Some(recording) = recording_of(&app, login, &id) else {
+        return error(StatusCode::NOT_FOUND, Code::NoSession, "this session has no replay");
+    };
+    let asked = match crate::frames::Asked::parse(&query) {
+        Ok(asked) => asked,
+        Err(why) => return error(StatusCode::BAD_REQUEST, Code::BadRequest, why),
+    };
+    let Ok(turn) = crate::frames::TURN.try_acquire() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, Code::ReplayBusy, "too many replays are being read as pictures");
+    };
+    let deadline = std::time::Instant::now() + crate::frames::DEADLINE;
+    let answered = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        crate::frames::answer(&*recording, &asked, deadline, crate::frames::Decoded::new())
+    })
+    .await;
+    match answered {
+        Ok(answer) => unstored(StatusCode::OK, answer),
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, Code::BadRequest, "the replay could not be read"),
     }
 }
 

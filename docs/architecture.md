@@ -329,6 +329,12 @@ Chrome ──portal OpenFile──▶ browser-launch ──open_chooser──▶
   only the password opens (`replay::Store`), and all of them stay within a share of the disk, the largest holder giving up
   its oldest stretch (`make_room`); `client/src/player.ts` draws them with the viewer's own
   order, decoder and renderer, and `client/src/ui/replay.ts` plays them (speed, skipping idle time, seeking).
+- `admin/src/frames.rs` gives a replay as still pictures (`/api/sessions/{id}/replay/frames`), for a program that checks
+  what an agent did: the screen at each instant a range and a rate name, decoded by the admin (`admin/src/av1.rs`,
+  rav1d) in one pass from the last whole picture before the range, where a unit is decoded only when an instant needs
+  it and no later whole picture starts over before that instant, then shrunk to at most 1280 pixels wide, the agent's
+  arrow drawn where it last acted, and encoded as a JPEG; the stretches with nothing recorded are listed, and while the
+  session runs what is not sealed yet is left to a later call (`available_until`, `next_at`).
 - `admin/src/person.rs` holds the session tools that are not the driver's: `request_person` records the agent's request
   for a person (`State::help`, shown on the session's page and in its timeline) until a person gives control back or
   the administrator skips it (the agent is told to go on without them), and `wait_for_control` waits on `State::waits` until the agent may act again. A

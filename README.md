@@ -67,7 +67,8 @@ on.
 - 🎥 **Record a session** on the server in high quality, with your camera and microphone if you like.
 - 🧾 **See what happened while you were away.** Each session keeps a timeline of its agent's actions: who made each
   one and how it went, typing kept as a count of characters. With recording on, as by default, you replay the agent's
-  screen too ([how](https://docs.easi.run/#/sessions)). Both stay encrypted on your server and outlast a restart.
+  screen too, and a program that checks its work can get it as pictures ([how](https://docs.easi.run/#/sessions)).
+  Both stay encrypted on your server and outlast a restart.
 - 💬 **Chat with your own agent beside the page.** Open your Claude Code, Codex, Antigravity or Muse Code in a terminal over a session, on your
   own account: at the bottom or as a sidebar, resizable and partly see-through, back as you left it. One account
   opens in several sessions. It reaches that browser alone and can't act while you hold control
