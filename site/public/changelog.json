@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "commit": "b8c73565de34e7ab1c18928fa0c39de1bbc16e7f",
+      "date": "2026-12-25",
+      "changes": [
+        {
+          "en": "A program that checks what an agent did can now get a session’s replay as pictures: the admin’s API answers the screen at each instant of a range of up to 10 minutes, 0.1 to 5 times a second, each a JPEG with the agent’s arrow where it last acted, and says where nothing was recorded.",
+          "pt-BR": "Um programa que confere o que um agente fez agora pode receber a reprodução de uma sessão em imagens: a API do administrador responde a tela em cada instante de um intervalo de até 10 minutos, de 0,1 a 5 vezes por segundo, cada uma um JPEG com a seta do agente onde ele agiu por último, e diz onde nada foi gravado.",
+          "es": "Un programa que comprueba lo que hizo un agente ahora puede recibir la repetición de una sesión en imágenes: la API del administrador devuelve la pantalla en cada instante de un intervalo de hasta 10 minutos, de 0,1 a 5 veces por segundo, cada una un JPEG con la flecha del agente donde actuó por última vez, e indica dónde no se grabó nada.",
+          "fr": "Un programme qui vérifie ce qu’a fait un agent peut désormais recevoir la relecture d’une session en images : l’API de l’administrateur renvoie l’écran à chaque instant d’un intervalle de 10 minutes au plus, de 0,1 à 5 fois par seconde, chaque image en JPEG avec la flèche de l’agent là où il a agi en dernier, et indique où rien n’a été enregistré.",
+          "de": "Ein Programm, das prüft, was ein Agent getan hat, bekommt die Wiedergabe einer Sitzung jetzt als Bilder: Die API des Admins liefert den Bildschirm zu jedem Zeitpunkt eines Zeitraums von bis zu 10 Minuten, 0,1- bis 5-mal pro Sekunde, jeweils als JPEG mit dem Pfeil des Agenten dort, wo er zuletzt gehandelt hat, und nennt die Abschnitte ohne Aufzeichnung.",
+          "id": "Program yang memeriksa apa yang dilakukan agen kini bisa menerima putar ulang sesi sebagai gambar: API admin mengembalikan layar pada setiap saat dalam rentang hingga 10 menit, 0,1 sampai 5 kali per detik, masing-masing JPEG dengan panah agen di tempat terakhir ia bertindak, dan menyebut bagian yang tidak terekam.",
+          "hi": "एजेंट ने क्या किया, यह जाँचने वाला प्रोग्राम अब सेशन का रीप्ले तस्वीरों के रूप में ले सकता है: एडमिन का API 10 मिनट तक की अवधि के हर पल की स्क्रीन लौटाता है, सेकंड में 0.1 से 5 बार, हर एक JPEG में, जिसमें एजेंट का तीर वहाँ होता है जहाँ उसने आख़िरी बार काम किया, और बताता है कि कहाँ कुछ रिकॉर्ड नहीं हुआ।",
+          "ja": "エージェントが何をしたかを確かめるプログラムが、セッションのリプレイを画像として受け取れるようになりました。管理画面の API が最大 10 分の範囲の各時点の画面を毎秒 0.1〜5 回の間隔で JPEG として返し、エージェントが最後に操作した場所には矢印が描かれます。何も記録されていない区間も示します。",
+          "ko": "에이전트가 한 일을 확인하는 프로그램이 이제 세션의 리플레이를 이미지로 받을 수 있어요. 관리자 API가 최대 10분 범위의 각 시점 화면을 초당 0.1~5번 JPEG로 돌려주고, 에이전트가 마지막으로 동작한 곳에 화살표를 그리며, 아무것도 녹화되지 않은 구간도 알려 줘요.",
+          "ru": "Программа, которая проверяет, что сделал агент, теперь может получить повтор сессии в виде изображений: API администратора отдаёт экран в каждый момент отрезка длиной до 10 минут, от 0,1 до 5 раз в секунду, каждый — JPEG со стрелкой агента там, где он действовал последним, и указывает, где ничего не записано.",
+          "zh-CN": "检查智能体做了什么的程序现在可以以图片形式获取会话的回放：管理员 API 返回最长 10 分钟范围内每个时刻的屏幕，每秒 0.1 到 5 次，每张都是 JPEG，在智能体最后操作的位置画有箭头，并说明哪些片段没有任何录制。"
+        }
+      ]
+    },
+    {
       "commit": "8835b04ff5c66729dcfa9de83fb0fec291c0bcc4",
       "date": "2026-12-20",
       "changes": [
