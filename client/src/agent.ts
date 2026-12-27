@@ -35,9 +35,10 @@ export class AgentCursor {
   /** Whether the screen has the session's size yet: before its first `config` the canvas has none of its own. */
   private sized = false;
 
+  /** `label`: the chip beside the arrow (none: the arrow alone). */
   constructor(
     private readonly screen: HTMLCanvasElement,
-    label: string,
+    label: string | null,
   ) {
     this.root.setAttribute('aria-hidden', 'true');
     this.root.dataset.agentCursor = '';
@@ -52,24 +53,46 @@ export class AgentCursor {
     path.setAttribute('stroke-width', '4');
     path.setAttribute('stroke-linejoin', 'round');
     svg.append(path);
-    const chip = document.createElement('span');
-    chip.textContent = label;
-    chip.style.cssText = `margin:${HEIGHT * 0.78}px 0 0 2px;border-radius:9999px;background:${ACCENT};color:#ffffff;padding:2px 9px;font:600 12px/1.4 system-ui,sans-serif;white-space:nowrap`;
     // A ring around the tip that grows and fades: the press.
     this.press.style.cssText = `position:absolute;left:${TIP.x - 12}px;top:${TIP.y - 12}px;width:24px;height:24px;border-radius:50%;border:2px solid ${ACCENT};box-sizing:border-box;opacity:0`;
-    this.root.append(this.press, svg, chip);
+    this.root.append(this.press, svg);
+    if (label !== null) {
+      const chip = document.createElement('span');
+      chip.textContent = label;
+      chip.style.cssText = `margin:${HEIGHT * 0.78}px 0 0 2px;border-radius:9999px;background:${ACCENT};color:#ffffff;padding:2px 9px;font:600 12px/1.4 system-ui,sans-serif;white-space:nowrap`;
+      this.root.append(chip);
+    }
     screen.insertAdjacentElement('afterend', this.root);
   }
 
   /** The agent acted at (x, y), in output pixels. */
   show(x: number, y: number): void {
+    this.move(x, y, true);
+  }
+
+  /** The agent's pointer stands at (x, y), where it did nothing just now: it goes there with no press. */
+  stand(x: number, y: number): void {
+    this.move(x, y, false);
+  }
+
+  /** Forgets where the agent was: it shows again where it next acts or stands, without gliding there, and a press
+   * still to show (one waits for the glide) shows nowhere. */
+  reset(): void {
+    for (const animation of this.press.getAnimations()) animation.cancel();
+    this.at = null;
+    this.shown = false;
+    this.root.style.transition = 'none';
+    this.root.style.opacity = '0';
+  }
+
+  private move(x: number, y: number, pressed: boolean): void {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     // The first time it appears where it is, rather than gliding in from the corner.
     const glide = this.shown && !still;
     this.root.style.transition = `opacity ${FADE_MS}ms ease${glide ? `, transform ${GLIDE_MS}ms cubic-bezier(0.65, 0, 0.35, 1)` : ''}`;
     this.at = { x, y };
     this.place();
-    if (!still) {
+    if (pressed && !still) {
       this.press.animate(
         [
           { transform: 'scale(0.4)', opacity: 0.7 },
@@ -94,6 +117,11 @@ export class AgentCursor {
     this.root.style.transform = `translate(${place.left - TIP.x}px, ${place.top - TIP.y}px)`;
     this.shown = true;
     this.root.style.opacity = '1';
+  }
+
+  /** Hidden, it shows nothing, wherever the agent acts, until it is shown again. */
+  hide(hidden: boolean): void {
+    this.root.style.visibility = hidden ? 'hidden' : '';
   }
 
   destroy(): void {

@@ -40,17 +40,24 @@ use crate::keys::{DataKey, Kek, Opener, PREFIX, Sealer};
 pub const SEGMENT_SPAN: Duration = Duration::from_secs(30);
 /// How soon the first segment of a watch is sealed, so a replay of a screen that stays still has its picture.
 const FIRST_SPAN: Duration = Duration::from_secs(5);
-/// The most a segment holds before it is sealed anyway.
+/// The most a segment's records weigh: a record that would take it past this seals it first.
 const MAX_SEGMENT: usize = 4 * 1024 * 1024;
+/// The most a segment's records answered weigh (`GET /api/sessions/{id}/replay/{n}`), as a client may hold a reply
+/// to: the segments recorded before [`MAX_SEGMENT`] was kept before each record could go past it by a message.
+pub const SEGMENT_LIMIT: usize = 2 * MAX_SEGMENT;
+/// A record's head: when, its kind, its length.
+const RECORD_HEAD: usize = 9;
 /// How long a failed recorder waits before it watches again.
 const RETRY: Duration = Duration::from_secs(2);
 
-/// What a record of a segment is: a display message (as a viewer gets it), where the agent's pointer is (`x`, `y`,
-/// big-endian `u16` each; none, both `0xffff`), or the start of a gap (control left the agent, or the recorder lost the
-/// display).
+/// What a record of a segment is: a display message (as a viewer gets it), where the agent's pointer went (`x`, `y`,
+/// big-endian `u16` each; none, both `0xffff`), the start of a gap (control left the agent, or the recorder lost the
+/// display), or where the agent's pointer stands as a segment starts (as `POINTER`, but the agent did nothing there
+/// then: a replay that starts at the segment shows it without a press).
 pub const MESSAGE: u8 = 0;
 pub const POINTER: u8 = 1;
 pub const GAP: u8 = 2;
+pub const PLACE: u8 = 3;
 
 /// How sharp a replay is against what it costs on disk: the picture's size, in percent of the screen's, and its quality.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -890,6 +897,18 @@ impl Builder {
         }
     }
 
+    /// Whether a record of `len` bytes still fits, with room left for the gap that may end it.
+    fn fits(&self, len: usize) -> bool {
+        self.records.len() + 2 * RECORD_HEAD + len <= MAX_SEGMENT
+    }
+
+    /// Where the agent's pointer stands, if it points anywhere.
+    fn place(&mut self, at: u64, place: Option<(u16, u16)>) {
+        if let Some((x, y)) = place {
+            self.push(at, PLACE, &pointer_bytes(x, y));
+        }
+    }
+
     /// Appends a record: when (milliseconds from the recording's start), its kind, its length and its bytes.
     fn push(&mut self, at: u64, kind: u8, bytes: &[u8]) {
         self.records.extend_from_slice(&(at.min(u64::from(u32::MAX)) as u32).to_be_bytes());
@@ -927,12 +946,14 @@ pub fn spawn(app: Arc<App>, session: Arc<Session>, recording: Arc<Recording>) {
     });
 }
 
-/// The configuration and the cursor as they stand: what every later segment of a connection starts with.
+/// The configuration, the cursor and the agent's place as they stand: what every later segment of a connection
+/// starts with.
 #[derive(Default)]
 struct Standing {
     epoch: Option<u32>,
     config: Option<Vec<u8>>,
     cursor: Option<Vec<u8>>,
+    place: Option<(u16, u16)>,
 }
 
 /// Watches the display while the agent holds control at the lease epoch it held when the watch began: returns once
@@ -960,14 +981,15 @@ async fn capture(
     for link in [Link::Attach { viewer }, Link::Archive(archive), Link::Relay(hello)] {
         tx.write_all(&link.encode()).await.map_err(|e| e.to_string())?;
     }
-    let at = || crate::timeline::now_ms().saturating_sub(recording.started);
-    let mut segment = Builder::new(at(), "watch");
-    let mut standing = Standing::default();
+    let at = || since(recording);
     let mut places = session.agent.places();
+    let mut standing = Standing { place: *places.borrow(), ..Standing::default() };
+    let mut segment = Builder::new(at(), "watch");
+    segment.place(at(), standing.place);
     let mut frames = FrameReader::new(Direction::ServerToClient);
     let mut chunk = vec![0u8; 64 * 1024];
     let mut tick = tokio::time::interval(Duration::from_secs(1));
-    let outcome: Result<(), String> = loop {
+    let outcome: Result<(), String> = 'watch: loop {
         // A cut, and how the next segment starts: a time cut asks for a whole picture; a cut for size does not (a
         // picture larger than a segment would otherwise start over before it is whole).
         let mut cut: Option<&'static str> = None;
@@ -1001,7 +1023,23 @@ async fn capture(
                             return finish(app, recording, segment, at()).await.and(Err(e.to_string()));
                         }
                     }
+                    if !matches!(message, Message::Config { .. } | Message::Cursor { .. } | Message::Video { .. }) {
+                        continue;
+                    }
                     let bytes = &body[1..];
+                    // A record never takes a segment past its most: one that would not fit is a cut for size first.
+                    if !segment.fits(bytes.len()) {
+                        match go_on(app, session, recording, &mut tx, &mut segment, &standing, "more").await {
+                            Ok(Cut::Stop) => return Ok(()),
+                            Ok(Cut::Sealed | Cut::Nothing) => {}
+                            Err(e) => break 'watch Err(e),
+                        }
+                    }
+                    if !segment.fits(bytes.len()) {
+                        let len = bytes.len();
+                        tracing::warn!(session = %session.id, len, "a display message too large for a segment is left out");
+                        continue;
+                    }
                     match &message {
                         Message::Config { epoch, .. } => {
                             standing.epoch = Some(*epoch);
@@ -1012,24 +1050,27 @@ async fn capture(
                             segment.changed |= !keyframe;
                             segment.whole |= keyframe;
                         }
-                        _ => continue,
+                        _ => {}
                     }
                     segment.push(at(), MESSAGE, bytes);
                 }
                 if changed {
                     break Ok(());
                 }
-                if segment.records.len() >= MAX_SEGMENT {
-                    cut = Some("more");
-                }
             }
             _ = places.changed() => {
-                let place = *places.borrow_and_update();
-                let (x, y) = place.unwrap_or((u16::MAX, u16::MAX));
-                let mut bytes = [0u8; 4];
-                bytes[..2].copy_from_slice(&x.to_be_bytes());
-                bytes[2..].copy_from_slice(&y.to_be_bytes());
-                segment.push(at(), POINTER, &bytes);
+                standing.place = *places.borrow_and_update();
+                let (x, y) = standing.place.unwrap_or((u16::MAX, u16::MAX));
+                if !segment.fits(4) {
+                    match go_on(app, session, recording, &mut tx, &mut segment, &standing, "more").await {
+                        Ok(Cut::Stop) => return Ok(()),
+                        Ok(Cut::Sealed | Cut::Nothing) => {}
+                        Err(e) => break Err(e),
+                    }
+                }
+                if segment.fits(4) {
+                    segment.push(at(), POINTER, &pointer_bytes(x, y));
+                }
             }
             _ = tick.tick() => {
                 // A new choice applies at once: the next watch asks for it.
@@ -1044,43 +1085,89 @@ async fn capture(
                 }
             }
         }
-        if let Some(starts) = cut
-            && segment.media
-            && let (Some(epoch), Some(config)) = (standing.epoch, standing.config.as_ref())
-        {
-            // The next segment starts with the configuration and the cursor as they stand, then (a time cut) a whole
-            // picture.
-            let mut next = Builder::new(at(), starts);
-            next.push(at(), MESSAGE, config);
-            if let Some(cursor) = &standing.cursor {
-                next.push(at(), MESSAGE, cursor);
-            }
-            next.media = false;
-            let done = std::mem::replace(&mut segment, next);
-            if starts == "refresh" {
-                let request = Link::Relay(Message::KeyframeRequest { epoch }).encode();
-                if let Err(e) = tx.write_all(&request).await {
-                    break Err(e.to_string());
-                }
-            }
-            let end = at();
-            let kept = keep(app, recording, &done, end).await;
-            session.agent.timeline.touch();
-            if !kept {
-                return Ok(());
-            }
-            // What follows a segment left out has nothing to go on from: a whole picture now, not at the next cut.
-            if recording.take_left_out() {
-                let request = Link::Relay(Message::KeyframeRequest { epoch }).encode();
-                if let Err(e) = tx.write_all(&request).await {
-                    break Err(e.to_string());
-                }
+        if let Some(starts) = cut {
+            match go_on(app, session, recording, &mut tx, &mut segment, &standing, starts).await {
+                Ok(Cut::Stop) => return Ok(()),
+                Ok(Cut::Sealed | Cut::Nothing) => {}
+                Err(e) => break Err(e),
             }
         }
     };
     finish(app, recording, segment, at()).await?;
     session.agent.timeline.touch();
     outcome
+}
+
+/// Milliseconds since `recording` started.
+fn since(recording: &Recording) -> u64 {
+    crate::timeline::now_ms().saturating_sub(recording.started)
+}
+
+/// A pointer record's bytes: `x`, `y`, big-endian.
+fn pointer_bytes(x: u16, y: u16) -> [u8; 4] {
+    let mut bytes = [0u8; 4];
+    bytes[..2].copy_from_slice(&x.to_be_bytes());
+    bytes[2..].copy_from_slice(&y.to_be_bytes());
+    bytes
+}
+
+/// What a cut did: sealed the segment and began the next, found nothing to cut yet (no picture, or no configuration
+/// for the next to start with), or found the recording may not go on.
+enum Cut {
+    Sealed,
+    Nothing,
+    Stop,
+}
+
+/// Seals `segment` and begins the next (`starts`: see `Segment::starts`), which starts with the configuration, the
+/// cursor and the agent's place as they stand, then (`refresh`) a whole picture the display is asked for. An error:
+/// the display could not be asked.
+async fn go_on(
+    app: &App,
+    session: &Session,
+    recording: &Arc<Recording>,
+    tx: &mut tokio::net::unix::OwnedWriteHalf,
+    segment: &mut Builder,
+    standing: &Standing,
+    starts: &'static str,
+) -> Result<Cut, String> {
+    let (Some(epoch), Some(config)) = (standing.epoch, standing.config.as_ref()) else { return Ok(Cut::Nothing) };
+    if !segment.media {
+        return Ok(Cut::Nothing);
+    }
+    let mut next = Builder::new(since(recording), starts);
+    next.push(since(recording), MESSAGE, config);
+    if let Some(cursor) = &standing.cursor {
+        next.push(since(recording), MESSAGE, cursor);
+    }
+    next.place(since(recording), standing.place);
+    next.media = false;
+    let mut done = std::mem::replace(segment, next);
+    // Asked before the segment is stored, so the picture comes sooner; the segment is kept even if the display is gone,
+    // ended by the gap that follows it then.
+    let asked = match starts {
+        "refresh" => {
+            let request = Link::Relay(Message::KeyframeRequest { epoch }).encode();
+            tx.write_all(&request).await.map_err(|e| e.to_string())
+        }
+        _ => Ok(()),
+    };
+    let end = since(recording);
+    if asked.is_err() {
+        done.push(end, GAP, &[]);
+    }
+    let kept = keep(app, recording, &done, end).await;
+    session.agent.timeline.touch();
+    asked?;
+    if !kept {
+        return Ok(Cut::Stop);
+    }
+    // What follows a segment left out has nothing to go on from: a whole picture now, not at the next cut.
+    if recording.take_left_out() {
+        let request = Link::Relay(Message::KeyframeRequest { epoch }).encode();
+        tx.write_all(&request).await.map_err(|e| e.to_string())?;
+    }
+    Ok(Cut::Sealed)
 }
 
 /// Keeps the last segment of a watch, ended by a gap, when it holds anything of the screen.
@@ -1116,6 +1203,30 @@ impl Private for std::fs::DirBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_that_would_take_a_segment_past_its_most_does_not_fit_and_the_gap_always_does() {
+        let mut segment = Builder::new(0, "watch");
+        let message = vec![0u8; 1024 * 1024];
+        while segment.fits(message.len()) {
+            segment.push(1, MESSAGE, &message);
+        }
+        assert_eq!(
+            segment.records.len(),
+            3 * (RECORD_HEAD + message.len()),
+            "a fourth would leave no room for the gap"
+        );
+        segment.push(2, GAP, &[]);
+        assert!(segment.records.len() <= MAX_SEGMENT);
+        const { assert!(MAX_SEGMENT <= SEGMENT_LIMIT) };
+        // The agent's place opens a segment only when it points somewhere.
+        let mut next = Builder::new(0, "more");
+        next.place(0, None);
+        assert!(next.records.is_empty());
+        next.place(5, Some((300, 2)));
+        assert_eq!(next.records, [0, 0, 0, 5, PLACE, 0, 0, 0, 4, 1, 44, 0, 2]);
+        assert!(!next.media, "a place is no picture");
+    }
 
     #[test]
     fn the_quality_chosen_is_kept_and_only_a_size_the_settings_offer_is_taken() {

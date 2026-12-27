@@ -15,8 +15,9 @@ export interface ReplayIndex {
   recording: boolean;
 }
 
-/** A record's kind: a display message (as a viewer got it), where the agent's pointer went, the start of a gap. */
-export const Kind = { Message: 0, Pointer: 1, Gap: 2 } as const;
+/** A record's kind: a display message (as a viewer got it), where the agent's pointer went, the start of a gap, where
+ * the agent's pointer stands as a segment starts (it did nothing there then). */
+export const Kind = { Message: 0, Pointer: 1, Gap: 2, Place: 3 } as const;
 export interface ReplayRecord {
   t: number;
   kind: number;
@@ -98,11 +99,12 @@ export function clock(ms: number): string {
   return h > 0 ? `${h}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
 }
 
-/** Where the replay's records go: the screen. */
+/** Where the replay's records go: the screen. `pointer`: the agent acted there; `place`: its pointer stands there. */
 export interface Sink {
   reset(): void;
   message(bytes: Uint8Array): void;
   pointer(x: number, y: number): void;
+  place(x: number, y: number): void;
 }
 
 /** Past this much time with nothing on screen, skipping idle time jumps to just before the next record. */
@@ -112,15 +114,26 @@ const LEAD_MS = 300;
 
 /** Plays a replay into a sink: `advance` moves its time on by the real milliseconds elapsed, at its speed. A segment
  * that does not load stops it (`onError`); a seek tries again. */
-/** A display message's first byte, when it draws (see `protocol`). */
+/** A display message's first byte, when it draws, and where a video message says it is a whole picture (see
+ * `protocol`'s `decode`: its kind, epoch `u32`, revision `u64` and rectangle, four `u16`, before the flag). */
 const VIDEO = 0x03;
 const TILES = 0x04;
+const KEYFRAME = 21;
+/** How long ago an action is past showing as one (its press is over): a seek fed it places the arrow, no more. */
+const PASSED_MS = 800;
+
+/** Whether a record draws a picture of its own: tiles, or a video keyframe (a delta draws nothing without the one
+ * before it). */
+const whole = (r: ReplayRecord): boolean =>
+  r.kind === Kind.Message && (r.bytes[0] === TILES || (r.bytes[0] === VIDEO && r.bytes[KEYFRAME] === 1));
 
 export class Playback {
   time = 0;
   playing = false;
   speed = 1;
   skipIdle = true;
+  /** Where playing stops: its time goes no further, and a segment starting there is not loaded. */
+  limit = Infinity;
   /** The segment fed from (an index into the index's segments), and the next of its records to feed. */
   private segment = -1;
   private records: ReplayRecord[] | null = null;
@@ -128,6 +141,10 @@ export class Playback {
   /** The first picture of the segment a seek opened: it is fed however early the moment is, as before it the screen would
    * have nothing to show. */
   private picture = -1;
+  private whole = false;
+  /** A watch ended (a gap was fed): the screen starts over before what follows, which a new connection sent. Not at
+   * once, so its last picture and the agent's arrow stay while nothing follows. */
+  private gapped = false;
   /** Set while a seek or a segment loads: `advance` waits for it. */
   private loading: Promise<void> | null = null;
   /** Each seek's own number: a load an older one started feeds nothing. */
@@ -156,6 +173,28 @@ export class Playback {
     return duration(this.index);
   }
 
+  /** The moment the screen shows: its time, or later while the picture a seek opened with is (see `seek`). */
+  get shown(): number {
+    return Math.max(this.time, this.records?.[this.next - 1]?.t ?? this.time);
+  }
+
+  /** Whether it fed a whole picture since the last seek (a segment configured with nothing drawn yet holds none). */
+  get pictured(): boolean {
+    return this.whole;
+  }
+
+  /** Whether it waits for a segment to load. */
+  get waiting(): boolean {
+    return this.loading !== null;
+  }
+
+  /** The number of the segment it goes on into next, when it follows on from the one it feeds from. */
+  get following(): number | undefined {
+    const now = this.index.segments[this.segment];
+    const next = this.index.segments[this.segment + 1];
+    return now !== undefined && next !== undefined && next.start - now.end <= 50 && next.start < this.limit ? next.n : undefined;
+  }
+
   /** The recording's index, read again: the segment it feeds from keeps its place, and if that was deleted for room, it
    * goes on from what is left. */
   get index(): ReplayIndex {
@@ -181,11 +220,13 @@ export class Playback {
       (records) => {
         if (mine !== this.turn) return;
         this.sink.reset();
+        this.whole = false;
+        this.gapped = false;
         // By its number: the index may have lost its head while this loaded.
         this.segment = this.current.segments.findIndex((s) => s.n === meta.n);
         if (this.segment < 0) return this.seek(this.time);
         this.records = records;
-        this.picture = records.findIndex((r) => r.kind === Kind.Message && (r.bytes[0] === VIDEO || r.bytes[0] === TILES));
+        this.picture = records.findIndex(whole);
         this.next = 0;
         this.loading = null;
         // Settled once it reached the moment, the segments it crossed loaded.
@@ -199,7 +240,7 @@ export class Playback {
   /** Moves on by `elapsed` real milliseconds while playing, feeding what is due; stops at the end. */
   advance(elapsed: number): void {
     if (!this.playing || this.loading !== null || this.records === null) return;
-    this.time = Math.min(this.end, this.time + elapsed * this.speed);
+    this.time = Math.min(this.end, this.limit, this.time + elapsed * this.speed);
     const upcoming = this.upcoming();
     if (this.skipIdle && upcoming !== null && upcoming - this.time > IDLE_MS) this.time = upcoming - LEAD_MS;
     this.feed();
@@ -223,28 +264,38 @@ export class Playback {
 
   /** Feeds every record due by `time`, on into the next segments (loaded as they are reached): settled once it has. */
   private feed(): Promise<void> | void {
+    // What it feeds may fail to draw, and that may stop it (`dispose`): it feeds nothing more then.
+    const mine = this.turn;
     for (;;) {
       const records = this.records;
       if (records === null) return;
-      while (this.next < records.length && (records[this.next]!.t <= this.time || this.next <= this.picture)) {
+      // A seek's picture is fed early, unless where it stops comes first.
+      const early = this.picture >= 0 && records[this.picture]!.t < this.limit ? this.picture : -1;
+      while (this.next < records.length && (records[this.next]!.t <= this.time || this.next <= early)) {
+        if (mine !== this.turn) return;
         const r = records[this.next++]!;
-        if (r.kind === Kind.Message) this.sink.message(r.bytes);
-        else if (r.kind === Kind.Pointer) {
-          const at = pointerOf(r.bytes);
-          if (at) this.sink.pointer(at.x, at.y);
-        } else if (r.kind === Kind.Gap) {
-          // The recorder's watch ended there: the next one is a new connection, its stream numbered afresh.
+        if (r.kind !== Kind.Gap && this.gapped) {
+          this.gapped = false;
           this.sink.reset();
         }
+        if (whole(r)) this.whole = true;
+        if (r.kind === Kind.Message) this.sink.message(r.bytes);
+        else if (r.kind === Kind.Pointer || r.kind === Kind.Place) {
+          const at = pointerOf(r.bytes);
+          if (at && r.kind === Kind.Pointer && r.t >= this.time - PASSED_MS) this.sink.pointer(at.x, at.y);
+          else if (at) this.sink.place(at.x, at.y);
+        } else if (r.kind === Kind.Gap) {
+          // The recorder's watch ended there: the next one is a new connection, its stream numbered afresh.
+          this.gapped = true;
+        }
       }
-      if (this.next < records.length) return;
+      if (this.next < records.length || mine !== this.turn) return;
       const following = this.index.segments[this.segment + 1];
-      if (following === undefined || following.start > this.time) return;
+      if (following === undefined || following.start > this.time || following.start >= this.limit) return;
       // On into the next segment, which goes on from this one's picture (its configuration is the same).
-      const mine = this.turn;
       this.records = null;
-      this.loading = this.load(following.n).then(
-        (loaded) => {
+      this.loading = this.load(following.n)
+        .then((loaded) => {
           if (mine !== this.turn) return;
           this.segment += 1;
           this.records = loaded;
@@ -252,9 +303,9 @@ export class Playback {
           this.picture = -1;
           this.loading = null;
           return this.feed();
-        },
-        (error: unknown) => this.failed(mine, error),
-      );
+        })
+        // A read that failed, or a message of it that would not draw.
+        .catch((error: unknown) => this.failed(mine, error));
       return this.loading;
     }
   }

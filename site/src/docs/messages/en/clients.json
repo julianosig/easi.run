@@ -40,5 +40,16 @@
   "method.writecopied-setautocopy-on": "Copies the offered text, or copies everything automatically.",
   "method.setmuted-muted-setvolume-0-1": "Sound here only.",
   "method.startrecording-layout-wire-default-layout-stoprecording-id": "A recording on the server, with Capture for camera and microphone.",
-  "method.close": "Ends the stream and removes the screen."
+  "method.close": "Ends the stream and removes the screen.",
+  "the-replay.title": "The replay",
+  "the-replay.1": "<code>mountReplay(element, options)</code> draws a session’s replay into the element: the recorded screen alone, as large as fits it, with the agent’s arrow and no label. It adds no control, text or style to your page and listens to no key or pointer: the slider, the dates and play and pause are yours.",
+  "the-replay.2": "It reads nothing on its own. Every read goes through your <code>read</code>, which answers what <code>GET /api/sessions/{id}/replay</code> (the index) and <code>/replay/{n}</code> (a segment) do, so your server can relay only the replays it allows. A segment answers at most <code>REPLAY_SEGMENT_LIMIT</code> bytes, 8 MiB. Nothing is kept in the browser, and nothing changes on the admin.",
+  "replay-option.runs": "The recordings to show, each <code>{id, live}</code>: a session’s id, and whether it still records. Times are Unix milliseconds, and a moment two of them hold is the first’s.",
+  "replay-option.read": "Every read, as a <code>Promise&lt;Response&gt;</code>: <code>segment</code> null for the index. <code>signal</code> aborts a seek’s reads at the next seek, and every read on <code>destroy()</code>.",
+  "replay-option.ontime": "The moment shown, after each seek and a few times a second while it plays.",
+  "replay-option.onstate": "<code>loading</code>, <code>paused</code>, <code>playing</code>, <code>ended</code>, <code>none</code> (no picture at that moment) or <code>unavailable</code> (what was read could not be shown, with why). With <code>none</code> and <code>unavailable</code> it shows nothing.",
+  "replay-method.kept": "The stretches that hold pictures, <code>[{from, to}]</code> with <code>to</code> left out, in order and joined, from every run’s index read again; a run whose index answers 404 holds none.",
+  "replay-method.seek": "Shows the moment <code>at</code>, also while paused; only the latest seek draws or calls back.",
+  "replay-method.play": "Plays on from the moment shown across the stretches, skipping what lies between them, then says <code>ended</code>.",
+  "replay-method.pause-destroy": "Stops where it is; aborts its reads and removes the screen."
 }

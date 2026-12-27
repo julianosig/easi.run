@@ -86,6 +86,35 @@ document.getElementById('take').onclick = () =>
     ['startRecording({layout: wire(DEFAULT_LAYOUT), …}), stopRecording(id)', 'clients.method.startrecording-layout-wire-default-layout-stoprecording-id'],
     ['close()', 'clients.method.close'],
   ];
+  const replay = `// replay.js: a session's replay in your own player. Your server relays the reads (here, the admin's own routes).
+import { mountReplay } from '/sdk/viewer.js';
+const replay = mountReplay(document.getElementById('replay'), {
+  runs: [{ id: session.id, live: false }],
+  read: (id, segment, signal) =>
+    fetch(\`/api/sessions/\${id}/replay\${segment === null ? '' : \`/\${segment}\`}\`, { signal }),
+  ontime: (at) => (slider.value = String(at)),
+  onstate: (state) => (playButton.disabled = state === 'loading'),
+});
+const kept = await replay.kept(); // [] while nothing is kept
+if (kept.length > 0) {
+  slider.min = String(kept[0].from);
+  slider.max = String(kept.at(-1).to - 1); // a stretch's end is past its last moment
+  slider.oninput = () => replay.seek(Number(slider.value));
+  replay.seek(kept[0].from);
+  replay.play();
+}`;
+  const replayOptions: [string, string][] = [
+    ['runs', 'clients.replay-option.runs'],
+    ['read(id, segment, signal)', 'clients.replay-option.read'],
+    ['ontime(at)', 'clients.replay-option.ontime'],
+    ['onstate(state, error)', 'clients.replay-option.onstate'],
+  ];
+  const replayMethods: [string, string][] = [
+    ['kept()', 'clients.replay-method.kept'],
+    ['seek(at)', 'clients.replay-method.seek'],
+    ['play()', 'clients.replay-method.play'],
+    ['pause(), destroy()', 'clients.replay-method.pause-destroy'],
+  ];
 </script>
 
 <h1 tabindex="-1"><Rich message="clients.title" /></h1>
@@ -136,3 +165,24 @@ document.getElementById('take').onclick = () =>
   </tbody>
 </table>
 <p><Rich message="clients.the-viewer.8" /></p>
+
+<h2><Rich message="clients.the-replay.title" /></h2>
+<p><Rich message="clients.the-replay.1" /></p>
+<p><Rich message="clients.the-replay.2" /></p>
+<Code lang="javascript" code={replay} />
+<table>
+  <thead><tr><th><Rich message="clients.the-viewer.2" /></th><th><Rich message="clients.the-viewer.3" /></th></tr></thead>
+  <tbody>
+    {#each replayOptions as [name, what] (name)}
+      <tr><td><code>{name}</code></td><td><Rich message={what} /></td></tr>
+    {/each}
+  </tbody>
+</table>
+<table>
+  <thead><tr><th><Rich message="clients.the-viewer.5" /></th><th><Rich message="clients.the-viewer.6" /></th></tr></thead>
+  <tbody>
+    {#each replayMethods as [name, what] (name)}
+      <tr><td><code>{name}</code></td><td><Rich message={what} /></td></tr>
+    {/each}
+  </tbody>
+</table>

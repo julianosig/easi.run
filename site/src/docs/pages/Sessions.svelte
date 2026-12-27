@@ -44,6 +44,7 @@
   <li><Rich message="sessions.replay.4" /></li>
   <li><Rich message="sessions.replay.5" /></li>
   <li><Rich message="sessions.replay.6" /></li>
+  <li><Rich message="sessions.replay.7" /></li>
 </ul>
 
 <h2><Rich message="sessions.chat.title" /></h2>

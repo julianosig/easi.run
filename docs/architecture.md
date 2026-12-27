@@ -329,6 +329,8 @@ Chrome ──portal OpenFile──▶ browser-launch ──open_chooser──▶
   only the password opens (`replay::Store`), and all of them stay within a share of the disk, the largest holder giving up
   its oldest stretch (`make_room`); `client/src/player.ts` draws them with the viewer's own
   order, decoder and renderer, and `client/src/ui/replay.ts` plays them (speed, skipping idle time, seeking).
+  `client/src/replayer.ts` is the viewer SDK's `mountReplay`: the recorded screen alone, for a client's own player, several
+  sessions' replays on one line of clock time, every read through the client's `read`.
 - `admin/src/frames.rs` gives a replay as still pictures (`/api/sessions/{id}/replay/frames`), for a program that checks
   what an agent did: the screen at each instant a range and a rate name, decoded by the admin (`admin/src/av1.rs`,
   rav1d) in one pass from the last whole picture before the range, where a unit is decoded only when an instant needs

@@ -1508,6 +1508,10 @@ async fn replay_segment(
         return error(StatusCode::NOT_FOUND, Code::NoSession, "this session has no replay");
     };
     match tokio::task::spawn_blocking(move || recording.segment(segment)).await.ok().flatten() {
+        // Never more than a client is told to expect.
+        Some(records) if records.len() > crate::replay::SEGMENT_LIMIT => {
+            error(StatusCode::INTERNAL_SERVER_ERROR, Code::ServerFailed, "this segment is larger than a segment may be")
+        }
         Some(records) => (
             StatusCode::OK,
             [(header::CONTENT_TYPE, "application/octet-stream"), (header::CACHE_CONTROL, "no-store")],

@@ -35,10 +35,12 @@ if (process.argv.includes('--compress')) {
   await rm(`${root}dist/sdk`, { recursive: true, force: true });
   await build({ ...browser, entryPoints: { viewer: 'src/sdk.ts' }, outdir: 'dist/sdk' });
   execFileSync('npx', ['--no-install', 'tsc', '-p', 'tsconfig.sdk.json'], { cwd: root, stdio: 'inherit' });
-  // The declarations import each other as the sources do (`./protocol.ts`); as published they are `.js` modules.
-  for (const name of await readdir(`${root}dist/sdk/types`)) {
+  // The declarations import each other as the sources do (`./protocol.ts`, `./ui/replay.ts`); as published they are
+  // `.js` modules.
+  for (const name of await readdir(`${root}dist/sdk/types`, { recursive: true })) {
+    if (!name.endsWith('.d.ts')) continue;
     const path = `${root}dist/sdk/types/${name}`;
-    await writeFile(path, (await readFile(path, 'utf8')).replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"));
+    await writeFile(path, (await readFile(path, 'utf8')).replace(/(from '\.{1,2}\/[\w/.-]+?)\.ts'/g, "$1.js'"));
   }
   // The types' entry sits next to the module it types.
   await writeFile(`${root}dist/sdk/viewer.d.ts`, "export * from './types/sdk.js';\n");

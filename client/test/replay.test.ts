@@ -46,7 +46,7 @@ test('a moment starts from the last segment before it; what was not recorded and
 /** A screen that notes what it was fed. */
 function sink() {
   const fed: string[] = [];
-  return { fed, reset: () => fed.push('reset'), message: (b: Uint8Array) => fed.push(`m${b[0]}`), pointer: (x: number, y: number) => fed.push(`p${x},${y}`) };
+  return { fed, reset: () => fed.push('reset'), message: (b: Uint8Array) => fed.push(`m${b[0]}`), pointer: (x: number, y: number) => fed.push(`p${x},${y}`), place: (x: number, y: number) => fed.push(`s${x},${y}`) };
 }
 const segments: Record<number, ReplayRecord[]> = {
   0: parseRecords(records([0, Kind.Message, [1]], [500, Kind.Pointer, [0, 5, 0, 6]], [4000, Kind.Message, [2]])),
@@ -54,20 +54,23 @@ const segments: Record<number, ReplayRecord[]> = {
   2: parseRecords(records([60_000, Kind.Message, [5]])),
 };
 const load = async (n: number) => segments[n]!;
+/** A video keyframe, as the display sends one (its flag at byte 21): what a seek shows first. */
+const KEY = [3, ...new Array<number>(20).fill(0), 1];
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-test('a seek before the first picture shows it, without moving the clock', async () => {
+test('a seek before the first picture shows it, without moving the clock; a delta before it is no picture', async () => {
   const screen = sink();
-  const late = parseRecords(records([0, Kind.Message, [2]], [800, Kind.Message, [3]], [900, Kind.Message, [3]]));
+  const late = parseRecords(records([0, Kind.Message, [2]], [300, Kind.Message, [3]], [800, Kind.Message, KEY], [900, Kind.Message, [3]]));
   const playback = new Playback({ started: 0, stopped: null, recording: false, segments: [{ n: 0, start: 0, end: 900, size: 1 }] }, async () => late, screen);
   await playback.seek(0);
-  assert.deepEqual(screen.fed, ['reset', 'm2', 'm3']);
+  assert.deepEqual(screen.fed, ['reset', 'm2', 'm3', 'm3']);
   assert.equal(playback.time, 0);
+  assert.equal(playback.shown, 800, 'what it shows is the keyframe’s moment');
 });
 
 test('only the segment a seek opened has its picture fed early', async () => {
   const screen = sink();
-  const opened = parseRecords(records([100, Kind.Message, [2]], [800, Kind.Message, [3]]));
+  const opened = parseRecords(records([100, Kind.Message, [2]], [800, Kind.Message, KEY]));
   const next = parseRecords(records([5_000, Kind.Message, [2]], [9_000, Kind.Message, [3]]));
   const list = [
     { n: 0, start: 0, end: 5_000, size: 1 },
@@ -176,7 +179,8 @@ test('a seek starts the screen over from the segment before, when it follows on,
   await playback.seek(15_000);
   release();
   await older;
-  assert.deepEqual(screen.fed, ['reset', 'm1', 'p5,6', 'm2', 'm3', 'm4']);
+  // An action long before the moment places the arrow, without showing as one.
+  assert.deepEqual(screen.fed, ['reset', 'm1', 's5,6', 'm2', 'm3', 'm4']);
   // 65 s is in the last segment, after an unrecorded stretch: it starts from that one.
   await playback.seek(65_000);
   assert.deepEqual(screen.fed.slice(6), ['reset', 'm5']);

@@ -1,8 +1,11 @@
 // The viewer SDK: what a custom client builds its own interface on. `mountViewer` draws a session's screen into an
-// element and sends the person's input; everything else (bars, menus, prompts) is the client's. Built to
-// dist/sdk/viewer.js (ESM) with its types beside it; the admin serves both under /sdk/.
+// element and sends the person's input, and `mountReplay` draws what the agent did on it, recorded; everything else
+// (bars, menus, prompts, a replay's controls) is the client's. Built to dist/sdk/viewer.js (ESM) with its types beside
+// it; the admin serves both under /sdk/.
 export { ALL_FEATURES } from './features.ts';
 export { mountViewer, viewerToken } from './viewer.ts';
+export { mountReplay, REPLAY_SEGMENT_LIMIT } from './replayer.ts';
+export type { Replay, ReplayOptions, ReplayRun, ReplayState, ReplayStretch } from './replayer.ts';
 export type { Features } from './features.ts';
 export type {
   Lease,

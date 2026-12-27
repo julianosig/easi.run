@@ -20,7 +20,7 @@ use base64::Engine;
 use display_protocol::{Direction, Message};
 use serde_json::{Value, json};
 
-use crate::replay::{GAP, MESSAGE, POINTER, Segment};
+use crate::replay::{GAP, MESSAGE, PLACE, POINTER, Segment};
 
 /// How long one answer may take, decoding included: what is not answered by then is left to `next_at`.
 pub const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
@@ -313,7 +313,7 @@ impl<'a, P: Pictures> Pass<'a, P> {
                 }
                 _ => {}
             },
-            POINTER if bytes.len() == 4 => {
+            POINTER | PLACE if bytes.len() == 4 => {
                 let (x, y) = (u16::from_be_bytes([bytes[0], bytes[1]]), u16::from_be_bytes([bytes[2], bytes[3]]));
                 self.pointer = ((x, y) != (u16::MAX, u16::MAX)).then_some((x, y));
             }

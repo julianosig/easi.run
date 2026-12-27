@@ -321,6 +321,13 @@ at 0.1 to 5 pictures a second; it answers within 20 seconds with at most 30 pict
 (503, `replay-busy`). A picture shows the agent's arrow where it last acted and nothing of a person's control, which is
 never recorded; the answer is `no-store`, and what the program that asked does with the pictures is its own.
 
+**The SDK's replay.** `mountReplay` (`client/src/replayer.ts`) plays a replay in a client's own page with nothing of its
+own around it. It makes no request by itself: each index and segment comes through the client's `read`, so a client's
+server decides which replays it relays and to whom, with the admin's routes behind it unchanged (administrator only,
+`no-store`). A segment's answer is at most 8 MiB (`replay::SEGMENT_LIMIT`; the recorder keeps each at 4 MiB, a record
+that would pass it sealing the segment first), and the player reads no more than that of one. It stores nothing in the
+browser, and what it read is dropped on `destroy()`.
+
 **Requests for a person.** An agent's `request_person` carries a reason from a closed set and a message of at most
 300 characters, which the administrator's page shows as text (never markup) and the timeline keeps; it gives the agent
 nothing but the session's `watch_url`, which needs the administrator's login. `wait_for_control` only waits and reads

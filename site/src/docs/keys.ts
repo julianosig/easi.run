@@ -249,6 +249,17 @@ export interface MessageParams {
   "clients.option.onsound-onstats-onerror": Record<string, never>;
   "clients.option.onuploads-ontransfer": Record<string, never>;
   "clients.option.url-session": Record<string, never>;
+  "clients.replay-method.kept": Record<string, never>;
+  "clients.replay-method.pause-destroy": Record<string, never>;
+  "clients.replay-method.play": Record<string, never>;
+  "clients.replay-method.seek": Record<string, never>;
+  "clients.replay-option.onstate": Record<string, never>;
+  "clients.replay-option.ontime": Record<string, never>;
+  "clients.replay-option.read": Record<string, never>;
+  "clients.replay-option.runs": Record<string, never>;
+  "clients.the-replay.1": Record<string, never>;
+  "clients.the-replay.2": Record<string, never>;
+  "clients.the-replay.title": Record<string, never>;
   "clients.the-viewer.1": Record<string, never>;
   "clients.the-viewer.2": Record<string, never>;
   "clients.the-viewer.3": Record<string, never>;
@@ -604,6 +615,7 @@ export interface MessageParams {
   "sessions.replay.4": Record<string, never>;
   "sessions.replay.5": Record<string, never>;
   "sessions.replay.6": Record<string, never>;
+  "sessions.replay.7": Record<string, never>;
   "sessions.replay.title": Record<string, never>;
   "sessions.sound.1": Record<string, never>;
   "sessions.sound.title": Record<string, never>;
