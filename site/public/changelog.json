@@ -1,6 +1,38 @@
 {
   "releases": [
     {
+      "commit": "b7fb2219dff97eb94398617b38373ebb548c56f9",
+      "date": "2026-12-26",
+      "changes": [
+        {
+          "en": "A program of your own can now play a session’s replay in its own page: the viewer SDK’s mountReplay draws only the recorded screen, with the agent’s arrow, and leaves the slider and the buttons to you. It reads through your server, so it shows only the replays you allow.",
+          "pt-BR": "Um programa seu agora pode tocar a reprodução de uma sessão na própria página: o mountReplay do SDK do visualizador desenha só a tela gravada, com a seta do agente, e deixa a barra e os botões com você. Ele lê pelo seu servidor, então mostra só as reproduções que você permitir.",
+          "es": "Un programa propio ahora puede reproducir la grabación de una sesión en su propia página: el mountReplay del SDK del visor dibuja solo la pantalla grabada, con la flecha del agente, y deja la barra y los botones en tus manos. Lee a través de tu servidor, así que solo muestra las grabaciones que permitas.",
+          "fr": "Un programme à vous peut maintenant lire la rediffusion d’une session dans sa propre page : le mountReplay du SDK du lecteur ne dessine que l’écran enregistré, avec la flèche de l’agent, et vous laisse le curseur et les boutons. Il lit par votre serveur, et ne montre donc que les rediffusions que vous autorisez.",
+          "de": "Ein eigenes Programm kann die Aufzeichnung einer Sitzung jetzt auf seiner eigenen Seite abspielen: mountReplay aus dem SDK des Viewers zeichnet nur den aufgezeichneten Bildschirm mit dem Pfeil des Agenten und überlässt Ihnen Schieberegler und Schaltflächen. Es liest über Ihren Server und zeigt deshalb nur die Aufzeichnungen, die Sie erlauben.",
+          "id": "Program Anda sendiri kini dapat memutar rekaman sesi di halamannya sendiri: mountReplay dari SDK penampil hanya menggambar layar yang direkam, dengan panah agen, dan menyerahkan slider dan tombol kepada Anda. Ia membaca melalui server Anda, jadi hanya menampilkan rekaman yang Anda izinkan.",
+          "hi": "अब आपका अपना प्रोग्राम किसी सेशन का रीप्ले अपने ही पेज में चला सकता है: व्यूअर SDK का mountReplay सिर्फ़ रिकॉर्ड की गई स्क्रीन, एजेंट के तीर के साथ, बनाता है, और स्लाइडर व बटन आप पर छोड़ता है। यह आपके सर्वर के ज़रिए पढ़ता है, इसलिए सिर्फ़ वही रीप्ले दिखाता है जिनकी आप अनुमति देते हैं।",
+          "ja": "自分のプログラムで、セッションのリプレイを自分のページで再生できるようになりました。ビューアー SDK の mountReplay は、録画された画面とエージェントの矢印だけを描画し、スライダーやボタンはお客様に任せます。読み込みはお客様のサーバーを通すので、許可したリプレイだけが表示されます。",
+          "ko": "이제 직접 만든 프로그램이 세션의 리플레이를 자체 페이지에서 재생할 수 있습니다. 뷰어 SDK의 mountReplay는 녹화된 화면과 에이전트의 화살표만 그리고, 슬라이더와 버튼은 직접 만들도록 남겨 둡니다. 읽기는 사용자의 서버를 거치므로 허용한 리플레이만 보여 줍니다.",
+          "ru": "Ваша собственная программа теперь может проигрывать запись сеанса на своей странице: mountReplay из SDK просмотра рисует только записанный экран со стрелкой агента, а ползунок и кнопки оставляет вам. Он читает через ваш сервер, поэтому показывает только те записи, которые вы разрешили.",
+          "zh-CN": "你自己的程序现在可以在自己的页面中播放会话回放：查看器 SDK 的 mountReplay 只绘制录制的屏幕和智能体的箭头，进度条和按钮由你来做。它通过你的服务器读取，因此只显示你允许的回放。"
+        },
+        {
+          "en": "Jumping to any moment of a replay now shows the agent’s arrow where it was at that moment, on the panel too.",
+          "pt-BR": "Pular para qualquer momento de uma reprodução agora mostra a seta do agente onde ela estava naquele momento, também no painel.",
+          "es": "Saltar a cualquier momento de una grabación ahora muestra la flecha del agente donde estaba en ese momento, también en el panel.",
+          "fr": "Sauter à n’importe quel moment d’une rediffusion montre maintenant la flèche de l’agent là où elle était à ce moment, dans le panneau aussi.",
+          "de": "Ein Sprung an eine beliebige Stelle einer Aufzeichnung zeigt den Pfeil des Agenten jetzt dort, wo er in diesem Moment war, auch im Panel.",
+          "id": "Melompat ke momen mana pun dalam rekaman kini menampilkan panah agen di tempatnya pada momen itu, juga di panel.",
+          "hi": "अब रीप्ले के किसी भी पल पर जाने पर एजेंट का तीर वहीं दिखता है जहाँ वह उस पल था, पैनल में भी।",
+          "ja": "リプレイの任意の時点に移動すると、その時点のエージェントの矢印の位置が表示されるようになりました。パネルでも同様です。",
+          "ko": "이제 리플레이의 어느 시점으로 이동해도 그 시점의 에이전트 화살표 위치가 표시됩니다. 패널에서도 마찬가지입니다.",
+          "ru": "При переходе к любому моменту записи стрелка агента теперь показывается там, где она была в этот момент, и на панели тоже.",
+          "zh-CN": "现在跳转到回放的任意时刻，都会显示智能体的箭头在那一刻所在的位置，面板中也是如此。"
+        }
+      ]
+    },
+    {
       "commit": "b8c73565de34e7ab1c18928fa0c39de1bbc16e7f",
       "date": "2026-12-25",
       "changes": [
