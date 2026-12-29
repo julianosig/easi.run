@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "commit": "736baddae80f3a6c2fe52062d13c1ac356622591",
+      "date": "2026-12-29",
+      "changes": [
+        {
+          "en": "The agent’s driver moved to Cua Driver 0.88.2, and reading a window is faster: 0.65 s where it took 1.12 s on a feed of 50 posts. hotkey still works, sent as press_key with its modifiers; run_script is gone, and a batch of steps is run_steps. With Developer tools, the administrator’s page read is now the browser’s accessibility tree, cut where a page is long and filtered with query.",
+          "pt-BR": "O driver do agente passou para o Cua Driver 0.88.2, e ler uma janela ficou mais rápido: 0,65 s onde levava 1,12 s num feed de 50 posts. O hotkey continua funcionando, enviado como press_key com os modificadores; o run_script saiu, e um lote de passos é o run_steps. Com as Ferramentas de desenvolvedor, a leitura de página do administrador agora é a árvore de acessibilidade do navegador, cortada quando a página é longa e filtrada com query.",
+          "es": "El driver del agente pasó a Cua Driver 0.88.2, y leer una ventana es más rápido: 0,65 s donde tardaba 1,12 s en un feed de 50 publicaciones. hotkey sigue funcionando, enviado como press_key con sus modificadores; run_script ya no existe, y un lote de pasos es run_steps. Con las Herramientas para desarrolladores, la lectura de página del administrador ahora es el árbol de accesibilidad del navegador, cortado cuando la página es larga y filtrado con query.",
+          "fr": "Le driver de l’agent est passé à Cua Driver 0.88.2, et lire une fenêtre est plus rapide : 0,65 s là où il fallait 1,12 s sur un fil de 50 publications. hotkey fonctionne toujours, envoyé comme press_key avec ses modificateurs ; run_script n’existe plus, et un lot d’étapes est run_steps. Avec les outils de développement, la lecture de page de l’administrateur est maintenant l’arbre d’accessibilité du navigateur, coupé quand la page est longue et filtré avec query.",
+          "de": "Der Driver des Agenten ist jetzt Cua Driver 0.88.2, und ein Fenster zu lesen geht schneller: 0,65 s statt 1,12 s bei einem Feed mit 50 Beiträgen. hotkey funktioniert weiter und wird als press_key mit seinen Modifikatoren gesendet; run_script gibt es nicht mehr, ein Stapel von Schritten ist run_steps. Mit den Entwicklertools liest der Administrator eine Seite jetzt als Barrierefreiheitsbaum des Browsers, gekürzt, wenn die Seite lang ist, und mit query gefiltert.",
+          "id": "Driver agen kini Cua Driver 0.88.2, dan membaca jendela lebih cepat: 0,65 dtk yang sebelumnya 1,12 dtk pada feed berisi 50 postingan. hotkey tetap berfungsi, dikirim sebagai press_key dengan pengubahnya; run_script sudah tidak ada, dan sekumpulan langkah adalah run_steps. Dengan Alat developer, pembacaan halaman oleh administrator kini berupa pohon aksesibilitas browser, dipotong jika halaman panjang dan disaring dengan query.",
+          "hi": "एजेंट का ड्राइवर अब Cua Driver 0.88.2 है, और विंडो पढ़ना तेज़ हो गया है: 50 पोस्ट वाली फ़ीड पर जहाँ 1.12 s लगते थे, अब 0.65 s लगते हैं। hotkey अब भी काम करता है, उसके मॉडिफ़ायर के साथ press_key के रूप में भेजा जाता है; run_script हटा दिया गया है, और चरणों का समूह run_steps है। डेवलपर टूल के साथ, एडमिनिस्ट्रेटर का पेज पढ़ना अब ब्राउज़र का एक्सेसिबिलिटी ट्री है, लंबा पेज होने पर काटा जाता है और query से छाना जाता है।",
+          "ja": "エージェントのドライバーを Cua Driver 0.88.2 に更新し、ウィンドウの読み取りが速くなりました。50 件の投稿があるフィードで 1.12 秒かかっていたものが 0.65 秒です。hotkey は引き続き使えます（修飾キー付きの press_key として送られます）。run_script はなくなり、複数の手順は run_steps でまとめて実行します。デベロッパーツールを使うと、管理者のページ読み取りはブラウザーのアクセシビリティツリーになり、長いページは途中で切られ、query で絞り込めます。",
+          "ko": "에이전트의 드라이버가 Cua Driver 0.88.2로 바뀌었고, 창 읽기가 빨라졌어요. 게시물 50개 피드에서 1.12초 걸리던 것이 0.65초예요. hotkey는 계속 쓸 수 있고, 수정 키를 붙인 press_key로 보내져요. run_script는 없어졌고, 여러 단계는 run_steps로 묶어요. 개발자 도구를 켜면 관리자의 페이지 읽기는 이제 브라우저의 접근성 트리이고, 긴 페이지는 잘리며 query로 걸러져요.",
+          "ru": "Драйвер агента обновлён до Cua Driver 0.88.2, и окно читается быстрее: 0,65 с вместо 1,12 с на ленте из 50 постов. hotkey по-прежнему работает и отправляется как press_key с модификаторами; run_script больше нет, пакет шагов — это run_steps. С инструментами разработчика администратор теперь читает страницу как дерево доступности браузера, обрезанное на длинной странице и отфильтрованное через query.",
+          "zh-CN": "代理的驱动已升级到 Cua Driver 0.88.2，读取窗口更快了：在 50 条帖子的信息流上，原来要 1.12 秒，现在只要 0.65 秒。hotkey 仍然可用，会作为带修饰键的 press_key 发送；run_script 已移除，多个步骤用 run_steps 批量执行。开启开发者工具后，管理员的页面读取现在是浏览器的无障碍树，页面较长时会被截断，可用 query 筛选。"
+        }
+      ]
+    },
+    {
       "commit": "b7fb2219dff97eb94398617b38373ebb548c56f9",
       "date": "2026-12-26",
       "changes": [
