@@ -275,10 +275,7 @@ async fn stopped_during_a_call(admin: &Admin, id: &str) {
     admin.wait_windows(&session, "the page", common::first_window).await;
     let caller = Admin::login().await;
     let called = session.clone();
-    let call = tokio::spawn(async move {
-        let script = json!({"script": "await cua.sleep(90000); return 'slept';", "timeout_ms": 120000});
-        caller.agent(&called, "run_script", script).await
-    });
+    let call = tokio::spawn(async move { caller.agent(&called, "run_steps", common::pause(60)).await });
     tokio::time::sleep(Duration::from_secs(2)).await;
     let started = std::time::Instant::now();
     admin.stop(&session).await;

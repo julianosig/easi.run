@@ -9,6 +9,8 @@
 //! only while exactly one browser toplevel is mapped, or while the one shown is the one it also names by the number `v`
 //! gave for it (`root:N:W`). The first PID the agent names is bound for the life of that toplevel; a later different PID
 //! is refused as unknown until another toplevel (a relaunched browser) shows.
+//! `q 0` asks which process has the keyboard, for the driver's input into the focused application: the browser's, as
+//! its launcher said it (see `files`), while a window of it shows.
 
 use display_protocol::keys;
 use std::cell::{Cell, RefCell};
@@ -417,11 +419,24 @@ fn window_line(browser: Option<u32>, mapped: usize, shown: Option<(u32, Option<(
     format!("window {} {mapped} {id} {width} {height}", browser.unwrap_or(0))
 }
 
+/// The answer to `q 0`: the browser's process while a window of it is shown, which has the keyboard (the driver then
+/// names it in its lines, refused as any while more than one window is mapped), and no process while none is.
+fn focused_line(browser: Option<u32>, shown: bool) -> String {
+    match browser.filter(|&pid| pid > 0 && shown) {
+        Some(pid) => format!("state {pid} foreground"),
+        None => "state 0 not_found".to_owned(),
+    }
+}
+
 fn handle_line(state: &mut State, line: &str) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
     let Some(&command) = words.first() else { return err("empty") };
     // Reads first: they never change the browser and are allowed while a person holds control.
     match (command, words.len()) {
+        // The process whose window has the keyboard, for the driver's input into the focused application (`q 0`).
+        ("q", 2) if words[1] == "0" => {
+            return focused_line(state.files.browser, state.browser_toplevel().is_some());
+        }
         ("q", 2) => {
             let Some(pid) = parse_pid(words[1]) else { return err("bad-args") };
             return match resolve_pid(state, pid, None) {
@@ -879,7 +894,11 @@ mod tests {
     }
 
     #[test]
-    fn the_window_line_says_the_browsers_process_and_the_size_shown() {
+    fn the_window_and_focus_lines_say_the_browsers_process_and_the_size_shown() {
+        assert_eq!(focused_line(Some(31), true), "state 31 foreground");
+        assert_eq!(focused_line(Some(31), false), "state 0 not_found");
+        assert_eq!(focused_line(None, true), "state 0 not_found");
+        assert_eq!(focused_line(Some(0), true), "state 0 not_found");
         assert_eq!(window_line(Some(31), 1, Some((1, Some((1280, 800))))), "window 31 1 1 1280 800");
         // Before the launcher said a process, with no window, and with a size the client never set.
         assert_eq!(window_line(None, 0, None), "window 0 0 0 0 0");

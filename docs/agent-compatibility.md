@@ -4,8 +4,8 @@ Measured 2026-10-18 on one x86-64 host (Linux 6.12, Docker 29.9, Yama `ptrace_sc
 `cua-driver-rs` 0.36.0, Debian Chromium 155.0.8059.79 (Wayland, kiosk, software rendering), and this repository's
 compositor. The probes ran in throwaway containers; the hardened topology is proven again by the security tests
 (`tests/tests/security.rs`). The browser image has since moved to Google Chrome in an ordinary window (kiosk only
-with `BROWSER_KIOSK=1`), and the pinned driver to `cua-driver-rs` 0.77.0, built from its source (commit
-`ea6ca39d49e3337f21ac71e08587926f2393f55d`) with six changes, below: the probes were not run again with them, and the
+with `BROWSER_KIOSK=1`), and the pinned driver to `cua-driver-rs` 0.88.2, built from its source (commit
+`f5c4e1bfbe292157595242c554881ab4505c30e0`) with three changes, below: the probes were not run again with them, and the
 agents end-to-end tests (`tests/tests/agents.rs`) drive that browser through that driver's desktop tools.
 
 That driver is compiled once for each version, commit and set of patches (the root Dockerfile's `driver` target) and
@@ -48,7 +48,7 @@ answers it once that is done, as it always answered once the effect was in:
   each when the whole would pass 12 seconds. A longer text goes in at once, as a paste would.
 - **A click by element** (`element_token`) moves the pointer too. The driver's release makes the element's accessible
   action, which a page hears as a click that no pointer made, and which for a right or a double click is that same
-  plain action. The fifth change made to the driver here (`scripts/patches/cua-driver-pointer-click.patch`) sends the
+  plain action. The first change made to the driver here (`scripts/patches/cua-driver-pointer-click.patch`) sends the
   display the element's frame, as the browser gives it now (the `l` line). The pointer goes to its centre, and the
   display asks the browser's launcher (`aim` of `easi_files_v1`) whether the element is on top there, as
   accessibility does not say what covers it: the page shown is asked in a world of its own, which changes nothing it can
@@ -60,17 +60,17 @@ answers it once that is done, as it always answered once the effect was in:
   pointer scrolls the element into view first. That change also has the driver wait 20 seconds for a line's answer,
   where the release waits 5.
 
-Each session's rhythm is drawn anew, from the system's randomness. What the driver sends through its virtual pointer and
-keyboard (its desktop-scope tools, but for clicks, scrolls and drags) has the driver's own pace. A person's input is
-never paced.
+Each session's rhythm is drawn anew, from the system's randomness. The driver's desktop-scope input takes the same
+lines, and the same pace; `hover` moves only the agent's drawn cursor, which no page hears. A person's input is never
+paced.
 `hostile::an_injected_click_travels_rests_and_holds_and_a_scroll_turns_notch_by_notch`,
 `hostile::an_injected_text_is_typed_key_by_key_with_a_real_shift` and
 `agents::a_click_by_element_goes_by_the_pointer_unless_something_covers_it` check this.
 
 ## What the admin does around the driver
 
-Five things the admin does for the driver under this compositor (`admin/src/assist.rs`; the pause read in the
-pinned driver's source, the others measured with 0.36.0, whose refusals the pinned driver's source still holds).
+Four things the admin does for the driver under this compositor (`admin/src/assist.rs`; the pause read in the
+pinned driver's source, the others measured with 0.36.0 and again with 0.88.2).
 All but the pause go on the display's injection link: one `cua-inject v1` line on a stream connection of its own
 (`Link::Inject`), served as the agent's own socket serves it, refused while a person holds control, and sent only
 within the agent's call, which holds the agent's link, so a takeover waits for it.
@@ -82,29 +82,30 @@ within the agent's call, which holds the agent's link, so a takeover waits for i
   keymap lacks with the spare key. The `u` line names the same target the driver's `t` does (the process, which the
   display holds to the window the driver's `t` bound it to, refusing one that replaced it), so a window mapped in between gets none of it;
   a call that names no process, nor an element of a snapshot read of one, is left to the driver. The agent gets the driver's answer, counting the characters typed. At most a person's
-  text message (1,024 bytes) per call: a longer text is refused (`text_too_long`) before the driver is asked. Text in `run_steps` and `run_script` still reaches the driver's own refusal.
+  text message (1,024 bytes) per call: a longer text is refused (`text_too_long`) before the driver is asked. Text in
+  `run_steps`, and into the focused application (below), still reaches the driver's own refusal.
 - **A pause between characters.** The driver applies `type_text`'s `delay_ms` only when it types into the focused
   application; into a window it sends the whole text to the display at once. A window-targeted `type_text` that asks
   a pause is refused (`delay_unsupported`) before the driver is asked, rather than typed at the display's pace as if
-  the pause had been kept. A `type_text` step inside `run_steps` or `run_script` still reaches the driver alone, whose
+  the pause had been kept. A `type_text` step inside `run_steps` still reaches the driver alone, whose
   text the display types at its own pace whatever pause the step asks.
 - **A click by element that has no action here.** For an element with no press (a menu item that only selects), the
   driver resolves the element, then falls back to an X11 pointer, which the agent's container has none of (`X11
   connection failed`). The admin clicks the centre of the element's frame in the last snapshot it relayed (read with
   `tree_format` `elements` or `both`: the default Markdown carries no frames), and answers as the driver's pixel click.
-- **A click or scroll by window pixels, and desktop scroll.** The driver captures no window screenshot here: it places
-  a window only on compositors it knows, so `get_window_state` returns its `screenshot_error` and no image, and a click
-  or scroll by window pixels is refused (`screenshot_context_missing`). Only when the driver's reason is that its
-  latest read of the very window the call names had none (`no_screenshot`) does the admin click or scroll at that pixel
-  of the window (and at an element's centre when a scroll by element falls back to X11); a window never read, read by
-  another session, or another than the one named keeps the driver's refusal. Desktop pixels from `get_desktop_state`
-  work through the driver itself (its `d` click, `e` wheel, and, for a drag since 0.77.0, `n` move and `p` button lines
-  on `cua-inject v1`).
-- **Desktop keys.** For a `press_key` or `hotkey` into the focused application (`scope` `desktop` with no process) the
-  driver asks for a foreground target that only `bring_to_front` (not offered here) sets (`foreground_unavailable:
-  cua-compositor has no verified foreground target`). The admin sends the display's `k` or `h` line for the browser shown
-  alone; with several windows, and for `type_text`, the driver's refusal stays, and a call that names the window works
-  (below).
+- **A click or scroll by window pixels.** The driver proves no window screenshot here: it cannot tell that a capture
+  is the window's own surface on a compositor it does not know, so a click or scroll by window pixels is refused
+  (`screenshot_context_missing`). Only when the driver's reason is that its latest read of the very window the call
+  names had no screenshot (`no_screenshot`), or had one it could not prove (`capture_failed` with
+  `surface_identity_unproven`, which every capture here is), does the admin click or scroll at that pixel of the window
+  (and at an element's centre when a scroll by element falls back to X11); a window never read, read by another
+  session, or another than the one named keeps the driver's refusal. Desktop pixels from `get_desktop_state` work
+  through the driver itself (its `d` click, `e` wheel, and, for a drag, `n` move and `p` button lines on `cua-inject
+  v1`).
+
+Keys and text into the focused application (`scope` `desktop` with no process) the driver sends itself, to the process
+the display says has the keyboard (its `q 0` line, answered with the browser's while a window of it shows); with several
+windows the display refuses them (`ambiguous-root-pid`), and a call that names the window works (below).
 
 Either click or scroll is the display's `c` or `s` line, which names the process the driver targets the window by, as
 `t` does: the display acts only while that process's window is the one shown, what is under the point is its own, and
@@ -118,7 +119,7 @@ display composes, records or gives the agent holds it.
 
 A site may open a window of its own (to sign in, to share). Every window of the browser shares its PID, which is all the
 driver's release gives the display of the window a keyboard call names, so `type_text`, `press_key` and `hotkey` were
-all refused until one window was left (`ambiguous-root-pid`). With the sixth change made to the driver here
+all refused until one window was left (`ambiguous-root-pid`). With the second change made to the driver here
 (`scripts/patches/cua-driver-window-keyboard.patch`) they reach the window shown, for a call that names it by its
 `window_id` or by an element of it:
 
@@ -140,9 +141,9 @@ or focused; `close_window` closes the one over it. So is any call for a window w
 permission asked, what the lock in the address bar shows) is over one of several: the browser then says none is active.
 A window's number is its own: in the release it is the window's place among those open, and named another window once
 one before it closed. The first one, and the first snapshot's, are drawn for each run of the driver, so one from before
-a restart names nothing. A listing by process has every window of it, also while one of them alone plays sound. In
-`run_steps` and `run_script`, a key for a process alone is one that names no window, and a field whose token went stale
-is not looked for again by its label when its read showed several windows. The change also has the driver take the
+a restart names nothing. A listing by process has every window of it, also while one of them alone plays sound. A
+key for a process alone is one that names no window, even where the driver picked one for it. The change also has the
+driver take the
 names of the navigation keys (`delete`, `insert`, `home`, `end`, `pageup`, `pagedown` and their aliases), which its
 tools advertise and its injection client refused. Clicks and scrolls are as they were: by element, or on the desktop's
 pixels.
@@ -184,15 +185,13 @@ keeps its binding through such a download
 
 Chrome tells assistive technology what an `<input>`, a `<textarea>`, its address bar or a `role="textbox"` editor holds
 through the field's text and an editable state, not through the editable-text interface the driver's release looks for.
-The release so showed no `value` for such a field with a label (one without a label had its text as its name), and an
-agent reading its window could not see what it had typed. The third change made to the driver here
-(`scripts/patches/cua-driver-editable-value.patch`, from trycua/cua#8517 by kruschdev) reads the editable state of those
-fields (an `entry`, not the paragraphs of a rich editor, which have it too and would repeat its text): their text is
-their `value`, in `elements[]` and on their row of `tree_markdown`, where a text area's line breaks show as `\n` (and
-its backslashes as `\\`, as JSON escapes them) so its row stays one line. A password field's text is never shown. A
-field that suggests what to type (a `combo box` with that state, as an `<input list>` or a search box often is) is read
-the same way. A closed `<select>` is a `combo box` too, and says what it holds only by which option is selected in its
-list, which Chrome keeps under it and hides: that option's text is its `value`.
+Since 0.88 the driver's release reads that state too (trycua/cua#8517 by kruschdev, which a change made here carried
+before): their text is their `value`, in `elements[]` and on their row of `tree_markdown`, and a password field's text
+is never shown. The third change made to the driver here (`scripts/patches/cua-driver-editable-value.patch`) keeps two
+things the release does not. A text area's line breaks show as `\n` on its row (and its backslashes as `\\`, as JSON
+escapes them), so its row stays one line where the release breaks it at each; its `elements[]` keep the text as it is.
+And a closed `<select>`, a `combo box` that says what it holds only by which option is selected in its list, which
+Chrome keeps under it and hides: that option's text is its `value`.
 `agents::what_an_agent_typed_into_a_labelled_field_is_its_value_and_a_password_never_shows` checks this against the
 running stack.
 
@@ -273,67 +272,19 @@ The resulting design choice: DevTools is a per-session choice, off by default.
   launcher's endpoint on the browser container's loopback, which Chrome also holds. The driver runs in a separate `agent`
   container with Chrome's uid and no capability, which Chrome's uid cannot reach into; [security](security.md#boundaries)
   (Agent) and [topology](topology.md) say how it is kept apart. Measured working: `browser_prepare` (`listening_socket_pid` ownership proof),
-  `binding_quality: exact`, `browser_type`, `browser_click`, `browser_navigate` to an HTTPS page, plus everything of
-  the default mode.
-  A page read (`get_browser_state` with `snapshot_format: "semantic_v2"`) selects 300 elements, by priority (what
-  is focused, in the viewport, near it, off screen), and says how many it left out (`snapshot.omitted.budget`). Its
-  `snapshot.continuation` returns the next ones by that priority, each piece in the page's order; a caller that
-  follows it at once, until none comes back, gets every element (a continuation works once, and another read of the
-  tab or a navigation makes it stale). Measured on 56 public pages of more than 300 elements: every element reached,
-  about 40 ms for each call after the first. `snapshot.complete` says whether the read collected the whole page.
-  `agents::a_page_larger_than_one_read_comes_whole_by_its_continuations` checks this against the running stack.
-  The first change made to the driver here (`scripts/patches/cua-driver-occlusion.patch`) is in how a read marks an
-  element covered (`page_occluded`): the release tests every pair of an element in the viewport and a box of the
-  page's layout, walking the DOM up from both before its cheap tests, which on a dense page (a social feed) takes
-  seconds of one core for each read; the patch takes once the few boxes that can cover anything (painted, fixed or
-  absolute, taking the pointer, shown, with an area) and walks the DOM only for one that covers the element. Each
-  element's visibility is the same; only outline lines that share a document order, which have no set order in the
-  release either, may come in another. Measured in [benchmark](benchmark.md#agent-page-reads).
-  The second (`scripts/patches/cua-driver-active-tab.patch`) is in how binding a window (`get_browser_state` with
-  `pid` and `window_id`) names its selected tab. The release proves it only by title: the one tab whose title the
-  window's title holds. With several tabs of that title (tabs Chrome restores from a saved profile and never loads
-  show their URL as their title, as a page still loading does), or for a moment after a navigation while the window's
-  title still shows the last page's, it names no tab active, and an agent that reads the active tab loses its page
-  (seen on x.com: one answer after a navigation, and a minute of answers with two restored tabs of the same title).
-  The patch then asks Chrome's own tab strip, when the window itself is proven without its title (by its bounds, or as
-  the browser's only window; not matched by title alone, nor by title among windows of the same bounds, either of which
-  may be another window): the `tab` target its window has selected (`embedderData.tabActive`),
-  and that tab's page, attached to as a read attaches to it, without running anything in a page or selecting a tab; a
-  Chrome that does not say leaves the answer as the release's. A window title that, a moment behind, holds another
-  tab's title alone still names that tab, as in the release.
-  The fourth (`scripts/patches/cua-driver-pacing.patch`) is in how the page tools' trusted input arrives, which a page
-  times event by event. The release clicks where the pointer never was, pressed and released in the same millisecond,
-  scrolls in one jump, and inserts a `browser_type` text at once (or, in `keystrokes` mode, sends keys with no physical
-  code and no Shift every 15 ms). With the patch the pointer travels to where it clicks, hovers, scrolls or drags, along
-  a slightly curved, eased path planned for 120 to 650 ms by the clock (the page's answer to its last move comes on
-  top), and a ref is proven once the pointer is there, before any button goes down (a hover's before it travels, the
-  travel being the hover), and again before a double click's second click; a click whose travel revealed another control
-  inside the ref under its point (a card's "Quick add" shown on hover, not an icon redrawn in the ref's own button) is
-  refused before any press, for the caller to read the page again. A click's pointer rests 90 to 220 ms on its target,
-  and its button stays down 55 to 125 ms (a drag's, its carry too); a scroll turns in a notch for every 100 pixels, 12
-  at the most, larger past that, within 3 seconds, past which the rest turns at once. A text of up to 120 characters is
-  typed key by key in either mode: each key's `code` and key code where a US keyboard has the character (a character it
-  lacks is its own key, as the release's `keystrokes` sent it), Shift around those that need it, a typist's uneven
-  pauses, the keys going where the focus is, as a person's do, and meeting an editor's input rules as a person's do
-  (some turn `--` into a dash). In `insert_text` mode a text with a line break or a tab goes in whole, as the release
-  sent it (inserted alone, a line break is Enter to a single-line field, which would submit its form, and a tab the Tab
-  key, which would move the focus on), a trailing line break on a single-line field still presses Enter, as in the
-  release, and what 12 seconds did not type goes in at once; a longer text is inserted at once, as a person pastes it. A
-  move, notch or key waits at most 3 seconds for the page's answer, a button or the trailing Enter at most 5; each, and
-  the checks once the pointer is there, give up at a dialog the page opens instead of waiting out their call, and no new
-  press, notch or key goes once one is open (a release still does), nor a release for a press that never went. A gesture
-  that stopped after a button went down is told as delivered but unverified (`unverifiable`, not `refused`, which says
-  nothing went), with a hint to read the page before doing it again, and one a dialog stopped, with a hint to inspect
-  the dialog. Chrome takes a pointer move once it draws a frame, so in a session nobody watches, at 5 frames a second
-  unless its start asks for more (`idle_fps`), a trip has a few moves where a person's mouse gives dozens (a drag at
-  least eight, as the release's, so a drag library sees it move).
-  Another, made here first and in the release since 0.72.0 (trycua/cua#8340), is in how a read takes DevTools'
-  description of the page's document, which nests two JSON levels for each of the page's. Past about 63, the release's JSON parser gave up on it, and the read waited out its 20 seconds before answering
-  from its bounded-depth read (`snapshot.complete` false); past about 150, Chrome refuses to write it, and the release
-  passed that on as a refusal to read the page (`browser_route_unavailable`). It now parses up to 512 levels, so the
-  first reads at once and whole, and when Chrome refuses, a `semantic_v2` read takes the bounded-depth read at once
-  (`snapshot.complete` false) while a `dom_refs_v1` read still refuses.
-  `agents::a_deeply_nested_page_reads_at_once` checks both depths against the running stack.
+  `binding_quality: exact`, `browser_cdp` (`Page.navigate` to an HTTPS page, `Runtime.evaluate`, the methods its own
+  policy lets through), plus everything of the default mode. Since 0.88 the release has `browser_cdp` in place of
+  `browser_type`, `browser_click` and `browser_navigate`, and reads a page as the browser's accessibility tree in place
+  of `semantic_v2`.
+  A page read (`get_browser_state` with `include_snapshot`) is the tab's tree as text, a line for each node with its
+  role, name, DOM node and bounds, in 0.1 to 0.25 s on the pages measured (a feed, a catalog of 200 entries, a page
+  nested 200 deep, which comes whole). A long one is cut, ending `… refine with query`, with no continuation, and a
+  `query` keeps only the lines that match. `agents::a_page_read_comes_at_once_and_a_query_reaches_what_it_cut` checks
+  this against the running stack. The release binds a window's selected tab by asking its tabs whether their page is
+  visible (`document.visibilityState`, trycua/cua#10418), which a change made here did for tabs that share a title;
+  that change and the one for a dense page's read (`page_occluded`, which the release no longer computes) were
+  dropped with 0.88.2, as was the person's pace of the page tools' input: `browser_cdp` sends what it is asked at once,
+  and no agent is given it.
   The driver's release removed its `page` tool's script action (0.47.20), which `run_javascript` ran on. A script
   now goes the way `inspect_page`'s question does: from the admin to the display to the browser's launcher, which
   evaluates it in the page shown, in the page's own world, over its private DevTools pipe, and only in a session with

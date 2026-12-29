@@ -34,51 +34,64 @@
     },
     {
       "name": "get_window_state",
-      "description": "Walk a running app's AT-SPI tree and return it ONCE, as compact Markdown by default (`tree_format:\"markdown\"`). Every actionable element is tagged `[N]` (an element_index); its element_token is `<snapshot_id>:N`, where `snapshot_id` is printed in the response header and returned in structuredContent. A row ends with `@(cx,cy) WxH` when AT-SPI reports usable bounds: the element's centre and size in window screenshot pixels, the x,y that `click` and `move_cursor` take, so a hover target can be addressed from the text alone. Pass `tree_format:\"elements\"` for the structured `elements` array instead (explicit `element_token`, `role`, `label`, `value`, `enabled`, `selected`, `actions`, `frame: {x,y,w,h}` when AT-SPI reports usable bounds, `parent_index`, `depth`), or `\"both\"` for both (about twice the size). Set `query` to project the tree to matching rows plus their ancestor chain while preserving original indices; `total_element_count` reports the complete snapshot.\n\nSize: a read is bounded by default (`max_elements` 250 actionable nodes). When the walk stops at that budget the response says `Tree truncated at max_elements=…` and `truncated: true`; pass a larger `max_elements`, or `query` / `max_depth`, to reach the rest. `_note` is omitted unless `verbose:true`. `full_output:true` restores the previous full response: both representations, all metadata, and the walker's own limits (≤5 000 nodes).\n\nDIFF READS: pass `since: <snapshot_id>` from an earlier read of the same window to get only what changed: `+` added rows, `~` changed rows, `-` removed rows (their ids are the old snapshot's), or `no change since …`. Rows not listed keep their previous `[N]` unless a `reindexed:` line says otherwise. The response carries a NEW snapshot_id: use it in element_tokens. An unknown, expired, other-window or differently-scoped (query/max_elements/max_depth) `since` falls back to a full read and `since_status` says why. The focused element is not reported on Linux yet.\n\nAlways returns BOTH the element tree AND a screenshot — ground on both and cross-check (the tree lies on some surfaces). Choose the modality at ACTION time: an element ax action (element_token → accessibility rung) or an element px action (x,y → pixel rung off this screenshot). capture_mode is deprecated and ignored. On Wayland, where output capture cannot prove the requested surface's identity, the truthful tree is returned without a screenshot and `screenshot_error.code` is `surface_identity_unproven`.\n\nThe mirror image: pass `include_accessibility_tree:false` to SKIP the AT-SPI walk entirely and return just the screenshot plus window metadata (window_bounds, app_name, window_title) — the capture-only path for a live window preview / picture-in-picture. Setting BOTH `include_accessibility_tree:false` and `include_screenshot:false` is an error. Optional `max_dimension` caps the returned screenshot's long edge in pixels for a cheap thumbnail.\n\nOptional `max_elements` / `max_depth` bound the AT-SPI walk (Electron / large web apps produce 10k+ element trees). Markdown and structured elements are truncated identically. Default: `max_elements` 250.\n\nTIME BUDGET: `timeout_ms` bounds the whole AT-SPI walk. Without an explicit timeout, a window's first snapshot gets a 2000 ms cold-start budget so Chromium/Electron can finish publishing its initial tree. Explicit values are always honored. Large apps (LibreOffice, GIMP, file managers) can exceed the budget; the call then returns the PARTIAL tree with `truncated: true`, `truncation_reason`, `nodes_visited`/`nodes_pending` and `elements_complete: false`. Every element listed is real and clickable; elements after the cut are simply missing. Retry with a larger `timeout_ms` (e.g. 5000) or narrow with `query`/`max_depth` when the element you need is absent.\n\nSCREENSHOT SCALE: the screenshot is delivered at or below 1.15 megapixels (long edge <= max_image_dimension, 1568 by default), because larger images are downsized before a model reads them and its pixel coordinates would then be uniformly short. Element `screenshot_frame`s and x/y for the pointer tools are pixels of the delivered screenshot (`frame` stays in screen coordinates, as on every platform); `frame_scale` < 1 reports the downsizing. An explicit per-call `max_image_dimension` (0 = native) replaces this cap.\n\nPOPUP MENUS: a context menu / popover / combo list is an override-redirect window that list_windows never shows. A click or right_click that opened one names it in its result (`popup: {window_id, bounds, title}`); pass that window_id here to walk the popup's own AT-SPI toplevel so its menu items get element indices (then click them by element_token). Omitting window_id while a popup of this pid is open walks that popup.",
+      "description": "Read a window's AT-SPI tree and screenshot. Compare both. For row [N] use element_token `<snapshot_id>:N`. Each tree read replaces this session's tokens for that window. Use `since:\"latest\"` for changes or `query` to narrow a large tree. Truncated results are partial.\n\n`@(cx,cy) WxH` and screenshot_frame use the delivered image's pixels for clicks and hovers. `frame` uses screen coordinates. frame_scale reports resizing (default cap 1568 px and 1.15 MP). On Wayland, surface_identity_unproven omits the image when the surface cannot be identified. window_minimized omits stale KWin images. screen_locked omits stale images while the session screen is locked.\n\nFor an open context menu or popover, read the click result's `popup.window_id` to get its item tokens. These windows are absent from list_windows.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
-          "capture_mode": {
-            "description": "DEPRECATED and ignored. get_window_state always returns BOTH the element tree and a screenshot — ground on both. The modality is chosen at action time by how you address the target: an element ax action (element_token) or an element px action (x,y). Any value (including the old \"som\"/\"screenshot\" aliases) is accepted but has no effect.",
-            "enum": [
-              "ax",
-              "vision"
-            ],
+          "capture_id": {
+            "description": "Read region in this previous screenshot of the same target, without consuming it.",
+            "minLength": 1,
             "type": "string"
+          },
+          "coordinate_space": {
+            "additionalProperties": false,
+            "description": "Pixel dimensions of the screenshot image your coordinates were read from, when a host or model client rescaled the image returned by get_window_state or get_desktop_state. Omit when coordinates are already in the returned screenshot's screenshot_width x screenshot_height space. The driver scales each axis from this space into the returned screenshot before applying its own capture scale, preventing drift from host-side resizing.",
+            "properties": {
+              "height": {
+                "description": "Positive height of the rescaled screenshot (or coordinate grid) in which y coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "description": "Positive width of the rescaled screenshot (or coordinate grid) in which x coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "type": "object"
           },
           "display_only": {
             "description": "Default false. With include_accessibility_tree:false, returns pixels for display without registering an action capture or replacing the agent snapshot. The image cannot ground input actions.",
             "type": "boolean"
           },
           "full_output": {
-            "description": "Default false. Set true to restore the previous full response: both `elements` and `tree_markdown`, all metadata, and the platform's own walk limits unless max_elements / max_depth are passed. Does not combine with `since`.",
+            "description": "Both trees, all metadata, uncut text and platform walk limits unless overridden. Incompatible with since. Default false.",
             "type": "boolean"
           },
           "include_accessibility_tree": {
-            "description": "Default true — walk the AT-SPI tree and return it (per `tree_format`) alongside the screenshot. Set false to SKIP the AT-SPI walk entirely and return just the screenshot plus window metadata (window_bounds, app_name, window_title) — the capture-only path for a live window preview / picture-in-picture. Mirrors include_screenshot. Setting BOTH include_accessibility_tree:false AND include_screenshot:false is an error (nothing to return).",
+            "description": "Default true. False returns only the screenshot and window metadata, preserving existing tokens. At least one of tree or screenshot is required.",
             "type": "boolean"
           },
           "include_screenshot": {
-            "description": "Default true — returns a grounding screenshot alongside the tree. Set false to skip the grab and return tree only (the cheap path for re-indexing before an element ax action).",
+            "description": "Default true. False returns the tree only.",
             "type": "boolean"
           },
           "max_depth": {
-            "description": "Cap on the AT-SPI tree walk depth. Anonymous panel/section/filler/grouping/scroll pane wrappers (no name, description, value or action, such as Electron's nested divs) do not count toward it. Omit for the default (uncapped). Lower for deeply nested apps.",
-            "minimum": 1,
-            "type": "integer"
-          },
-          "max_dimension": {
-            "description": "Legacy optional cap on the returned screenshot's long edge. Applied on top of the configured max_image_dimension ceiling when max_image_dimension is omitted.",
+            "description": "AT-SPI depth excluding anonymous wrappers. Uncapped by default.",
             "minimum": 1,
             "type": "integer"
           },
           "max_elements": {
-            "description": "Cap on total AT-SPI nodes walked. Default 250 (5 000 with full_output:true); the response states when the tree was cut. Raise it to read further into a large window. With query it caps the rows that match instead (default 5 000): rows that do not match cost nothing, and timeout_ms bounds the search.",
+            "description": "Walk limit (default 250, 5000 with full_output). With query, limits matching rows instead (default 5000). timeout_ms bounds the search.",
             "minimum": 1,
             "type": "integer"
           },
           "max_image_dimension": {
-            "description": "Per-call long-edge override. This value wins over configured and legacy limits; 0 returns native-resolution PNG bytes. Omit to preserve configured behavior.",
+            "description": "Override the screenshot long-edge limit in pixels. 0 gives native resolution.",
             "minimum": 0,
             "type": "integer"
           },
@@ -87,30 +100,75 @@
             "type": "integer"
           },
           "query": {
-            "description": "Optional case-insensitive substring; `a|b` matches either. Projects both tree_markdown and structured elements to matches plus ancestors while preserving original indices. Compare total_element_count with returned_element_count. A query that matches nothing says `0 of N elements match`.",
+            "description": "Case-insensitive substring (a|b for either). Returns matching rows and ancestors with original indices. Compare returned_element_count and total_element_count.",
+            "type": "string"
+          },
+          "region": {
+            "additionalProperties": false,
+            "description": "Crop at native resolution before applying the image cap. Coordinates count full capture pixels, or pixels in the supplied capture_id or coordinate_space.",
+            "properties": {
+              "height": {
+                "description": "Must be greater than zero.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "description": "Must be greater than zero.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "x": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "y": {
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          "screenshot_format": {
+            "description": "Encoding of the returned screenshot. Default \"png\". \"jpeg\" is smaller, drops alpha, and mints no capture_id (capture_id-bound tools need a PNG read); pixel coordinates are unchanged.",
+            "enum": [
+              "png",
+              "jpeg"
+            ],
             "type": "string"
           },
           "screenshot_out_file": {
-            "description": "When set, write the PNG to this file path (~ expanded) instead of embedding base64 in the response. The structured output carries screenshot_file_path instead.",
+            "description": "When set, write the screenshot (PNG, or JPEG with screenshot_format:\"jpeg\") to this file path (~ expanded) instead of embedding base64 in the response. The structured output carries screenshot_file_path instead.",
             "type": "string"
+          },
+          "screenshot_quality": {
+            "description": "JPEG quality, 1-95, with screenshot_format:\"jpeg\" only. Default 85.",
+            "maximum": 95,
+            "minimum": 1,
+            "type": "integer"
           },
           "session": {
             "description": "For multi-call work, prefer a short public session label and repeat it on every call that accepts it.",
             "type": "string"
           },
           "since": {
-            "description": "A `snapshot_id` from an earlier get_window_state of the same window, or \"latest\" for this window's most recent read with the same query/max_elements/max_depth. Use it on every re-read after acting. Returns only what changed against that snapshot: `+` added rows, `~` changed rows, `-` removed rows (removed ids are the old snapshot's), or `no change`. Falls back to a full read when the snapshot is unknown, expired, belongs to another window, or was read with a different query/max_elements/max_depth; `since_status` says which. The response still carries a NEW snapshot_id and its element_tokens; rows not listed keep their previous [N] unless a `reindexed:` line says otherwise. Every tree read also returns the window's `ui_tree_revision`: it stays the same while reads of the same view see the same rows, and grows when they change. Pass it as `ui_tree_revision` on an action to have the action refused with `stale_revision`, before any input, when a later read saw the tree change.",
+            "description": "Diff against a snapshot_id or \"latest\" for the same window, query and limits. + added, ~ changed, - removed (old indices). Use the new snapshot_id even for unchanged rows. Indices persist unless reindexed. since_status explains a full read if the baseline is unavailable or incompatible. Pass ui_tree_revision on actions to refuse stale_revision before input if a later read saw changes.",
             "type": "string"
           },
           "timeout_ms": {
             "default": 1000,
-            "description": "Wall-clock budget in milliseconds for the accessibility-tree walk (default 1000, min 100, max 120000). Only when unset does Linux give the first read 2000 ms. Bounds the WHOLE walk. When the budget runs out the tool returns the PARTIAL tree it has, flagged with `truncated: true`, `truncation_reason`, `nodes_visited`, `nodes_pending` and `elements_complete: false`; retry with a larger value (e.g. 5000) or narrow with `query` / `max_depth`.",
+            "description": "Tree walk budget in ms (default 1000). Linux allows 2000 ms on the first read (4000 ms for Chromium/Electron) if unset. On timeout the tree is partial (truncated:true, elements_complete:false). Raise the budget or narrow the read.",
             "maximum": 120000,
             "minimum": 100,
             "type": "integer"
           },
           "tree_format": {
-            "description": "Which tree representation to return. Default \"markdown\": the compact `tree_markdown` only, where a row `[N]` is addressed with element_token `<snapshot_id>:N`. \"elements\": the structured `elements` array only (per-element element_token, frame, parent_index, value), plus `observations`: display-only rows such as static text, with role, label, value and frame but no element_token, for reading and verify_state only. \"both\": the two together, as before; roughly doubles the size.",
+            "description": "Default \"markdown\" lists rows [N] in tree_markdown. \"elements\" returns structured rows with tokens, frames, parents and values, plus display-only observations (no tokens). \"both\" returns both formats.",
             "enum": [
               "markdown",
               "elements",
@@ -119,11 +177,11 @@
             "type": "string"
           },
           "verbose": {
-            "description": "Default false. Set true to include the `_note` string and the full `background_input` capability report (macOS), which are omitted by default to save context.",
+            "description": "Include _note and the full macOS background_input report. Default false.",
             "type": "boolean"
           },
           "window_id": {
-            "description": "Native window identifier from list_windows, or the `popup.window_id` a click / right_click result named (an open context menu / popover; its menu items then get element indices). Omitted: the pid's open popup menu when one is mapped, else its focused / active / largest window.",
+            "description": "ID from list_windows or popup.window_id from a click. Defaults to the open popup, then the focused, active or largest window of pid.",
             "type": "integer"
           }
         },
@@ -141,12 +199,12 @@
     },
     {
       "name": "click",
-      "description": "Click against a target pid. **Prefer `element_token` over pixel coordinates** — element_token works on backgrounded / hidden windows, surfaces a stable handle, and tells you what you're clicking via the cached AT-SPI element's role + label. Reach for `x, y` only when the target is a canvas / custom-drawn surface that doesn't appear in the AT-SPI tree.\n\nProvide either (window_id + x/y) or (pid + element_token). x/y are WINDOW-LOCAL pixels of window_id (the get_window_state screenshot frame); a point outside the window is refused (point_outside_window) and every pixel result reports the resolved window_point / screen_point. Background delivery first resolves the accessible under the point and fires its action (the result says `hit: <role> \"<name>\" action=...`; a file / list item is selected through its container: `selected: ...`), else presses the real virtual pointer there. A click that opens a popup menu names it (`popup: {window_id, bounds}`): pass that window_id to get_window_state to index its items. The token is stale once the next get_window_state of the same window replaces its snapshot — re-snapshot every turn before clicking.\n\nAfter a zoom call, pass from_zoom=true to auto-translate zoom-image coords back to full-window space.\n\n`count`: 1 (default), 2 for a double-click, 3 for a triple-click (selects a line / paragraph in editors) — one press train with real double-click cadence, in background and foreground alike; there is no separate triple_click tool.\n\nbutton: \"left\" (default), \"right\", or \"middle\". Defaults to left so the field is fully back-compat. X11: routes through XSendEvent ButtonPress/Release with the matching button code. Native Wayland: only left-button is supported via the virtual-pointer protocol — right/middle return an error rather than silently degrading to left. `modifier` holds ctrl/shift/alt/super for the click on X11. Native Wayland refuses modified pointer clicks until its input protocol can carry keyboard modifier state. Several known actions: one `run_steps` (`get_guide({topic:\"batching\"})`).",
+      "description": "Prefer `pid` and `element_token` from the latest window tree. For a missing or custom-drawn target, use window_id and window screenshot x/y. Out-of-window points are refused. Check window_point and screen_point in the result.\n\nBackground pixel clicks try the accessible action or container selection first, then the virtual pointer. A newly opened menu returns popup.window_id for get_window_state. X11 supports left, middle, right and modifiers. Native Wayland supports left, right and double clicks but no modifiers. Clicks there that need the pointer require delivery_mode \"foreground\".",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "button": {
-            "description": "Mouse button. Default: \"left\" (legacy back-compat). X11: routed via ButtonPress/Release with the matching evdev code. Native Wayland: only left-button is supported via the virtual-pointer protocol; right/middle return an error.",
+            "description": "Mouse button. Default \"left\".",
             "enum": [
               "left",
               "right",
@@ -159,12 +217,33 @@
             "type": "string"
           },
           "coordinate_frame": {
-            "description": "Frame of x/y (and from_x/from_y/to_x/to_y). Default \"window\": window-local screenshot pixels as returned by get_window_state. \"desktop\": full-screen pixels as returned by get_desktop_state, translated to the target window. Passing scope:\"desktop\" together with pid/window_id means the same thing.",
+            "description": "Use get_window_state pixels (default) or \"desktop\" for get_desktop_state pixels translated to the target window. scope:\"desktop\" with pid/window_id also translates.",
             "enum": [
               "window",
               "desktop"
             ],
             "type": "string"
+          },
+          "coordinate_space": {
+            "additionalProperties": false,
+            "description": "Pixel dimensions of the screenshot image your coordinates were read from, when a host or model client rescaled the image returned by get_window_state or get_desktop_state. Omit when coordinates are already in the returned screenshot's screenshot_width x screenshot_height space. The driver scales each axis from this space into the returned screenshot before applying its own capture scale, preventing drift from host-side resizing.",
+            "properties": {
+              "height": {
+                "description": "Positive height of the rescaled screenshot (or coordinate grid) in which y coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "description": "Positive width of the rescaled screenshot (or coordinate grid) in which x coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "type": "object"
           },
           "count": {
             "description": "Number of clicks in one press train: 1 (default), 2 = double-click, 3 = triple-click (line/paragraph selection). There is no separate triple_click tool — pass count: 3 here.",
@@ -178,7 +257,7 @@
           },
           "delivery_mode": {
             "default": "background",
-            "description": "Input delivery mode. 'background' (default) never activates or raises the target window. On X11 it injects via XTEST / the XInput2 master pointer (no focus steal). On Wayland it goes through libei + xdg-desktop-portal, which injects to the compositor's input focus — Wayland's security model has no per-window background targeting, so a specific non-focused window cannot be aimed at; when no libei backend is available the tool returns a structured background_unavailable error. 'foreground' is the explicit escalation: activate the target (X11 _NET_ACTIVE_WINDOW; Wayland compositor activate), inject, then restore the prior active window — a brief focus swap unless the target was already active. Matches the macOS / Windows delivery_mode surface.",
+            "description": "Background (default) avoids raising the window. X11 uses XTEST or a separate XInput2 pointer. Wayland portal input goes to compositor focus and cannot target an unfocused window. Missing libei returns background_unavailable. Explicit foreground activates the target, sends input and attempts to restore prior focus.",
             "enum": [
               "background",
               "foreground"
@@ -190,9 +269,13 @@
             "pattern": "^s[0-9a-f]{8}:[0-9]+$",
             "type": "string"
           },
-          "from_zoom": {
-            "description": "Set true after a zoom call to auto-translate zoom-image pixel coordinates back to full-window space.",
-            "type": "boolean"
+          "hold": {
+            "description": "Press or release one unmodified button on a background window across calls. Match the window and button on release. Session cleanup releases remaining holds.",
+            "enum": [
+              "down",
+              "up"
+            ],
+            "type": "string"
           },
           "modifier": {
             "description": "Modifier keys held during the action: cmd, shift, option/alt, ctrl.",
@@ -247,7 +330,7 @@
             "type": "object"
           },
           "ui_tree_revision": {
-            "description": "The `ui_tree_revision` of the get_window_state read this action was planned from. The action is refused with `stale_revision`, before any input is delivered, when a later read of the same window saw the tree change or the driver has no revision for the window. It covers changes a read has observed: the driver does not watch the window between reads.",
+            "description": "Revision from get_window_state. A later read showing changes, or a missing revision, causes stale_revision before input. Changes between reads are not monitored.",
             "minimum": 0,
             "type": "integer"
           },
@@ -276,17 +359,43 @@
     },
     {
       "name": "type_text",
-      "description": "Type text to a window via XSendEvent (KeyPress/KeyRelease). No focus steal. Several known actions: one `run_steps` (`get_guide({topic:\"batching\"})`).",
+      "description": "Type via AT-SPI or key events. Foreground input can change focus.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "capture_id": {
+            "description": "Use the exact screenshot's pixels. A successful admission consumes this capture once, including for an entire drag path.",
+            "minLength": 1,
+            "type": "string"
+          },
           "coordinate_frame": {
-            "description": "Frame of x/y (and from_x/from_y/to_x/to_y). Default \"window\": window-local screenshot pixels as returned by get_window_state. \"desktop\": full-screen pixels as returned by get_desktop_state, translated to the target window. Passing scope:\"desktop\" together with pid/window_id means the same thing.",
+            "description": "Use get_window_state pixels (default) or \"desktop\" for get_desktop_state pixels translated to the target window. scope:\"desktop\" with pid/window_id also translates.",
             "enum": [
               "window",
               "desktop"
             ],
             "type": "string"
+          },
+          "coordinate_space": {
+            "additionalProperties": false,
+            "description": "Pixel dimensions of the screenshot image your coordinates were read from, when a host or model client rescaled the image returned by get_window_state or get_desktop_state. Omit when coordinates are already in the returned screenshot's screenshot_width x screenshot_height space. The driver scales each axis from this space into the returned screenshot before applying its own capture scale, preventing drift from host-side resizing.",
+            "properties": {
+              "height": {
+                "description": "Positive height of the rescaled screenshot (or coordinate grid) in which y coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "description": "Positive width of the rescaled screenshot (or coordinate grid) in which x coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "type": "object"
           },
           "delay_ms": {
             "description": "Milliseconds between characters. Default 0 sends batched key events (up to 16 per batch; Return and Tab stay real key presses). A positive value sends one key per character with this pause, for debounced search boxes and autocomplete.",
@@ -296,7 +405,7 @@
           },
           "delivery_mode": {
             "default": "background",
-            "description": "Input delivery mode. 'background' (default) never activates or raises the target window. On X11 it injects via XTEST / the XInput2 master pointer (no focus steal). On Wayland it goes through libei + xdg-desktop-portal, which injects to the compositor's input focus — Wayland's security model has no per-window background targeting, so a specific non-focused window cannot be aimed at; when no libei backend is available the tool returns a structured background_unavailable error. 'foreground' is the explicit escalation: activate the target (X11 _NET_ACTIVE_WINDOW; Wayland compositor activate), inject, then restore the prior active window — a brief focus swap unless the target was already active. Matches the macOS / Windows delivery_mode surface.",
+            "description": "Background (default) avoids raising the window. X11 uses XTEST or a separate XInput2 pointer. Wayland portal input goes to compositor focus and cannot target an unfocused window. Missing libei returns background_unavailable. Explicit foreground activates the target, sends input and attempts to restore prior focus.",
             "enum": [
               "background",
               "foreground"
@@ -331,7 +440,7 @@
           },
           "target": {
             "additionalProperties": true,
-            "description": "Preferred per-call target: an exact window (`kind=\"window\"`, `pid`, `window_id`) or the\nprimary desktop (`kind=\"desktop\"`, `display_id=\"primary\"`).",
+            "description": "Per-call target: an exact window (`kind=\"window\"`, `pid`, `window_id`) or the\nprimary desktop (`kind=\"desktop\"`, `display_id=\"primary\"`).",
             "properties": {
               "display_id": {
                 "type": "string"
@@ -362,7 +471,7 @@
             "type": "string"
           },
           "ui_tree_revision": {
-            "description": "The `ui_tree_revision` of the get_window_state read this action was planned from. The action is refused with `stale_revision`, before any input is delivered, when a later read of the same window saw the tree change or the driver has no revision for the window. It covers changes a read has observed: the driver does not watch the window between reads.",
+            "description": "Revision from get_window_state. A later read showing changes, or a missing revision, causes stale_revision before input. Changes between reads are not monitored.",
             "minimum": 0,
             "type": "integer"
           },
@@ -371,7 +480,7 @@
             "type": "integer"
           },
           "x": {
-            "description": "Pixel X of the field to type into — the element px action form. Pass x,y (no element_token) and the tool pixel-clicks there to establish real renderer focus, then types. Use for Chromium/Electron inputs the AX path can't reach. Window-local pixels of the target window's own get_window_state screenshot by default (same convention as click); for get_desktop_state pixels pass scope:\"desktop\" (or coordinate_frame:\"desktop\") — a bare pid+x/y is otherwise misinterpreted as window-local and can focus the wrong widget.",
+            "description": "With y and no token, click before typing to focus a rendered field. Use window screenshot pixels. For get_desktop_state pixels set scope:\"desktop\" or coordinate_frame:\"desktop\" to avoid clicking the wrong field.",
             "type": "number"
           },
           "y": {
@@ -393,21 +502,47 @@
     },
     {
       "name": "press_key",
-      "description": "Press a key via XSendEvent to a window. No focus steal. Several known actions: one `run_steps` (`get_guide({topic:\"batching\"})`).",
+      "description": "Press and release a key in the target window. For a shortcut, pass modifiers (key \"c\", modifiers [\"ctrl\"]) or one string (\"ctrl+c\").",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "capture_id": {
+            "description": "Use the exact screenshot's pixels. A successful admission consumes this capture once, including for an entire drag path.",
+            "minLength": 1,
+            "type": "string"
+          },
           "coordinate_frame": {
-            "description": "Frame of x/y (and from_x/from_y/to_x/to_y). Default \"window\": window-local screenshot pixels as returned by get_window_state. \"desktop\": full-screen pixels as returned by get_desktop_state, translated to the target window. Passing scope:\"desktop\" together with pid/window_id means the same thing.",
+            "description": "Use get_window_state pixels (default) or \"desktop\" for get_desktop_state pixels translated to the target window. scope:\"desktop\" with pid/window_id also translates.",
             "enum": [
               "window",
               "desktop"
             ],
             "type": "string"
           },
+          "coordinate_space": {
+            "additionalProperties": false,
+            "description": "Pixel dimensions of the screenshot image your coordinates were read from, when a host or model client rescaled the image returned by get_window_state or get_desktop_state. Omit when coordinates are already in the returned screenshot's screenshot_width x screenshot_height space. The driver scales each axis from this space into the returned screenshot before applying its own capture scale, preventing drift from host-side resizing.",
+            "properties": {
+              "height": {
+                "description": "Positive height of the rescaled screenshot (or coordinate grid) in which y coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "description": "Positive width of the rescaled screenshot (or coordinate grid) in which x coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
           "delivery_mode": {
             "default": "background",
-            "description": "Input delivery mode. 'background' (default) never activates or raises the target window. On X11 it injects via XTEST / the XInput2 master pointer (no focus steal). On Wayland it goes through libei + xdg-desktop-portal, which injects to the compositor's input focus — Wayland's security model has no per-window background targeting, so a specific non-focused window cannot be aimed at; when no libei backend is available the tool returns a structured background_unavailable error. 'foreground' is the explicit escalation: activate the target (X11 _NET_ACTIVE_WINDOW; Wayland compositor activate), inject, then restore the prior active window — a brief focus swap unless the target was already active. Matches the macOS / Windows delivery_mode surface.",
+            "description": "Background (default) avoids raising the window. X11 uses XTEST or a separate XInput2 pointer. Wayland portal input goes to compositor focus and cannot target an unfocused window. Missing libei returns background_unavailable. Explicit foreground activates the target, sends input and attempts to restore prior focus.",
             "enum": [
               "background",
               "foreground"
@@ -449,7 +584,7 @@
           },
           "target": {
             "additionalProperties": true,
-            "description": "Preferred per-call target: an exact window (`kind=\"window\"`, `pid`, `window_id`) or the\nprimary desktop (`kind=\"desktop\"`, `display_id=\"primary\"`).",
+            "description": "Per-call target: an exact window (`kind=\"window\"`, `pid`, `window_id`) or the\nprimary desktop (`kind=\"desktop\"`, `display_id=\"primary\"`).",
             "properties": {
               "display_id": {
                 "type": "string"
@@ -476,7 +611,7 @@
             "type": "object"
           },
           "ui_tree_revision": {
-            "description": "The `ui_tree_revision` of the get_window_state read this action was planned from. The action is refused with `stale_revision`, before any input is delivered, when a later read of the same window saw the tree change or the driver has no revision for the window. It covers changes a read has observed: the driver does not watch the window between reads.",
+            "description": "Revision from get_window_state. A later read showing changes, or a missing revision, causes stale_revision before input. Changes between reads are not monitored.",
             "minimum": 0,
             "type": "integer"
           },
@@ -507,13 +642,47 @@
     },
     {
       "name": "hotkey",
-      "description": "Press a combination of keys simultaneously, e.g. [\"ctrl\",\"c\"] for Copy. Delivered to the target window without focus steal (real key events from a virtual master keyboard on X11); target does NOT need to be frontmost. Window-manager chords cannot reach the WM that way: alt+F4 on a window target closes that window through the WM (_NET_CLOSE_WINDOW, effect confirmed when it unmaps); super+*, alt+tab, ctrl+alt+* and other WM bindings are refused with code wm_chord_unavailable — use bring_to_front / list_windows / kill_app or delivery_mode:\"foreground\" instead.",
+      "description": "Press a combination of keys at once, e.g. [\"ctrl\",\"c\"] for Copy: the same as press_key with the last of `keys` as its key and the others as its modifiers, which it is sent to the driver as.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "capture_id": {
+            "description": "Use the exact screenshot's pixels. A successful admission consumes this capture once, including for an entire drag path.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "coordinate_frame": {
+            "description": "Use get_window_state pixels (default) or \"desktop\" for get_desktop_state pixels translated to the target window. scope:\"desktop\" with pid/window_id also translates.",
+            "enum": [
+              "window",
+              "desktop"
+            ],
+            "type": "string"
+          },
+          "coordinate_space": {
+            "additionalProperties": false,
+            "description": "Pixel dimensions of the screenshot image your coordinates were read from, when a host or model client rescaled the image returned by get_window_state or get_desktop_state. Omit when coordinates are already in the returned screenshot's screenshot_width x screenshot_height space. The driver scales each axis from this space into the returned screenshot before applying its own capture scale, preventing drift from host-side resizing.",
+            "properties": {
+              "height": {
+                "description": "Positive height of the rescaled screenshot (or coordinate grid) in which y coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "description": "Positive width of the rescaled screenshot (or coordinate grid) in which x coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
           "delivery_mode": {
             "default": "background",
-            "description": "Input delivery mode. 'background' (default) never activates or raises the target window. On X11 it injects via XTEST / the XInput2 master pointer (no focus steal). On Wayland it goes through libei + xdg-desktop-portal, which injects to the compositor's input focus — Wayland's security model has no per-window background targeting, so a specific non-focused window cannot be aimed at; when no libei backend is available the tool returns a structured background_unavailable error. 'foreground' is the explicit escalation: activate the target (X11 _NET_ACTIVE_WINDOW; Wayland compositor activate), inject, then restore the prior active window — a brief focus swap unless the target was already active. Matches the macOS / Windows delivery_mode surface.",
+            "description": "Background (default) avoids raising the window. X11 uses XTEST or a separate XInput2 pointer. Wayland portal input goes to compositor focus and cannot target an unfocused window. Missing libei returns background_unavailable. Explicit foreground activates the target, sends input and attempts to restore prior focus.",
             "enum": [
               "background",
               "foreground"
@@ -534,12 +703,12 @@
             "type": "array"
           },
           "pid": {
-            "description": "Target process ID. Omit with scope \"desktop\" to send the chord to the focused application.",
+            "description": "Target process ID. Omit with scope \"desktop\" to send the key to the focused application.",
             "type": "integer"
           },
           "scope": {
             "default": "window",
-            "description": "Use \"desktop\" with no pid to send the chord to the focused application. Default \"window\".",
+            "description": "Use \"desktop\" with no pid to send the key to the focused application. Default \"window\".",
             "enum": [
               "window",
               "desktop"
@@ -552,7 +721,7 @@
           },
           "target": {
             "additionalProperties": true,
-            "description": "Preferred per-call target: an exact window (`kind=\"window\"`, `pid`, `window_id`) or the\nprimary desktop (`kind=\"desktop\"`, `display_id=\"primary\"`).",
+            "description": "Per-call target: an exact window (`kind=\"window\"`, `pid`, `window_id`) or the\nprimary desktop (`kind=\"desktop\"`, `display_id=\"primary\"`).",
             "properties": {
               "display_id": {
                 "type": "string"
@@ -579,7 +748,7 @@
             "type": "object"
           },
           "ui_tree_revision": {
-            "description": "The `ui_tree_revision` of the get_window_state read this action was planned from. The action is refused with `stale_revision`, before any input is delivered, when a later read of the same window saw the tree change or the driver has no revision for the window. It covers changes a read has observed: the driver does not watch the window between reads.",
+            "description": "Revision from get_window_state. A later read showing changes, or a missing revision, causes stale_revision before input. Changes between reads are not monitored.",
             "minimum": 0,
             "type": "integer"
           },
@@ -588,11 +757,11 @@
             "type": "integer"
           },
           "x": {
-            "description": "Screenshot-pixel X — the element px action form: pixel-click there to focus, then send the combo (so e.g. Ctrl+V pastes into that field). Pass with y. Use for Chromium/Electron surfaces the background combo can't reach.",
+            "description": "Pixel X — the element px action form: pixel-click there to focus, then send the key. Use when the key must go to a Chromium/Electron surface the AX path can't focus. Pass with y, no element_token. Window-local pixels by default (same convention as click); for get_desktop_state pixels pass scope:\"desktop\" (or coordinate_frame:\"desktop\").",
             "type": "number"
           },
           "y": {
-            "description": "Screenshot-pixel Y (see x).",
+            "description": "Pixel Y (see x).",
             "type": "number"
           }
         },
@@ -628,13 +797,39 @@
             ],
             "type": "string"
           },
+          "capture_id": {
+            "description": "Use the exact screenshot's pixels. A successful admission consumes this capture once, including for an entire drag path.",
+            "minLength": 1,
+            "type": "string"
+          },
           "coordinate_frame": {
-            "description": "Frame of x/y (and from_x/from_y/to_x/to_y). Default \"window\": window-local screenshot pixels as returned by get_window_state. \"desktop\": full-screen pixels as returned by get_desktop_state, translated to the target window. Passing scope:\"desktop\" together with pid/window_id means the same thing.",
+            "description": "Use get_window_state pixels (default) or \"desktop\" for get_desktop_state pixels translated to the target window. scope:\"desktop\" with pid/window_id also translates.",
             "enum": [
               "window",
               "desktop"
             ],
             "type": "string"
+          },
+          "coordinate_space": {
+            "additionalProperties": false,
+            "description": "Pixel dimensions of the screenshot image your coordinates were read from, when a host or model client rescaled the image returned by get_window_state or get_desktop_state. Omit when coordinates are already in the returned screenshot's screenshot_width x screenshot_height space. The driver scales each axis from this space into the returned screenshot before applying its own capture scale, preventing drift from host-side resizing.",
+            "properties": {
+              "height": {
+                "description": "Positive height of the rescaled screenshot (or coordinate grid) in which y coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "description": "Positive width of the rescaled screenshot (or coordinate grid) in which x coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "type": "object"
           },
           "cursor_id": {
             "description": "Optional multi-cursor instance id. Default: 'default'.",
@@ -642,7 +837,7 @@
           },
           "delivery_mode": {
             "default": "background",
-            "description": "Input delivery mode. 'background' (default) never activates or raises the target window. On X11 it injects via XTEST / the XInput2 master pointer (no focus steal). On Wayland it goes through libei + xdg-desktop-portal, which injects to the compositor's input focus — Wayland's security model has no per-window background targeting, so a specific non-focused window cannot be aimed at; when no libei backend is available the tool returns a structured background_unavailable error. 'foreground' is the explicit escalation: activate the target (X11 _NET_ACTIVE_WINDOW; Wayland compositor activate), inject, then restore the prior active window — a brief focus swap unless the target was already active. Matches the macOS / Windows delivery_mode surface.",
+            "description": "Background (default) avoids raising the window. X11 uses XTEST or a separate XInput2 pointer. Wayland portal input goes to compositor focus and cannot target an unfocused window. Missing libei returns background_unavailable. Explicit foreground activates the target, sends input and attempts to restore prior focus.",
             "enum": [
               "background",
               "foreground"
@@ -683,7 +878,7 @@
           },
           "target": {
             "additionalProperties": true,
-            "description": "Preferred per-call target: an exact window (`kind=\"window\"`, `pid`, `window_id`) or the\nprimary desktop (`kind=\"desktop\"`, `display_id=\"primary\"`).",
+            "description": "Per-call target: an exact window (`kind=\"window\"`, `pid`, `window_id`) or the\nprimary desktop (`kind=\"desktop\"`, `display_id=\"primary\"`).",
             "properties": {
               "display_id": {
                 "type": "string"
@@ -710,7 +905,7 @@
             "type": "object"
           },
           "ui_tree_revision": {
-            "description": "The `ui_tree_revision` of the get_window_state read this action was planned from. The action is refused with `stale_revision`, before any input is delivered, when a later read of the same window saw the tree change or the driver has no revision for the window. It covers changes a read has observed: the driver does not watch the window between reads.",
+            "description": "Revision from get_window_state. A later read showing changes, or a missing revision, causes stale_revision before input. Changes between reads are not monitored.",
             "minimum": 0,
             "type": "integer"
           },
@@ -741,18 +936,101 @@
     },
     {
       "name": "get_desktop_state",
-      "description": "Capture the full display in the desktop action coordinate frame. Use the returned PNG directly as the coordinate source for actions whose target is {kind:\"desktop\",display_id:\"primary\"}. No AT-SPI walk.",
+      "description": "Capture the full display in the desktop action coordinate frame. Use the returned PNG directly as the coordinate source for actions whose target is {kind:\"desktop\",display_id:\"primary\"}. No AT-SPI walk.\n\nFor only the screen size or the pointer position, with no screenshot, pass metadata_only \"display\" or \"pointer\".",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "capture_id": {
+            "description": "Read region in this previous screenshot of the same target, without consuming it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "coordinate_space": {
+            "additionalProperties": false,
+            "description": "Pixel dimensions of the screenshot image your coordinates were read from, when a host or model client rescaled the image returned by get_window_state or get_desktop_state. Omit when coordinates are already in the returned screenshot's screenshot_width x screenshot_height space. The driver scales each axis from this space into the returned screenshot before applying its own capture scale, preventing drift from host-side resizing.",
+            "properties": {
+              "height": {
+                "description": "Positive height of the rescaled screenshot (or coordinate grid) in which y coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "description": "Positive width of the rescaled screenshot (or coordinate grid) in which x coordinates are measured.",
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          "display_only": {
+            "description": "Default false. Returns pixels for display without registering an action capture or changing the frame of desktop-scope x/y. The image cannot ground input actions.",
+            "type": "boolean"
+          },
           "max_image_dimension": {
-            "description": "Optional long-edge cap for the returned PNG, in pixels (aspect ratio preserved). Omitted or 0 returns the full-size capture. When the cap downsizes the image, the response reports `screenshot_original_width/height`, and x/y read off it for this session's later scope:\"desktop\" actions (or passed with its `capture_id`) are mapped back to the full-size frame automatically.",
+            "description": "Optional long-edge cap for the returned image, in pixels (aspect ratio preserved). Pass 0 for full-size native capture. When omitted, macOS uses the configured default (1366 unless changed via config), while Linux and Windows return the full-size capture. When the cap downsizes the image, the response reports `screenshot_original_width/height`, and x/y read off it for this session's later scope:\"desktop\" actions (or passed with its `capture_id`) are mapped back to the full-size frame automatically.",
             "minimum": 0,
             "type": "integer"
           },
-          "screenshot_out_file": {
-            "description": "Write PNG here instead of base64.",
+          "metadata_only": {
+            "description": "Read only display dimensions and scale, or OS pointer position. No screenshot is taken. Omit screenshot options.",
+            "enum": [
+              "display",
+              "pointer"
+            ],
             "type": "string"
+          },
+          "region": {
+            "additionalProperties": false,
+            "description": "Crop at native resolution before applying the image cap. Coordinates count full capture pixels, or pixels in the supplied capture_id or coordinate_space.",
+            "properties": {
+              "height": {
+                "description": "Must be greater than zero.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "width": {
+                "description": "Must be greater than zero.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "x": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "y": {
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          "screenshot_format": {
+            "description": "Encoding of the returned screenshot. Default \"png\". \"jpeg\" is smaller, drops alpha, and mints no capture_id (capture_id-bound tools need a PNG read); pixel coordinates are unchanged.",
+            "enum": [
+              "png",
+              "jpeg"
+            ],
+            "type": "string"
+          },
+          "screenshot_out_file": {
+            "description": "Write the screenshot (PNG, or JPEG with screenshot_format:\"jpeg\") here instead of base64.",
+            "type": "string"
+          },
+          "screenshot_quality": {
+            "description": "JPEG quality, 1-95, with screenshot_format:\"jpeg\" only. Default 85.",
+            "maximum": 95,
+            "minimum": 1,
+            "type": "integer"
           },
           "session": {
             "description": "For multi-call work, prefer a short public session label and repeat it on every call that accepts it.",
@@ -770,14 +1048,10 @@
     },
     {
       "name": "run_steps",
-      "description": "The default way to act: run one or more action tools in ONE call, in order, stop at the first failure, and (with `observe`) get what changed in the same response. Use it whenever you know the next action(s) and would otherwise re-read the window after them: fill three fields, click, and see the result in one call instead of five. Even a single step plus `observe:{}` replaces an action call followed by a get_window_state call. Each step is `{tool, args}` where `tool` is one of click, double_click, right_click, set_value, type_text, press_key, hotkey, scroll, drag, move_cursor and `args` are exactly that tool's arguments. `pid` and `window_id` (or `app`/`window`) on run_steps itself are the default window of every step that names none. Reads (get_window_state, zoom) do not run between steps: one there is skipped; a get_window_state last is the `observe`, a zoom last runs after it. Steps pass the same checks as direct calls. Element tokens and element_index values come from a get_window_state read before the batch; a step that changes the UI can invalidate later element targets, so put element-targeted actions before the actions that reshuffle the window, or target later steps by role/name. A token that went stale is retried once on the element with the same role and label, if exactly one matches.\n\nReturns per-step status (`ok` or the error message) and, when `observe` is given, ONE bounded get_window_state read after the last executed step (after a failure caused by a dialog holding focus, that dialog is read, even without `observe`). A step refused because its app ignores background input says how to re-send it; `foreground_fallback:true` retries such steps in the foreground once (the window is activated). That read is a `since:\"latest\"` diff by default: only the rows that changed since your last read of the window, plus a new snapshot_id. Without `observe` nothing is read. `delay_ms` pauses between steps (max 2000). At most 64 steps; `delivery_mode` on run_steps is the default for its steps.\n\nTARGET BY NAME (no earlier read needed, so one batch can cross screens): a step can be written `{\"click\": {...args}}` as well as `{tool, args}`, and its args may name the target instead of carrying a token: `role` (button, textfield, link, checkbox, menuitem, ...; AX/UIA/AT-SPI names also work), `name` (the element's label; exact match wins over substring, case-insensitive), `nth` (0-based, when several match), and `app` (app name or bundle id) and/or `window` (title substring) instead of pid/window_id. The batch reads the window fresh, waits up to 3 s (step `timeout_ms`, max 10000) for the element to appear, and acts on it; with only `app` it uses that app's frontmost window, so a dialog that opened on top is found. Later steps inherit the window, so name `app` once. The first lookup in a window also reads it once for `observe`, so the end diff shows what the batch changed even in a window you never read. Several matches fail with the candidates listed; add `nth` or a fuller name.\n\nWAITS AND CHECKS: a step may add `wait_for` (checked before its action) and `expect` (one check or up to 4, checked after it); a step may also be only a check. A check is {role?, name?, text?, gone?, value?, value_contains?, enabled?, selected?, app?, window?, timeout_ms?}: `text` matches any row of the tree, static text included; `gone:true` waits for it to disappear. Checks poll until they hold or time out (wait_for 5 s, expect 2 s, max 10 s), and a check that does not hold fails the step with what was found instead. The report says which step failed, in which phase (wait_for, find, action, expect) and why. Whole batch: at most 60 s.\n\nExample (fill a form, submit, confirm the dialog, check the result):\n{\"steps\":[{\"set_value\":{\"app\":\"Safari\",\"role\":\"textfield\",\"name\":\"Email\",\"value\":\"ada@example.com\"}},{\"click\":{\"role\":\"button\",\"name\":\"Submit\"},\"expect\":[{\"role\":\"button\",\"name\":\"Confirm\"}]},{\"click\":{\"role\":\"button\",\"name\":\"Confirm\"},\"expect\":[{\"name\":\"Confirm\",\"gone\":true},{\"text\":\"Thanks\"}]}],\"observe\":{}} Batching rules: `get_guide({topic:\"batching\"})`.",
+      "description": "Run up to 64 known actions in order (60 s total). Each step takes the same arguments and safeguards as a direct call. All steps are checked before the first one runs, and the batch stops at the first action that fails. Add `observe:{}` for a final window diff, even with one action. A final get_window_state step becomes the observation.\n\nTake each `element_token` from the read before the batch. For a control that an earlier step reveals, end the batch there, read the window and send another batch. A step that names no window runs in the batch's `pid` and `window_id`, or in the window an earlier step named. With `scope:\"desktop\"` it acts on the desktop instead.\nFor example, {\"pid\":42,\"window_id\":7,\"steps\":[{\"tool\":\"set_value\",\"args\":{\"element_token\":\"s0000002a:3\",\"value\":\"Lima\"}},{\"tool\":\"press_key\",\"args\":{\"key\":\"enter\"}}],\"observe\":{}}",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
-          "app": {
-            "description": "Default app (name or bundle id) for steps that name no window.",
-            "type": "string"
-          },
           "delay_ms": {
             "description": "Pause between steps in milliseconds (not after the last). Default 0.",
             "maximum": 2000,
@@ -793,15 +1067,15 @@
             "type": "string"
           },
           "foreground_fallback": {
-            "description": "When a step is refused because its target ignores background input (Electron, LibreOffice and other toolkits), retry it once with delivery_mode:\"foreground\": the window is activated and the pointer may move. Default false.",
+            "description": "If background input is refused as unsupported, retry once in the foreground. Activates the window and may move the pointer. Default false.",
             "type": "boolean"
           },
           "observe": {
-            "description": "Optional end-of-batch observation: arguments for ONE get_window_state call. `pid` and `window_id` default to those of the last step that names both. Defaults to since=\"latest\" (only what changed since your last read of that window with the same query/max_elements/max_depth; a full read when there is none), include_screenshot=false and max_elements=250; pass include_screenshot=true to see the window, or since=null for a full read. Omit to read nothing. {} observes the last window.",
+            "description": "Arguments for one final get_window_state. {} reads the last window with since=\"latest\", include_screenshot=false and max_elements=250. Use since=null for a full read or include_screenshot=true for an image. Omit to skip.",
             "type": "object"
           },
           "pid": {
-            "description": "Default pid for steps that name no window (a step's own pid/window_id/app/window wins).",
+            "description": "Default pid for steps that name no window.",
             "type": "integer"
           },
           "session": {
@@ -809,47 +1083,26 @@
             "type": "string"
           },
           "steps": {
-            "description": "Ordered actions. Execution stops at the first failing step. Each step is {tool, args}, {tool, <argument fields beside tool>} or {<tool>: args}, plus optional wait_for / expect / timeout_ms; a step may also be only a wait_for or expect check.",
+            "description": "Ordered {tool,args}, {tool,...args} or {<tool>:args} steps.",
             "items": {
               "additionalProperties": true,
               "properties": {
                 "args": {
-                  "description": "Arguments for that tool, as in a direct call, optionally with role/name/nth/app/window to name the target instead of pid/window_id/element_token.",
+                  "description": "Arguments for that tool, as in a direct call. pid and window_id may be left to the batch.",
                   "type": "object"
-                },
-                "expect": {
-                  "description": "Up to 4 checks that must hold after the action: {role?, name?, text?, gone?, value?, value_contains?, enabled?, selected?, app?, window?, timeout_ms?}. Default timeout 2000 ms.",
-                  "items": {
-                    "type": "object"
-                  },
-                  "maxItems": 4,
-                  "type": "array"
-                },
-                "timeout_ms": {
-                  "description": "How long a named target may take to appear. Default 3000.",
-                  "maximum": 10000,
-                  "minimum": 0,
-                  "type": "integer"
                 },
                 "tool": {
                   "description": "Action tool to run.",
                   "enum": [
                     "click",
-                    "double_click",
-                    "right_click",
+                    "hover",
                     "set_value",
                     "type_text",
                     "press_key",
-                    "hotkey",
                     "scroll",
-                    "drag",
-                    "move_cursor"
+                    "drag"
                   ],
                   "type": "string"
-                },
-                "wait_for": {
-                  "description": "Check that must hold before the action: {role?, name?, text?, gone?, app?, window?, timeout_ms?}. Default timeout 5000 ms.",
-                  "type": "object"
                 }
               },
               "type": "object"
@@ -858,10 +1111,6 @@
             "minItems": 1,
             "type": "array"
           },
-          "window": {
-            "description": "Default window title substring for steps that name no window.",
-            "type": "string"
-          },
           "window_id": {
             "description": "Default window_id for steps that name no window, with `pid`.",
             "type": "integer"
@@ -869,47 +1118,6 @@
         },
         "required": [
           "steps"
-        ],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": true,
-        "readOnlyHint": false
-      }
-    },
-    {
-      "name": "run_script",
-      "description": "Run a JavaScript program that drives apps through Cua Driver, in ONE call: loops, conditions, reads and checks between actions, and only the result comes back. Use it when the flow needs logic (a loop over rows, a branch on what the app shows, a retry); use run_steps for a fixed list of steps.\n\nThe script is the body of an async function: use `await`, and `return` a JSON value. It runs in a sandbox with no filesystem, network, process, timers or environment; the only API is `cua`:\n- `await cua.getApp(\"TextEdit\" | \"com.apple.TextEdit\" | {pid, windowId})` → app (follows the app's frontmost window unless a windowId is given)\n- `await cua.launch(nameOrBundleId)` → app; `cua.listApps()`, `cua.listWindows({pid?})`, `cua.sleep(ms)`, `cua.computer.target`\n- app.getState(opts?) → get_window_state result (`tree_markdown` or `tree_diff`, `snapshot_id`; pass get_window_state options such as {since:\"latest\"})\n- app.query({role?, name?, text?}) → matching elements across the app's windows {element_token, role, label, value, enabled, selected, frame}, then matching static-text rows {role, label, value, text, display_only} (read text such as a status line from their `value`)\n- app.waitFor({role?, name?, text?, gone?, value?, timeout_ms?}) and app.verify(predicate | predicates) (verify_state)\n- app.click(t), doubleClick(t), rightClick(t), typeText(text, t?), pressKey(\"return\" | \"cmd+s\", t?), hotkey([\"cmd\",\"s\"]), scroll(t, direction, amount?), setValue(t, value), drag([x,y], [x,y]), zoom([x1,y1,x2,y2])\nwhere a target `t` is {role, name, nth?} (found fresh, waits up to 3 s), an element_token string, a row number from this app's last getState(), or [x, y] window pixels.\n- `cua.call(tool, args)` for any other allowed tool: click, double_click, right_click, set_value, type_text, press_key, hotkey, scroll, drag, launch_app, list_apps, list_windows, get_window_state, verify_state, zoom.\nA failed driver call throws a CuaError (catch it to recover). Every call goes through the same session, permission and approval checks as a direct call.\n\nLimits: `timeout_ms` wall time (default 30000, max 120000), `max_calls` driver calls (default 100, max 500), 32 MiB heap. Returns the return value, console output, and a per-call log; an error names the script line, the call and the reason.\n\nExample:\nconst app = await cua.getApp(\"Calculator\");\nfor (const key of [\"7\", \"multiply\", \"6\", \"equals\"]) await app.click({role: \"button\", name: key});\nconst [display] = await app.query({role: \"statictext\"});\nreturn display.value; Batching rules: `get_guide({topic:\"batching\"})`.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "max_calls": {
-            "description": "Most driver calls the script may make. Default 100.",
-            "maximum": 500,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "script": {
-            "description": "JavaScript: the body of an async function. `return` the result.",
-            "maxLength": 65536,
-            "minLength": 1,
-            "type": "string"
-          },
-          "session": {
-            "description": "For multi-call work, prefer a short public session label and repeat it on every call that accepts it.",
-            "type": "string"
-          },
-          "timeout_ms": {
-            "description": "Wall-time limit. Default 30000.",
-            "maximum": 120000,
-            "minimum": 100,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "script"
         ],
         "type": "object"
       },

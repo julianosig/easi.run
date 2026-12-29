@@ -9,7 +9,8 @@
 
 It runs the image's driver in a throwaway container with no network, asks it for `tools/list`, and keeps each named
 tool's name, title, description, input schema and annotations, and writes their names for the documentation pages
-(site/src/docs/tools.ts). Name only desktop tools a session without DevTools runs. The agents end-to-end test
+(site/src/docs/tools.ts). `hotkey`, which the driver no longer has, is written from its `press_key` (ALIASES). Name
+only desktop tools a session without DevTools runs. The agents end-to-end test
 (`tests/tests/agents.rs`) runs the check, and scripts/check.sh the docs' one.
 """
 
@@ -29,17 +30,11 @@ FIELDS = ("name", "title", "description", "inputSchema", "annotations")
 # What the definitions say of the driver's `get_config` and `set_config`, which no agent token may call (the admin
 # serves neither): left out, word for word, so an agent is not sent to them.
 UNSERVED = (
-    ("(`max_elements` 250 actionable nodes, or the saved `get_window_state.max_elements` from `set_config`; `get_config` "
-     "shows it)", "(`max_elements` 250 actionable nodes)"),
-    ("Default: `max_elements` 250, or the saved `get_window_state.max_elements` / `get_window_state.max_depth`.",
-     "Default: `max_elements` 250."),
-    ("Omit for the default (uncapped, or the saved get_window_state.max_depth on a read without query or full_output).",
-     "Omit for the default (uncapped)."),
-    ("Default 250, or the saved get_window_state.max_elements (5 000 with full_output:true)",
-     "Default 250 (5 000 with full_output:true)"),
-    ("Without an explicit or saved timeout, a window's first snapshot",
-     "Without an explicit timeout, a window's first snapshot"),
-    ("Set get_window_state.timeout_ms to change the default for all reads. ", ""),
+    ("AT-SPI depth excluding anonymous wrappers. Uncapped unless a default is saved for reads without query or "
+     "full_output.", "AT-SPI depth excluding anonymous wrappers. Uncapped by default."),
+    ("Walk limit (default 250 or saved setting, 5000 with full_output).", "Walk limit (default 250, 5000 with full_output)."),
+    ("Tree walk budget in ms (default 1000, configurable via get_window_state.timeout_ms).",
+     "Tree walk budget in ms (default 1000)."),
 )
 
 
@@ -57,6 +52,27 @@ def served(value):
 # Seconds the driver has to list its tools (it takes about one): past them it is stopped, so a driver that never
 # answers fails the check instead of hanging it.
 DEADLINE = 60
+
+
+def hotkey(press_key):
+    """`hotkey`, which the driver no longer has, as the admin serves it: the driver's `press_key` with `keys` in place of
+    its key and modifiers, which the admin sends it as (admin/src/tools.rs, `as_driver`)."""
+    schema = json.loads(json.dumps(press_key["inputSchema"]))
+    rest = {k: v for k, v in schema["properties"].items() if k not in ("key", "modifiers")}
+    keys = {"description": 'Modifier(s) + one non-modifier key, e.g. ["ctrl","c"].', "items": {"type": "string"},
+            "minItems": 2, "type": "array"}
+    schema["properties"] = dict(sorted({"keys": keys, **rest}.items()))
+    schema["required"] = ["keys"]
+    said = ('Press a combination of keys at once, e.g. ["ctrl","c"] for Copy: the same as press_key with the last of '
+            "`keys` as its key and the others as its modifiers, which it is sent to the driver as.")
+    defined = {"name": "hotkey", "description": said, "inputSchema": schema}
+    if "annotations" in press_key:
+        defined["annotations"] = press_key["annotations"]
+    return defined
+
+
+# Tools the admin serves that the driver does not define, each written from the driver's own definitions.
+ALIASES = {"hotkey": lambda tools: hotkey(tools["press_key"])}
 
 
 def listed(image):
@@ -129,6 +145,7 @@ def main():
     names = [] if check else args
     names = names or [t["name"] for t in current["tools"]]
     tools = {t["name"]: t for t in listed(os.environ.get("AGENT_IMAGE", "easi-run-bench/agent:dev"))}
+    tools.update({n: alias(tools) for n, alias in ALIASES.items() if n not in tools and "press_key" in tools})
     missing = [n for n in names if n not in tools]
     if missing:
         sys.exit(f"the driver lists no {', '.join(missing)}")

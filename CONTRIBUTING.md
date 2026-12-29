@@ -224,9 +224,8 @@ never takes a driver built from another recipe: its build compares the recipe an
 change its version and its tag's commit, check that the patches still apply, copy the release's `LICENSE.md`,
 `THIRD_PARTY_NOTICES.md` and `Inter-OFL.txt` and write its crates' notices under
 `scripts/notices/cua-driver-rs-<version>/` (`scripts/notices/README.md`; the Dockerfile's two `COPY` lines of that
-directory name the version too), write the tool definitions again (`scripts/tools.py`), run the end-to-end tests and the
-agent page reads of the benchmark ([`docs/benchmark.md`](docs/benchmark.md#agent-page-reads), with the release's archive
-SHA-256 in `bench/runner/agent_read.py`), and write the agent image's SBOM again (`scripts/sbom.sh`).
+directory name the version too), write the tool definitions again (`scripts/tools.py`), run the end-to-end tests, and
+write the agent image's SBOM again (`scripts/sbom.sh`).
 
 ## Commits and pull requests
 

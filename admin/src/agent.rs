@@ -24,11 +24,11 @@ use crate::controller::Controller;
 pub const QUIESCENCE: Duration = Duration::from_secs(5);
 /// How long after the display stopped the agent's input it is told so again, while the call still runs.
 const STOP_AGAIN: Duration = Duration::from_millis(500);
-/// What a batch's step may take for the display to play it at a person's pace (its `pace` module): a text, and
-/// anything else.
+/// What the driver gives a batch (`run_steps`) in all, and what its last step may take past that for the display to play
+/// it at a person's pace (a text, its `pace` module), before the batch's observation.
+const BATCH_MS: u64 = 60_000;
 const TYPED_MS: u64 = 18_000;
-const PLAYED_MS: u64 = 4_000;
-/// The longest `timeout_ms` a pinned tool's schema allows (`run_script`'s and `get_window_state`'s).
+/// The longest `timeout_ms` a pinned tool's schema allows (`get_window_state`'s).
 const LONGEST_TIMEOUT_MS: u64 = 120_000;
 /// What a call's deadline adds to the longest its tool may take by its own arguments: the driver's work around those
 /// budgets (a read's screenshot after its walk's timeout, a batch's actions between its checks).
@@ -692,19 +692,8 @@ fn deadline(tool: &str, arguments: &Value) -> Duration {
     let longest = LONGEST_TIMEOUT_MS;
     let own = match tool {
         "run_steps" => {
-            let steps = arguments.get("steps").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-            let step = |step: &Value| {
-                let wait = step.get("wait_for").map_or(0, |w| ms(w.get("timeout_ms"), 5_000, longest));
-                let expect = step.get("expect").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-                let checks: u64 = expect.iter().map(|e| ms(e.get("timeout_ms"), 2_000, longest)).sum();
-                // Either form of a step: {"tool": "type_text", ...} or {"type_text": {...}}.
-                let typed = step["tool"] == "type_text" || step.get("type_text").is_some();
-                let played = if typed { TYPED_MS } else { PLAYED_MS };
-                ms(step.get("timeout_ms"), 3_000, 10_000) + played + wait + checks
-            };
-            let pauses = ms(arguments.get("delay_ms"), 0, 2_000) * steps.len().saturating_sub(1) as u64;
             let observe = arguments.get("observe").map_or(0, |o| ms(o.get("timeout_ms"), 1_000, longest));
-            steps.iter().map(step).fold(pauses + observe, u64::saturating_add)
+            BATCH_MS + TYPED_MS + observe
         }
         _ => ms(arguments.get("timeout_ms"), longest, longest),
     };
@@ -747,10 +736,11 @@ struct Call {
 }
 
 impl Call {
-    fn new(tool: &str, mut arguments: Value, assist: Arc<Assist>) -> Call {
-        let sent = crate::assist::needs_arguments(tool).then(|| arguments.clone());
-        let route = assist.route(tool, &mut arguments);
-        Call { tool: tool.to_owned(), arguments, route, sent, assist }
+    fn new(tool: &str, arguments: Value, assist: Arc<Assist>) -> Call {
+        let (tool, mut arguments) = crate::tools::as_driver(tool, arguments);
+        let sent = crate::assist::needs_arguments(&tool).then(|| arguments.clone());
+        let route = assist.route(&tool, &mut arguments);
+        Call { tool, arguments, route, sent, assist }
     }
 }
 
@@ -1153,29 +1143,21 @@ pub(crate) mod tests {
         assert_eq!(found.iter().max(), Some(&LONGEST_TIMEOUT_MS), "{found:?}");
         let longest = Duration::from_millis(LONGEST_TIMEOUT_MS);
         for (tool, arguments) in [
-            ("run_script", json!({"script": "return 1;", "timeout_ms": 120_000})),
             ("get_window_state", json!({"pid": 1, "window_id": 2, "timeout_ms": 120_000})),
             ("get_window_state", json!({"pid": 1, "window_id": 2, "timeout_ms": 99_999_999})),
             ("click", json!({"x": 1, "y": 2})),
         ] {
             assert!(deadline(tool, &arguments) >= longest + CALL_MARGIN, "{tool} {arguments}");
         }
-        // A long batch: 64 steps, each at its longest target wait, a wait and four checks, with pauses between.
-        let step = json!({"tool": "click", "args": {}, "timeout_ms": 10_000,
-            "wait_for": {"text": "a"}, "expect": [{"text": "a"}, {"text": "b"}, {"text": "c"}, {"text": "d"}]});
-        let batch = json!({"steps": vec![step; 16], "delay_ms": 2_000, "observe": {"timeout_ms": 5_000}});
-        let own = Duration::from_millis(16 * (10_000 + PLAYED_MS + 5_000 + 4 * 2_000) + 15 * 2_000 + 5_000);
-        assert_eq!(deadline("run_steps", &batch), own + CALL_MARGIN);
-        // A text takes its pace, in either form of a step.
-        let texts = [json!({"tool": "type_text", "text": "a"}), json!({"type_text": {"text": "a"}})];
-        let texts: Vec<&Value> = texts.iter().cycle().take(8).collect();
-        assert_eq!(
-            deadline("run_steps", &json!({"steps": texts})),
-            Duration::from_millis(8 * (3_000 + TYPED_MS)) + CALL_MARGIN
-        );
+        // A batch: what the driver gives it, its last text's pace, and its observation's own time.
+        let batch =
+            json!({"steps": [{"tool": "type_text", "args": {"text": "a"}}], "observe": {"timeout_ms": 120_000}});
+        assert_eq!(deadline("run_steps", &batch), Duration::from_millis(BATCH_MS + TYPED_MS + 120_000) + CALL_MARGIN);
+        assert_eq!(deadline("run_steps", &json!({"steps": []})), longest + CALL_MARGIN);
         // Never more than the bound, whatever the arguments ask.
-        let step = json!({"tool": "click", "args": {}, "expect": vec![json!({"timeout_ms": u64::MAX}); 4]});
-        assert_eq!(deadline("run_steps", &json!({"steps": vec![step; 64]})), MAX_CALL_DEADLINE);
+        let observe = json!({"steps": [], "observe": {"timeout_ms": u64::MAX}});
+        assert!(deadline("run_steps", &observe) <= MAX_CALL_DEADLINE);
+        assert_eq!(deadline("get_window_state", &json!({"timeout_ms": u64::MAX})), longest + CALL_MARGIN);
     }
 
     #[tokio::test]

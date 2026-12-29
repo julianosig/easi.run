@@ -1,87 +1,19 @@
-diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools.rs
-index 1b60527b09..f23b4d0d73 100644
---- a/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools.rs
-+++ b/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools.rs
-@@ -968,7 +968,7 @@ async fn run_step(
-                 Ok(resolved) => {
-                     let object = args.as_object_mut().expect("object");
-                     object.insert("pid".into(), json!(resolved.pid));
--                    if accepts(registry, tool, "window_id") {
-+                    if accepts(registry, tool, "window_id") && !left_to_guard(&window_spec, tool) {
-                         object
-                             .entry("window_id")
-                             .or_insert_with(|| json!(resolved.window_id));
-@@ -1222,6 +1222,13 @@ fn needs_lookup(spec: &WindowSpec, args: &Value, tool: &str, registry: &ToolRegi
-     !has_pid && !spec.is_empty() && accepts(registry, tool, "pid")
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/command.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/command.rs
+index 362c084b1..fb54ee10f 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/command.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/command.rs
+@@ -31,6 +31,9 @@ pub struct Call {
+     /// `x,y` are screen pixels: `scope:"desktop"` or `coordinate_frame:"desktop"`.
+     pub desktop_frame: bool,
+     pub capture_id: Option<String>,
++    /// easi.run: the call names a process alone, and the driver took the
++    /// window it acts in for the one the process has.
++    pub window_guessed: bool,
  }
  
-+/// easi.run: whether `spec` names no window for a keyboard `tool`: the window
-+/// guard then settles which, from the pid, as for a call of its own.
-+pub(crate) fn left_to_guard(spec: &WindowSpec, tool: &str) -> bool {
-+    let keyboard = matches!(tool, "type_text" | "press_key" | "hotkey");
-+    keyboard && spec.window_id.is_none() && spec.title.is_none()
-+}
-+
- fn accepts(registry: &ToolRegistry, tool: &str, field: &str) -> bool {
-     registry
-         .get_def(tool)
-@@ -1561,6 +1568,10 @@ async fn refind_stale_target(
-     let (snapshot_id, row) = token.split_once(':')?;
-     let row: u64 = row.parse().ok()?;
-     let stored = crate::window_state_view::snapshot_row(snapshot_id, row)?;
-+    // easi.run: the same label may be another window's, where the read had one.
-+    if crate::window_state_view::snapshot_has_several_windows(snapshot_id) {
-+        return None;
-+    }
-     let (role, label) = row_role_and_label(&stored.line)?;
-     let window = WindowSpec {
-         pid: Some(
-diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools/flow_tests.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools/flow_tests.rs
-index 49fb7903c7..67719e5f21 100644
---- a/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools/flow_tests.rs
-+++ b/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools/flow_tests.rs
-@@ -510,7 +510,8 @@ async fn later_steps_inherit_the_window() {
-     assert_ne!(result.is_error, Some(true), "{}", text(&result));
-     let pressed = &harness.calls("press_key")[0];
-     assert_eq!(pressed["pid"], 42);
--    assert_eq!(pressed["window_id"], 7);
-+    // easi.run: which window of its pid a key goes to, the window guard says.
-+    assert_eq!(pressed["window_id"], Value::Null);
- }
- 
- #[tokio::test]
-diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools/reliability_tests.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools/reliability_tests.rs
-index 89bbad2b3a..bddffa67c4 100644
---- a/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools/reliability_tests.rs
-+++ b/libs/cua-driver/rust/crates/cua-driver-core/src/batch_tools/reliability_tests.rs
-@@ -655,6 +655,25 @@ async fn a_stale_element_token_is_found_again_by_its_role_and_label() {
-     assert!(text(&result).contains("went stale"), "{}", text(&result));
- }
- 
-+#[tokio::test]
-+async fn a_stale_element_token_of_a_read_with_several_windows_is_not_looked_for_again() {
-+    let (registry, state) = rerender_registry(vec![("AXButton", "Send")]);
-+    crate::window_state_view::remember_for_test(
-+        "s0000005e",
-+        42,
-+        7,
-+        "- [0] frame \"Main\"\n  - [3] AXButton \"Other\"\n- [9] frame \"Popup\"\n  - [14] AXButton \"Send\" [actions=[press]]\n",
-+    );
-+    let result = registry
-+        .invoke(
-+            super::super::RUN_STEPS_TOOL,
-+            json!({"steps": [{"tool": "click", "args": {"pid": 42, "window_id": 7, "element_token": "s0000005e:14"}}]}),
-+        )
-+        .await;
-+    assert_eq!(result.is_error, Some(true), "{}", text(&result));
-+    assert!(state.lock().unwrap().clicked.is_empty());
-+}
-+
- #[tokio::test]
- async fn a_found_again_target_refused_in_the_background_falls_back_on_its_fresh_token() {
-     let rows = vec![
+ impl Call {
 diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/element_token.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/element_token.rs
-index 92131ab548..42e33b5ebc 100644
+index 947b5fc67..a19ca005e 100644
 --- a/libs/cua-driver/rust/crates/cua-driver-core/src/element_token.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver-core/src/element_token.rs
 @@ -8,7 +8,16 @@ pub const LRU_CAP_PER_PID: usize = 8;
@@ -102,81 +34,59 @@ index 92131ab548..42e33b5ebc 100644
  
  pub(crate) fn mint_snapshot_id() -> u32 {
      SNAPSHOT_COUNTER.fetch_add(1, Ordering::Relaxed)
-diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/script_tool.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/script_tool.rs
-index 939a506885..6e7cbe4a83 100644
---- a/libs/cua-driver/rust/crates/cua-driver-core/src/script_tool.rs
-+++ b/libs/cua-driver/rust/crates/cua-driver-core/src/script_tool.rs
-@@ -707,7 +707,9 @@ impl<'a> Api<'a> {
-                 .await
-                 .map_err(|miss| HostError::new(miss.message, miss.code))?;
-             args.insert("pid".into(), json!(resolved.pid));
--            args.insert("window_id".into(), json!(resolved.window_id));
-+            if !crate::batch_tools::left_to_guard(&window, tool) {
-+                args.insert("window_id".into(), json!(resolved.window_id));
-+            }
-         } else if let Some(pid) = window.pid {
-             args.insert("pid".into(), json!(pid));
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/wire/decode.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/wire/decode.rs
+index 56dbe0478..5f8033b97 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/wire/decode.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/wire/decode.rs
+@@ -293,6 +293,7 @@ impl Call {
+             desktop_scope,
+             desktop_frame: desktop_scope || args["coordinate_frame"] == "desktop",
+             capture_id: text("capture_id"),
++            window_guessed: false,
          }
-diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/window_state_view.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/window_state_view.rs
-index d0a6c8be0a..86284453a9 100644
---- a/libs/cua-driver/rust/crates/cua-driver-core/src/window_state_view.rs
-+++ b/libs/cua-driver/rust/crates/cua-driver-core/src/window_state_view.rs
-@@ -792,6 +792,19 @@ pub(crate) fn snapshot_row(snapshot_id: &str, index: u64) -> Option<StoredRow> {
-     })
+     }
  }
- 
-+/// easi.run: whether the read that produced `snapshot_id` shows several windows
-+/// of the application, each a frame at its top.
-+pub(crate) fn snapshot_has_several_windows(snapshot_id: &str) -> bool {
-+    let guard = store().lock().unwrap_or_else(|e| e.into_inner());
-+    let snapshot = guard.iter().find(|s| s.snapshot_id == snapshot_id);
-+    let frame = |line: &&str| {
-+        line.strip_prefix("- [")
-+            .and_then(|row| row.split_once("] "))
-+            .is_some_and(|(_, row)| row.starts_with("frame "))
-+    };
-+    snapshot.is_some_and(|s| s.markdown.lines().filter(frame).count() > 1)
-+}
-+
- /// The menu path of row `[index]` of the read that produced `snapshot_id`,
- /// when that row is an item in the app's menu bar: the labels of its
- /// AXMenuBarItem and AXMenuItem ancestors, then its own. `None` for any
-diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/window_target.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/window_target.rs
-index 2b40cee2a4..f647e1ac79 100644
---- a/libs/cua-driver/rust/crates/cua-driver-core/src/window_target.rs
-+++ b/libs/cua-driver/rust/crates/cua-driver-core/src/window_target.rs
-@@ -14,6 +14,10 @@ use crate::element_token::TokenOwner;
- use crate::protocol::ToolResult;
- use crate::tool::{ProtectedResourceOwnership, Tool, ToolDef};
- 
-+/// easi.run: set beside a `window_id` that the caller did not name: the guard
-+/// took it for the one the process has.
-+pub const WINDOW_GUESSED: &str = "_window_guessed";
-+
- /// Caller-recoverable metadata for an eligible top-level window.
- #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
- pub struct WindowTargetCandidate {
-@@ -271,6 +275,7 @@ impl Tool for PidOnlyWindowTargetGuard {
-             PidWindowTargetResolution::Resolved(candidate) => {
-                 if let Some(object) = args.as_object_mut() {
-                     object.insert("window_id".to_owned(), candidate.window_id.into());
-+                    object.insert(WINDOW_GUESSED.to_owned(), true.into());
-                 }
-                 self.inner.invoke(args).await
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/wire/dispatch.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/wire/dispatch.rs
+index a749eaaac..6e4afab5a 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/wire/dispatch.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/wire/dispatch.rs
+@@ -199,6 +199,8 @@ impl<B: Os> Session<B> {
+             map(&mut args, &mut call)?;
+         }
+         use crate::wire::Operation::*;
++        let named = |args: &Value| args.get("window_id").is_some_and(|id| !id.is_null());
++        let window_named = named(&args);
+         let candidate = match (operation, B::TARGETS) {
+             (
+                 Some(
+@@ -217,6 +219,8 @@ impl<B: Os> Session<B> {
              }
-@@ -314,6 +319,7 @@ impl Tool for PidOnlyWindowTargetGuard {
-                         {
-                             if let Some(object) = args.as_object_mut() {
-                                 object.insert("window_id".to_owned(), window_id.into());
-+                                object.insert(WINDOW_GUESSED.to_owned(), true.into());
-                             }
-                             let result = self.inner.invoke(args).await;
-                             return note_resolved_window(result, candidate);
+             _ => None,
+         };
++        // easi.run: a window the caller did not name is the driver's guess.
++        call.window_guessed = !window_named && named(&args);
+         if !call.desktop_frame {
+             map(&mut args, &mut call)?;
+         }
 diff --git a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
-index 903f2ed13b..c6641b149b 100644
+index 768136c90..15e75dddd 100644
 --- a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
 +++ b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
-@@ -3818,7 +3818,7 @@ fn list_windows_blocking(filter_pid: Option<u32>) -> Vec<crate::x11::WindowInfo>
+@@ -3657,7 +3657,12 @@ async fn resolve_window_frame(
+         };
+     }
+     if crate::wayland::is_wayland() && !crate::wayland::shell_helper::gnome_shell_session() {
+-        if let Some(ordinal) = (0..seeds.len()).find(|&i| accessibility_window_id(pid, i) == xid) {
++        // easi.run: a top-level's handle is its own (see `top_level_ordinal`),
++        // not its place among those open.
++        if let Some(ordinal) = seeds
++            .iter()
++            .position(|seed| top_level_handle(pid, seed) == Some(xid))
++        {
+             return Some(ordinal);
+         }
+     }
+@@ -6044,7 +6049,7 @@ fn list_windows_blocking(filter_pid: Option<u32>) -> anyhow::Result<Vec<crate::x
                      _ => Vec::new(),
                  };
                  let mut emitted = 0usize;
@@ -185,29 +95,30 @@ index 903f2ed13b..c6641b149b 100644
                      let frame_ref = match RawObjectRef::from_atspi(frame_ref) {
                          Some(frame_ref) => frame_ref,
                          None => continue,
-@@ -3868,7 +3868,7 @@ fn list_windows_blocking(filter_pid: Option<u32>) -> Vec<crate::x11::WindowInfo>
-                     )
-                     .unwrap_or((observed_x, observed_y));
-                     // Stable, non-zero, unique per (pid, frame ordinal).
--                    let xid = accessibility_window_id(cpid, i);
-+                    let xid = accessibility_window_id(cpid, top_level_ordinal(cpid, &frame_ref));
+@@ -6093,7 +6098,8 @@ fn list_windows_blocking(filter_pid: Option<u32>) -> anyhow::Result<Vec<crate::x
+                     let xid = if counts[&cpid] > 1 && crate::wayland::is_wayland() {
+                         registration_window_id(cpid, &app_ref.name, &frame_ref)
+                     } else {
+-                        accessibility_window_id(cpid, i)
++                        // easi.run: stable, non-zero, unique per top-level.
++                        accessibility_window_id(cpid, top_level_ordinal(cpid, &frame_ref))
+                     };
                      let z_index = z_index_from_stacking(&stacking, cpid, &title);
                      out.push(WindowInfo {
-                         xid,
-@@ -8748,6 +8748,123 @@ pub(crate) fn accessibility_window_id(pid: u32, ordinal: usize) -> u64 {
+@@ -12953,6 +12959,131 @@ pub(crate) fn accessibility_window_id(pid: u32, ordinal: usize) -> u64 {
      ((u64::from(pid) << 16) | ordinal as u64).max(1)
  }
  
 +/// easi.run: the top-levels that were given a handle, by process.
-+static TOP_LEVELS: std::sync::Mutex<std::collections::BTreeMap<u32, Vec<ObjectRef>>> =
-+    std::sync::Mutex::new(std::collections::BTreeMap::new());
++static TOP_LEVELS: Mutex<std::collections::BTreeMap<u32, Vec<ObjectRef>>> =
++    Mutex::new(std::collections::BTreeMap::new());
 +
 +/// easi.run: the ordinal, in its handle, of the top-level that was `place`th of
 +/// its process to be given one. The first is drawn for each run of the driver,
 +/// so that a handle from before a restart does not name another window.
 +fn ordinal_of(place: usize) -> usize {
-+    static FIRST: std::sync::LazyLock<usize> =
-+        std::sync::LazyLock::new(|| (cua_driver_core::element_token::drawn() & 0x7fff) as usize);
++    static FIRST: LazyLock<usize> =
++        LazyLock::new(|| (cua_driver_core::element_token::drawn() & 0x7fff) as usize);
 +    // A handle has 16 bits for it.
 +    (*FIRST + place) & 0xffff
 +}
@@ -228,6 +139,14 @@ index 903f2ed13b..c6641b149b 100644
 +        known.len() - 1
 +    });
 +    ordinal_of(place)
++}
++
++/// easi.run: the handle `pid`'s top-level `frame` was given, if it was.
++fn top_level_handle(pid: u32, frame: &RawObjectRef) -> Option<u64> {
++    let known = TOP_LEVELS.lock().unwrap_or_else(|e| e.into_inner());
++    let is = |known: &ObjectRef| known.bus == frame.name && known.path == frame.path;
++    let place = known.get(&pid)?.iter().position(is)?;
++    Some(accessibility_window_id(pid, ordinal_of(place)))
 +}
 +
 +/// easi.run: whether `window` is the handle of a top-level of `pid` found by
@@ -318,7 +237,7 @@ index 903f2ed13b..c6641b149b 100644
  /// GNOME ties an AT-SPI top-level to a Shell window only through frame
  /// correlation. Without it, a window-bound query would admit every same-PID
  /// window's nodes and project them with the requested window's origin, so a
-@@ -11081,6 +11198,24 @@ mod window_scope_tests {
+@@ -16433,6 +16564,27 @@ mod window_scope_tests {
          assert_eq!(accessibility_window_id(6079, 3), (6079 << 16) | 3);
          assert_eq!(accessibility_window_id(0, 0), 1);
      }
@@ -333,229 +252,90 @@ index 903f2ed13b..c6641b149b 100644
 +        let pid = u32::MAX;
 +        let [a, b, c] = [0, 1, 2].map(super::ordinal_of);
 +        assert!(a != b && b != c && a != c);
++        assert_eq!(super::top_level_handle(pid, &frame("/a")), None);
 +        assert_eq!(super::top_level_ordinal(pid, &frame("/a")), a);
 +        assert_eq!(super::top_level_ordinal(pid, &frame("/b")), b);
 +        // `/a` closed, and `/c` opened.
 +        assert_eq!(super::top_level_ordinal(pid, &frame("/b")), b);
 +        assert_eq!(super::top_level_ordinal(pid, &frame("/c")), c);
 +        assert_eq!(super::top_level_ordinal(pid - 1, &frame("/c")), a);
++        let handle = super::top_level_handle(pid, &frame("/b"));
++        assert_eq!(handle, Some(super::accessibility_window_id(pid, b)));
 +    }
  }
  
  #[cfg(test)]
-diff --git a/libs/cua-driver/rust/crates/platform-linux/src/tools/hotkey.rs b/libs/cua-driver/rust/crates/platform-linux/src/tools/hotkey.rs
-index 2719889c5a..00db62b1c2 100644
---- a/libs/cua-driver/rust/crates/platform-linux/src/tools/hotkey.rs
-+++ b/libs/cua-driver/rust/crates/platform-linux/src/tools/hotkey.rs
-@@ -329,18 +329,24 @@ impl Tool for HotkeyTool {
-         .await;
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/os/key.rs b/libs/cua-driver/rust/crates/platform-linux/src/os/key.rs
+index ed16a986f..c074cd936 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/os/key.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/os/key.rs
+@@ -149,15 +149,31 @@ impl Keyboard {
  
-         if crate::wayland::is_inject_mode() {
--            if let Err(error) =
--                focus_nested_inject_target(&self.state, &args, pid, xid, token.clone(), px.zip(py))
--                    .await
-+            let target = match focus_nested_inject_target(
-+                &self.state,
-+                &args,
-+                pid,
-+                xid,
-+                token.clone(),
-+                px.zip(py),
-+            )
-+            .await
-             {
--                return error;
--            }
-+                Ok(target) => target,
-+                Err(error) => return error,
-+            };
-             let mut chord = mods.clone();
-             chord.push(key.clone());
--            let result = tokio::task::spawn_blocking(move || {
--                crate::wayland::inject_hotkey(pid, xid, &chord)
--            })
--            .await;
-+            let result =
-+                tokio::task::spawn_blocking(move || crate::wayland::inject_hotkey(&target, &chord))
-+                    .await;
-             return match result {
-                 Ok(Ok(())) => ToolResult::text(format!(
-                     "Pressed hotkey '{key_display}' (focus-free via cua-compositor)."
-diff --git a/libs/cua-driver/rust/crates/platform-linux/src/tools/impl_.rs b/libs/cua-driver/rust/crates/platform-linux/src/tools/impl_.rs
-index e7e64a000a..19453a191d 100644
---- a/libs/cua-driver/rust/crates/platform-linux/src/tools/impl_.rs
-+++ b/libs/cua-driver/rust/crates/platform-linux/src/tools/impl_.rs
-@@ -4973,6 +4973,9 @@ pub(crate) fn nested_inject_focus_point(
- /// changing the compositor's focused toplevel. AX uses Component.GrabFocus;
- /// PX sends a private per-surface left click at the requested point, mapped
- /// by [`nested_inject_focus_point`].
-+///
-+/// easi.run: returns what the keys after it are sent to, settled before the
-+/// focus moves: nothing is focused in a window the keys cannot go to.
- pub(crate) async fn focus_nested_inject_target(
-     state: &ToolState,
-     args: &Value,
-@@ -4980,13 +4983,33 @@ pub(crate) async fn focus_nested_inject_target(
-     window_id: u64,
-     element: Option<crate::atspi::TokenElement>,
-     pixel: Option<(f64, f64)>,
--) -> Result<(), ToolResult> {
-+) -> Result<String, ToolResult> {
-+    // A window the caller did not name itself is the driver's guess.
-+    let guessed = args.get(cua_driver_core::window_target::WINDOW_GUESSED);
-+    let named = args.get("window_id").filter(|_| guessed.is_none());
-+    let named = named.map(|_| window_id);
-+    // One gone is not looked for by its place, which may be another window's.
-+    let element = element.map(|element| crate::atspi::TokenElement {
-+        may_reresolve: false,
-+        ..element
-+    });
-+    let object = match element.as_ref().map(|element| element.object()) {
-+        Some(Err(error)) => return Err(ToolResult::error(error.to_string())),
-+        Some(Ok(object)) => Some(object.clone()),
-+        None => None,
-+    };
-+    let target = tokio::task::spawn_blocking(move || {
-+        crate::wayland::inject_keyboard_target(pid, named, object.as_ref())
-+    })
-+    .await
-+    .map_err(|error| ToolResult::error(format!("Task error: {error}")))?
-+    .map_err(|error| ToolResult::error(error.to_string()))?;
-     if let Some(element) = element {
-         let index = element.index;
-         return match tokio::task::spawn_blocking(move || crate::atspi::focus_token(pid, &element))
-             .await
-         {
--            Ok(Ok(true)) => Ok(()),
-+            Ok(Ok(true)) => Ok(target),
-             Ok(Ok(false)) => Err(ToolResult::error(format!(
-                 "AT-SPI Component.GrabFocus returned false for element {index}"
-             ))),
-@@ -5002,12 +5025,12 @@ pub(crate) async fn focus_nested_inject_target(
-         })
-         .await
-         {
--            Ok(Ok(())) => Ok(()),
-+            Ok(Ok(())) => Ok(target),
-             Ok(Err(error)) => Err(ToolResult::error(error.to_string())),
-             Err(error) => Err(ToolResult::error(format!("Task error: {error}"))),
-         };
+     /// The nested cua-compositor addresses the owning Wayland client. The
+     /// widget takes the focus first, and the focused toplevel stays.
++    ///
++    /// easi.run: `send` gets what the keys are sent to, settled before the
++    /// focus moves: nothing is focused in a window the keys cannot go to.
+     pub(crate) async fn by_injection(
+         self,
+         call: &Call,
+-        send: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
++        send: impl FnOnce(&str) -> anyhow::Result<()> + Send + 'static,
+     ) -> Result<DeliveryOutcome, Refusal> {
++        let Window { pid, id: xid } = self.window;
++        // A window the caller did not name itself is the driver's guess.
++        let named = (!call.window_guessed).then_some(xid);
++        let object = match self.element.as_ref().map(TokenElement::object) {
++            Some(Err(error)) => return Err(element_refusal(self.index(), error)),
++            Some(Ok(object)) => Some(object.clone()),
++            None => None,
++        };
++        let aim = move |req: Request<'_>| {
++            crate::wayland::inject_keyboard_target(req, pid, named, object.as_ref())
++        };
++        let target = spawn_blocking_bounded("keyboard target", foreground_budget(0), aim).await;
++        let target = worked(target)?;
+         if let Some(element) = self.element {
+             focus_element(element).await?;
+         }
+-        worked(spawn_blocking(send).await)?;
++        worked(spawn_blocking(move || send(&target)).await)?;
+         let transport = ActionTransport::LinuxCuaCompositorInject;
+         Ok(DeliveryOutcome::sent(transport, call.delivery))
      }
--    Ok(())
-+    Ok(target)
- }
- 
- pub(crate) fn is_modifier(k: &str) -> bool {
-diff --git a/libs/cua-driver/rust/crates/platform-linux/src/tools/press_key.rs b/libs/cua-driver/rust/crates/platform-linux/src/tools/press_key.rs
-index 8060f1f6e1..35b5748e55 100644
---- a/libs/cua-driver/rust/crates/platform-linux/src/tools/press_key.rs
-+++ b/libs/cua-driver/rust/crates/platform-linux/src/tools/press_key.rs
-@@ -312,23 +312,30 @@ impl Tool for PressKeyTool {
-         // Nested cua-compositor addresses the owning Wayland client directly.
-         // Preserve legacy modifiers by promoting the request to a chord.
-         if crate::wayland::is_inject_mode() {
--            if let Err(error) =
--                focus_nested_inject_target(&self.state, &args, pid, xid, token.clone(), px.zip(py))
--                    .await
-+            let target = match focus_nested_inject_target(
-+                &self.state,
-+                &args,
-+                pid,
-+                xid,
-+                token.clone(),
-+                px.zip(py),
-+            )
-+            .await
-             {
--                return error;
--            }
-+                Ok(target) => target,
-+                Err(error) => return error,
+@@ -334,9 +350,9 @@ impl Native {
+         }
+         if is_inject_mode() {
+             let chord = press_key_chord(&modifiers, &key);
+-            let send = move || match chord {
+-                None => crate::wayland::inject_press_key(Request::default(), pid, &key),
+-                Some(chord) => crate::wayland::inject_hotkey(Request::default(), pid, &chord),
++            let send = move |target: &str| match chord {
++                None => crate::wayland::inject_press_key_to(Request::default(), target, &key),
++                Some(chord) => crate::wayland::inject_hotkey_to(Request::default(), target, &chord),
+             };
+             return aim.keyboard.by_injection(call, send).await;
+         }
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/os/text.rs b/libs/cua-driver/rust/crates/platform-linux/src/os/text.rs
+index af742407e..3b0989609 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/os/text.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/os/text.rs
+@@ -253,7 +253,9 @@ impl Native {
+         }
+         if is_inject_mode() {
+             let text = aim.text.clone();
+-            let send = move || crate::wayland::inject_type_text(Request::default(), pid, &text);
++            let send = move |target: &str| {
++                crate::wayland::inject_type_text_to(Request::default(), target, &text)
 +            };
-             let result = match press_key_chord(&mods, &key) {
-                 None => {
-                     let key_w = key.clone();
-                     tokio::task::spawn_blocking(move || {
--                        crate::wayland::inject_press_key(pid, xid, &key_w)
-+                        crate::wayland::inject_press_key(&target, &key_w)
-                     })
-                     .await
-                 }
-                 Some(chord) => {
-                     tokio::task::spawn_blocking(move || {
--                        crate::wayland::inject_hotkey(pid, xid, &chord)
-+                        crate::wayland::inject_hotkey(&target, &chord)
-                     })
-                     .await
-                 }
-diff --git a/libs/cua-driver/rust/crates/platform-linux/src/tools/type_text.rs b/libs/cua-driver/rust/crates/platform-linux/src/tools/type_text.rs
-index 94e5ca5498..3db8e6dfdc 100644
---- a/libs/cua-driver/rust/crates/platform-linux/src/tools/type_text.rs
-+++ b/libs/cua-driver/rust/crates/platform-linux/src/tools/type_text.rs
-@@ -670,15 +670,22 @@ impl Tool for TypeTextTool {
-         // directly. Establish widget-local focus first, without changing the
-         // compositor's focused toplevel, so keys reach the addressed control.
-         if crate::wayland::is_inject_mode() {
--            if let Err(error) =
--                focus_nested_inject_target(&self.state, &args, pid, xid, token.clone(), px.zip(py))
--                    .await
-+            let target = match focus_nested_inject_target(
-+                &self.state,
-+                &args,
-+                pid,
-+                xid,
-+                token.clone(),
-+                px.zip(py),
-+            )
-+            .await
-             {
--                return error;
--            }
-+                Ok(target) => target,
-+                Err(error) => return error,
-+            };
-             let text_w = text.clone();
-             let result = tokio::task::spawn_blocking(move || {
--                crate::wayland::inject_type_text(pid, xid, &text_w)
-+                crate::wayland::inject_type_text(&target, &text_w)
-             })
-             .await;
-             return match result {
-diff --git a/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs b/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs
-index 6a8da691d3..54b41bc492 100644
---- a/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs
-+++ b/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs
-@@ -3331,7 +3331,8 @@ impl KeyboardRoute {
-                     return Outcome::NotApplicable;
-                 }
-                 inject_focused_target()
--                    .and_then(|(pid, window_id)| inject_type_text(pid, window_id, text))
-+                    .and_then(|(pid, window_id)| inject_keyboard_target(pid, Some(window_id), None))
-+                    .and_then(|target| inject_type_text(&target, text))
-                     .inspect(|()| note_route(KeyboardVia::Compositor))
-                     .into()
-             }
-@@ -3382,7 +3383,8 @@ impl KeyboardRoute {
-                     return Outcome::NotApplicable;
-                 }
-                 inject_focused_target()
--                    .and_then(|(pid, window_id)| inject_press_key(pid, window_id, key))
-+                    .and_then(|(pid, window_id)| inject_keyboard_target(pid, Some(window_id), None))
-+                    .and_then(|target| inject_press_key(&target, key))
-                     .inspect(|()| note_route(KeyboardVia::Compositor))
-                     .into()
-             }
-@@ -3430,7 +3432,8 @@ impl KeyboardRoute {
-                     return Outcome::NotApplicable;
-                 }
-                 inject_focused_target()
--                    .and_then(|(pid, window_id)| inject_hotkey(pid, window_id, keys))
-+                    .and_then(|(pid, window_id)| inject_keyboard_target(pid, Some(window_id), None))
-+                    .and_then(|target| inject_hotkey(&target, keys))
-                     .inspect(|()| note_route(KeyboardVia::Compositor))
-                     .into()
-             }
-@@ -4016,6 +4019,19 @@ const INJECT_NAMED_KEYS: &[&str] = &[
+             return aim.keyboard.by_injection(call, send).await;
+         }
+         if is_wayland() {
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/wayland/cua_compositor.rs b/libs/cua-driver/rust/crates/platform-linux/src/wayland/cua_compositor.rs
+index ab722cd1e..642c18323 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/wayland/cua_compositor.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/wayland/cua_compositor.rs
+@@ -66,6 +66,19 @@ const INJECT_NAMED_KEYS: &[&str] = &[
      "f10",
      "f11",
      "f12",
@@ -575,7 +355,7 @@ index 6a8da691d3..54b41bc492 100644
  ];
  
  /// The control socket path, when running against the nested cua-compositor.
-@@ -4473,27 +4489,177 @@ fn unique_atspi_pid_for_identity(
+@@ -574,27 +587,194 @@ fn unique_atspi_pid_for_identity(
      (pids.len() == 1).then(|| pids[0])
  }
  
@@ -590,16 +370,18 @@ index 6a8da691d3..54b41bc492 100644
 +/// A window that came up since has another number, and the line is refused. One
 +/// that just came up or closed is given a moment to be known as such.
 +pub fn inject_keyboard_target(
++    req: Request<'_>,
 +    pid: u32,
 +    named: Option<u64>,
 +    element: Option<&crate::atspi::native::ObjectRef>,
 +) -> anyhow::Result<String> {
-+    let target = inject_target_for_window_with_pid(named.unwrap_or(0), Some(pid))?;
-+    let until = crate::interaction::operation_deadline(std::time::Duration::from_secs(1));
++    let target = inject_app(pid)?;
++    let until = req.deadline(Duration::from_secs(1));
++    let mut socket = InjectSocket::open(req)?;
 +    loop {
-+        let reply = inject_exchange(&["v".to_owned()])?;
++        let reply = socket.request("v")?;
 +        let late = std::time::Instant::now() >= until;
-+        let refusal = match shown_window(reply.first().map_or("", String::as_str)) {
++        let refusal = match shown_window(&reply) {
 +            // A compositor without the line refuses what it must by the pid.
 +            Shown::Unknown => return Ok(target),
 +            Shown::None => "no window is on the screen".to_owned(),
@@ -632,7 +414,7 @@ index 6a8da691d3..54b41bc492 100644
 +            }
 +        };
 +        anyhow::ensure!(!late, "window-not-shown: {refusal}");
-+        crate::interaction::pause(std::time::Duration::from_millis(50));
++        req.pause(Duration::from_millis(50));
 +    }
 +}
 +
@@ -734,97 +516,49 @@ index 6a8da691d3..54b41bc492 100644
 +
  /// Focus-free type into the window's surface (no focus change). Rejects any
  /// character the compositor cannot emit before touching the socket.
--pub fn inject_type_text(target_pid: u32, window_id: u64, text: &str) -> anyhow::Result<()> {
-+pub fn inject_type_text(target: &str, text: &str) -> anyhow::Result<()> {
+ pub fn inject_type_text(req: Request<'_>, target_pid: u32, text: &str) -> anyhow::Result<()> {
++    inject_type_text_to(req, &inject_app(target_pid)?, text)
++}
++
++/// easi.run: [`inject_type_text`] to a `target` of [`inject_keyboard_target`].
++pub fn inject_type_text_to(req: Request<'_>, target: &str, text: &str) -> anyhow::Result<()> {
      validate_injectable_text(text)?;
--    let app = inject_target_for_window_with_pid(window_id, Some(target_pid))?;
--    inject_send(&[format!("t {app} {}", to_hex(text))])
-+    inject_send(&[format!("t {target} {}", to_hex(text))])
+-    let app = inject_app(target_pid)?;
+-    inject_send(req, &[format!("t {app} {}", to_hex(text))])
++    inject_send(req, &[format!("t {target} {}", to_hex(text))])
  }
  
  /// Focus-free named-key press into the window's surface. Rejects any key
  /// outside the compositor's whitelist before touching the socket.
--pub fn inject_press_key(target_pid: u32, window_id: u64, key: &str) -> anyhow::Result<()> {
-+pub fn inject_press_key(target: &str, key: &str) -> anyhow::Result<()> {
+ pub fn inject_press_key(req: Request<'_>, target_pid: u32, key: &str) -> anyhow::Result<()> {
++    inject_press_key_to(req, &inject_app(target_pid)?, key)
++}
++
++/// easi.run: [`inject_press_key`] to a `target` of [`inject_keyboard_target`].
++pub fn inject_press_key_to(req: Request<'_>, target: &str, key: &str) -> anyhow::Result<()> {
      validate_injectable_key(key)?;
--    let app = inject_target_for_window_with_pid(window_id, Some(target_pid))?;
--    inject_send(&[format!("k {app} {}", key.trim())])
-+    inject_send(&[format!("k {target} {}", key.trim())])
+-    let app = inject_app(target_pid)?;
+-    inject_send(req, &[format!("k {app} {}", key.trim())])
++    inject_send(req, &[format!("k {target} {}", key.trim())])
  }
  
  /// Focus-free modifier chord into the target surface.
--pub fn inject_hotkey(target_pid: u32, window_id: u64, keys: &[String]) -> anyhow::Result<()> {
-+pub fn inject_hotkey(target: &str, keys: &[String]) -> anyhow::Result<()> {
+ pub fn inject_hotkey(req: Request<'_>, target_pid: u32, keys: &[String]) -> anyhow::Result<()> {
++    inject_hotkey_to(req, &inject_app(target_pid)?, keys)
++}
++
++/// easi.run: [`inject_hotkey`] to a `target` of [`inject_keyboard_target`].
++pub fn inject_hotkey_to(req: Request<'_>, target: &str, keys: &[String]) -> anyhow::Result<()> {
      let (modifiers, key) = validate_injectable_hotkey(keys)?;
--    let app = inject_target_for_window_with_pid(window_id, Some(target_pid))?;
--    inject_send(&[format!("h {app} {modifiers} {key}")])
-+    inject_send(&[format!("h {target} {modifiers} {key}")])
+-    let app = inject_app(target_pid)?;
+-    inject_send(req, &[format!("h {app} {modifiers} {key}")])
++    inject_send(req, &[format!("h {target} {modifiers} {key}")])
  }
  
  /// Focus-free wheel/axis input at one target-local point.
-@@ -5012,7 +5178,13 @@ fn undecorated_native_title(window: &WindowInfo) -> &str {
- /// Return native records only when they contain a real match for a pid-scoped
- /// request. Ext records whose AT-SPI merge left pid unknown must not suppress
- /// the later AT-SPI and X11 fallback providers.
-+///
-+/// easi.run: nor must one with its pid unknown go missing for another that
-+/// matched: it may be `pid`'s too, and AT-SPI lists them all.
- fn native_windows_for_pid(windows: Vec<WindowInfo>, pid: u32) -> Option<Vec<WindowInfo>> {
-+    if windows.iter().any(|window| window.pid.is_none()) {
-+        return None;
-+    }
-     let matching: Vec<_> = windows
-         .into_iter()
-         .filter(|window| window.pid == Some(pid))
-@@ -5738,6 +5910,13 @@ mod tests {
-     fn unmatched_ext_windows_do_not_satisfy_pid_filter() {
-         let windows = vec![window(0xF000_0000, None, "Protocol-only")];
-         assert!(native_windows_for_pid(windows, 4242).is_none());
-+        let placed = || window(4242 << 16, Some(4242), "Placed");
-+        assert_eq!(
-+            native_windows_for_pid(vec![placed()], 4242).unwrap().len(),
-+            1
-+        );
-+        let mixed = vec![placed(), window(0xF000_0000, None, "Protocol-only")];
-+        assert!(native_windows_for_pid(mixed, 4242).is_none());
-     }
- 
-     #[test]
-@@ -6086,7 +6265,21 @@ mod tests {
-     #[test]
-     fn injectable_key_accepts_whitelist_case_insensitively() {
-         for good in [
--            "enter", "Enter", "RETURN", "tab", "Escape", "esc", "space", "up", "Left", "f1", "F12",
-+            "enter",
-+            "Enter",
-+            "RETURN",
-+            "tab",
-+            "Escape",
-+            "esc",
-+            "space",
-+            "up",
-+            "Left",
-+            "f1",
-+            "F12",
-+            "delete",
-+            "Home",
-+            "pageup",
-+            "page_down",
-         ] {
-             validate_injectable_key(good).unwrap_or_else(|e| panic!("{good:?} should pass: {e}"));
-         }
-@@ -6094,7 +6287,7 @@ mod tests {
- 
-     #[test]
-     fn injectable_key_rejects_unsupported_names() {
--        for bad in ["f13", "ctrl", "a", "delete", "home", "pageup", ""] {
-+        for bad in ["f13", "ctrl", "a", "menu", ""] {
-             assert!(
-                 validate_injectable_key(bad).is_err(),
-                 "{bad:?} is not in the compositor whitelist"
-@@ -6239,6 +6432,78 @@ mod tests {
-         assert!(parse_inject_hello("garbage").is_err());
-     }
+@@ -820,6 +1000,78 @@ mod tests {
+     use super::super::windows::tests::window;
+     use super::*;
  
 +    #[test]
 +    fn the_window_shown_is_read_from_the_compositors_answer() {
@@ -899,5 +633,86 @@ index 6a8da691d3..54b41bc492 100644
 +    }
 +
      #[test]
-     fn command_reply_parses_ok_and_surfaces_error_reason() {
+     fn an_element_click_is_refused_unless_it_landed_or_its_fate_is_unknown() {
          assert!(element_click_landed("ok\n").unwrap());
+@@ -904,7 +1156,21 @@ mod tests {
+     #[test]
+     fn injectable_key_accepts_whitelist_case_insensitively() {
+         for good in [
+-            "enter", "Enter", "RETURN", "tab", "Escape", "esc", "space", "up", "Left", "f1", "F12",
++            "enter",
++            "Enter",
++            "RETURN",
++            "tab",
++            "Escape",
++            "esc",
++            "space",
++            "up",
++            "Left",
++            "f1",
++            "F12",
++            "delete",
++            "Home",
++            "pageup",
++            "page_down",
+         ] {
+             validate_injectable_key(good).unwrap_or_else(|e| panic!("{good:?} should pass: {e}"));
+         }
+@@ -912,7 +1178,7 @@ mod tests {
+ 
+     #[test]
+     fn injectable_key_rejects_unsupported_names() {
+-        for bad in ["f13", "ctrl", "a", "delete", "home", "pageup", ""] {
++        for bad in ["f13", "ctrl", "a", "menu", ""] {
+             assert!(
+                 validate_injectable_key(bad).is_err(),
+                 "{bad:?} is not in the compositor whitelist"
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs b/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs
+index b736d3187..c3e8b1a20 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/wayland/mod.rs
+@@ -85,8 +85,10 @@ pub(crate) use capture::{preview_window, WindowMinimized};
+ pub use connection::{probe_managers, WaylandManagers};
+ pub(crate) use cua_compositor::inject_target_for_window;
+ pub use cua_compositor::{
+-    inject_accessibility_offset, inject_click, inject_drag, inject_element_click, inject_hotkey, inject_parallel_drags,
+-    inject_press_key, inject_scroll, inject_type_text, is_inject_mode, InjectDrag,
++    inject_accessibility_offset, inject_click, inject_drag, inject_element_click, inject_hotkey,
++    inject_hotkey_to, inject_keyboard_target, inject_parallel_drags, inject_press_key,
++    inject_press_key_to, inject_scroll, inject_type_text, inject_type_text_to, is_inject_mode,
++    InjectDrag,
+ };
+ pub use gate::AimedPoint;
+ pub(crate) use identity::without_popups;
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/wayland/windows.rs b/libs/cua-driver/rust/crates/platform-linux/src/wayland/windows.rs
+index 4448045f9..5d2132c49 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/wayland/windows.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/wayland/windows.rs
+@@ -493,7 +493,13 @@ pub(super) fn undecorated_native_title(window: &WindowInfo) -> &str {
+ /// Return native records only when they contain a real match for a pid-scoped
+ /// request. Ext records whose AT-SPI merge left pid unknown must not suppress
+ /// the later AT-SPI and X11 fallback providers.
++///
++/// easi.run: nor must one with its pid unknown go missing for another that
++/// matched: it may be `pid`'s too, and AT-SPI lists them all.
+ fn native_windows_for_pid(windows: Vec<WindowInfo>, pid: u32) -> Option<Vec<WindowInfo>> {
++    if windows.iter().any(|window| window.pid.is_none()) {
++        return None;
++    }
+     Some(apply_pid_filter(windows, Some(pid))).filter(|matching| !matching.is_empty())
+ }
+ 
+@@ -572,6 +578,13 @@ pub(super) mod tests {
+     fn unmatched_ext_windows_do_not_satisfy_pid_filter() {
+         let windows = vec![window(0xF000_0000, None, "Protocol-only")];
+         assert!(native_windows_for_pid(windows, 4242).is_none());
++        let placed = || window(4242 << 16, Some(4242), "Placed");
++        assert_eq!(
++            native_windows_for_pid(vec![placed()], 4242).unwrap().len(),
++            1
++        );
++        let mixed = vec![placed(), window(0xF000_0000, None, "Protocol-only")];
++        assert!(native_windows_for_pid(mixed, 4242).is_none());
+     }
+ 
+     #[test]

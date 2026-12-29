@@ -263,14 +263,13 @@ pub fn summary(tool: &str, arguments: &Value) -> Value {
             let direction = a["direction"].as_str().filter(|d| matches!(*d, "up" | "down" | "left" | "right"));
             with_target(json!({"scroll": direction}), a)
         }
-        "drag" | "move_cursor" => json!({"pointer": tool}),
+        "drag" | "move_cursor" | "hover" => json!({"pointer": tool}),
         "list_windows" | "get_window_state" | "get_desktop_state" | "list_files" => json!({"looked": tool}),
         "run_steps" => {
             let steps = a["steps"].as_array().map(Vec::as_slice).unwrap_or_default();
             let steps: Vec<Value> = steps.iter().take(64).map(step).collect();
             json!({"steps": steps})
         }
-        "run_script" => json!({"script": chars(&a["script"])}),
         // Where to, by its host alone: an address may hold what a person would not want kept.
         "navigate" => json!({"navigated": a["url"].as_str().and_then(host)}),
         "save_download" | "send_file" | "choose_files" => json!({"files": tool}),
@@ -304,6 +303,7 @@ fn step(step: &Value) -> Value {
             | "scroll"
             | "drag"
             | "move_cursor"
+            | "hover"
     );
     if !known {
         return json!({"check": true});
@@ -476,7 +476,7 @@ mod tests {
     fn a_summary_keeps_no_typed_text_script_key_or_unknown_field() {
         let typed = summary("type_text", &json!({"text": "hunter2 secret", "pid": 3}));
         assert_eq!(typed, json!({"typed": 14}));
-        assert!(!summary("run_script", &json!({"script": "await type('pw')"})).to_string().contains("pw"));
+        assert_eq!(summary("a_tool_of_another_release", &json!({"script": "await type('pw')"})), json!({}));
         assert_eq!(summary("press_key", &json!({"key": "a"})), json!({"keys": ["character"]}));
         assert_eq!(summary("press_key", &json!({"key": "Enter"})), json!({"keys": ["enter"]}));
         assert_eq!(summary("press_key", &json!({"key": "hunter2"})), json!({"keys": ["character"]}));

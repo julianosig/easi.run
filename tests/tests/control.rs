@@ -13,27 +13,17 @@ async fn window(admin: &Admin, session: &str) -> (u64, u64) {
     admin.wait_windows(session, "the browser window", common::first_window).await
 }
 
-/// What the agent reads of the page now: its accessibility tree and the text field's value.
+/// What the agent reads of the page now: its accessibility tree, the text field's value in it.
 async fn observe(admin: &Admin, session: &str, (pid, window): (u64, u64)) -> String {
     let tree =
         admin.agent(session, "get_window_state", json!({"pid": pid, "window_id": window})).await.expect("a tree");
-    let script = format!(
-        "const app = await cua.getApp({{pid: {pid}, windowId: {window}}}); \
-         const fields = await app.query({{role: 'entry', name: 'Type here'}}); return fields.map(f => f.value);"
-    );
-    let value = admin.agent(session, "run_script", json!({"script": script})).await.expect("the field's value");
-    format!("{tree} {value}")
+    tree.to_string()
 }
 
-async fn sleep_script(admin: &Admin, session: &str, ms: u64) -> Result<Value, common::Refused> {
-    let script = format!("await cua.sleep({ms}); return 'slept';");
-    admin.agent(session, "run_script", json!({"script": script, "timeout_ms": 120000})).await
-}
-
-/// A `ms` sleep script on the agent, from a login of its own, in a task of its own.
-async fn sleeping(session: &str, ms: u64) -> tokio::task::JoinHandle<Result<Value, common::Refused>> {
+/// A call of about `seconds` on the agent (see `common::pause`), from a login of its own, in a task of its own.
+async fn sleeping(session: &str, seconds: u64) -> tokio::task::JoinHandle<Result<Value, common::Refused>> {
     let (admin, session) = (Admin::login().await, session.to_owned());
-    tokio::spawn(async move { sleep_script(&admin, &session, ms).await })
+    tokio::spawn(async move { admin.agent(&session, "run_steps", common::pause(seconds)).await })
 }
 
 /// A session of the typing fixture whose agent has just listed its window, and a viewer opened since, which watches:
@@ -158,7 +148,7 @@ async fn takeover_waits_for_the_in_flight_call_and_blocks_the_agent() {
 
     // A two-second agent command is in flight when the person asks for control.
     let started = Instant::now();
-    let in_flight = sleeping(&session, 2000).await;
+    let in_flight = sleeping(&session, 2).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let granted = admin.take_control(&session, &person).await.expect("control is granted");
     let waited = started.elapsed();
@@ -246,7 +236,7 @@ async fn a_takeover_stops_a_text_the_agent_is_typing() {
 #[ignore = "needs the bench stack: scripts/e2e.sh"]
 async fn a_command_that_never_answers_ends_with_the_agent_killed_and_proven_stopped() {
     let (admin, session, person, _) = setup().await;
-    let stuck = sleeping(&session, 100_000).await;
+    let stuck = sleeping(&session, 60).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let started = Instant::now();
     admin.take_control(&session, &person).await.expect("control is granted once the agent is proven stopped");
@@ -685,32 +675,34 @@ async fn a_permission_prompt_shows_and_the_person_answers_it() {
     let session = admin.create("https://fixture.bench/geolocation.html").await;
     let (pid, id) = window(&admin, &session).await;
     // The agent asks for the position; the prompt's buttons are read, not clicked, so the person's click decides.
-    let script = format!(
-        "const app = await cua.getApp({{pid: {pid}, windowId: {id}}}); await app.click({{role: 'button', name: 'Locate'}}); \
-         for (let i = 0; i < 20; i++) {{ await cua.sleep(500); \
-           const b = (await app.query({{role: 'button'}})).find(x => x.label === 'Permitir desta vez'); if (b) return b.frame; }} \
-         return null;"
-    );
-    let found = admin.agent(&session, "run_script", json!({"script": script})).await.expect("the prompt's button");
-    let frame = &found["structuredContent"]["value"];
+    let locate = common::element(&admin, &session, (pid, id), "button", "Locate").await.expect("the Locate button");
+    let token = json!({"element_token": locate["element_token"]});
+    admin.agent(&session, "click", token).await.expect("Locate clicked");
+    let button = common::until!(40, Duration::from_millis(500), {
+        common::element(&admin, &session, (pid, id), "button", "Permitir desta vez").await
+    });
+    let frame = button.map(|b| b["frame"].clone()).unwrap_or_default();
     let (Some(x), Some(y), Some(w), Some(h)) =
-        (frame["x"].as_u64(), frame["y"].as_u64(), frame["w"].as_u64(), frame["h"].as_u64())
+        (frame["x"].as_f64(), frame["y"].as_f64(), frame["w"].as_f64(), frame["h"].as_f64())
     else {
-        panic!("no prompt was shown: {found}");
+        panic!("no prompt was shown: {frame}");
     };
     let person = admin.watch(&session, 0).await;
     let held = admin.take(&session, &person).await;
     // The window sits at the output's origin, so the button's place in the window is its place on the screen.
-    person.click(held, (x + w / 2) as u16, (y + h / 2) as u16).await;
-    let script = format!(
-        "for (let i = 0; i < 40; i++) {{ await cua.sleep(500); \
-           const t = (await cua.listWindows({{pid: {pid}}})).map(w => w.title).join(' | '); \
-           if (t.includes('position ') || t.includes('error ')) return t; }} return 'no answer';"
-    );
+    person.click(held, (x + w / 2.0) as u16, (y + h / 2.0) as u16).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     admin.hand_back(&session, &person).await;
-    let answer = admin.agent(&session, "run_script", json!({"script": script, "timeout_ms": 60000})).await.unwrap();
-    let title = answer["structuredContent"]["value"].as_str().unwrap_or_default().to_owned();
+    // The page names its window after what it was told.
+    let title = common::until!(40, Duration::from_millis(500), {
+        let listed = admin.agent(&session, "list_windows", json!({"pid": pid})).await.unwrap_or_default();
+        let windows = listed["structuredContent"]["windows"].as_array().cloned().unwrap_or_default();
+        let titles: Vec<String> = windows.iter().filter_map(|w| w["title"].as_str().map(str::to_owned)).collect();
+        let title = titles.join(" | ");
+        (title.contains("position ") || title.contains("error ")).then_some(title)
+    })
+    .unwrap_or_else(|| "no answer".to_owned());
+    let title = title.split(" | ").find(|t| t.starts_with("position ") || t.starts_with("error ")).unwrap_or(&title);
     // "position LAT LON accuracy METRES age MS": a real position, measured just now.
     let words: Vec<&str> = title.split_whitespace().collect();
     assert_eq!(words.first(), Some(&"position"), "{title}");

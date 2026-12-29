@@ -15,9 +15,9 @@ ARG BROWSER_BASE=browser-base
 # (scripts/driver.sh), so that no other build compiles it again. CUA_DRIVER names what the agent image takes it from:
 # that image by digest, or the `driver` stage, which builds it here (`--build-arg CUA_DRIVER=driver`). Its recipe is
 # the version and commit below and the patches in scripts/patches; the agent image refuses a driver built from another.
-ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.77.0-ea6ca39d49e3-a350d87fa755@sha256:17d3958a25ddb3e2de8ca49196091138e76d7cd5d7b71a7e409cd70779ac8646
-ARG CUA_DRIVER_VERSION=0.77.0
-ARG CUA_DRIVER_COMMIT=ea6ca39d49e3337f21ac71e08587926f2393f55d
+ARG CUA_DRIVER=ghcr.io/julianosig/easi.run-driver:0.88.2-f5c4e1bfbe29-46d42ac17363@sha256:a823407e778b91ce317cf6fcf836b372e56d04766b3dd5b4724a82b9e351dd18
+ARG CUA_DRIVER_VERSION=0.88.2
+ARG CUA_DRIVER_COMMIT=f5c4e1bfbe292157595242c554881ab4505c30e0
 
 # The workspace as cargo reads it: its manifest and lock file, every member's manifest, sources and build script (cargo
 # loads each member, built or not), the patched dependencies, and the Wayland protocol the crates generate code from;
@@ -131,23 +131,9 @@ ENTRYPOINT ["/usr/local/bin/admin"]
 # The Cua Driver, built from its source as its release builds it (its locked dependencies, its own toolchain, the same
 # packages and features), with the changes in scripts/patches (each `cua-driver-*.patch`, applied in name order; the
 # recipe holds a digest of their names and digests):
-# - cua-driver-occlusion.patch: a page read finds what covers each element among the few layout boxes that can cover
-#   anything, taken once, instead of walking the DOM for every box on the page, so a dense page's first read is about
-#   fifteen times faster than with the release (the whole page six to ten times), element for element the same
-#   (docs/benchmark.md, Agent page reads);
-# - cua-driver-active-tab.patch: binding a window names its selected tab from the browser's own tab strip when the
-#   tabs' titles cannot (tabs sharing a title, as restored ones never loaded do, or a window title not yet caught up
-#   with a navigation), where the release then names no tab active;
-# - cua-driver-editable-value.patch: a window read gives a labelled text field of a page (an input, a text area, the
-#   address bar) what it holds as its value, which Chrome says through the field's text and editable state rather than
-#   the editable-text interface the release looks for (trycua/cua#8517, kept to text fields, and a text area's lines
-#   kept on its row), and a closed list of options the one chosen; a password field's text is never shown;
-# - cua-driver-pacing.patch: the page tools' trusted input comes at a person's pace, as a page measures it: the pointer
-#   travels to where it clicks, hovers, scrolls or drags along an eased, slightly curved path, a button stays down for
-#   a moment, a wheel turns in notches, and a text of up to 120 characters is typed key by key (its physical key and
-#   code, Shift around a capital, a typist's uneven pauses) in either `browser_type` mode, `insert_text` inserting a
-#   text with a line break whole and at once what twelve seconds did not type, where the release presses and releases
-#   in the same millisecond where the pointer never was and inserts a text at once;
+# - cua-driver-editable-value.patch: a window read keeps a text area's lines on its row, its line breaks written as
+#   JSON writes them, where the release breaks the row at each (its `elements` keep the text as it is), and gives a
+#   closed `<select>` the option selected in its hidden list as its value, where the release gives it none;
 # - cua-driver-pointer-click.patch: a click by element asks the display to make it with the pointer, which it does when
 #   the page shown says the element is on top (the display's `l` line), where the release makes the element's accessible
 #   action, a click no pointer made; and an injection line is waited for 20 seconds, as the display plays it at a
@@ -163,7 +149,7 @@ ARG CUA_DRIVER_VERSION
 ARG CUA_DRIVER_COMMIT
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libx11-dev libxi-dev \
-        libxext-dev libxkbcommon-dev libxcb1-dev libxtst-dev \
+        libxext-dev libxkbcommon-dev libxcb1-dev libxtst-dev libwayland-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /cua-src
 RUN git init -q . && git remote add origin https://github.com/trycua/cua.git \
@@ -173,8 +159,8 @@ RUN git init -q . && git remote add origin https://github.com/trycua/cua.git \
     && grep -qx "version = \"$CUA_DRIVER_VERSION\"" libs/cua-driver/rust/Cargo.toml
 COPY scripts/patches/ /tmp/patches/
 RUN for patch in /tmp/patches/cua-driver-*.patch; do git apply "$patch" || exit 1; done && cd libs/cua-driver/rust \
-    && cargo build --locked --release -p cua-driver -p cursor-theme-cli -p cua-driver-sdk \
-        --features cua-driver/portal-input \
+    && cargo build --locked --release -p cua-driver -p cua-driver-sdk \
+        --features cua-driver/portal-input,cua-driver/portal-capture \
     && mkdir /cua && cp target/release/cua-driver /cua/cua-driver && rm -rf target \
     && manifest=$(cd /tmp/patches && LC_ALL=C sha256sum cua-driver-*.patch) \
     && digest=$(printf '%s\n' "$manifest" | sha256sum) \
@@ -186,7 +172,7 @@ RUN for patch in /tmp/patches/cua-driver-*.patch; do git apply "$patch" || exit 
 FROM scratch AS driver
 COPY --from=driver-build /cua/ /cua/
 COPY scripts/patches/ /cua/patches/
-COPY scripts/notices/cua-driver-rs-0.77.0/ /usr/share/doc/easi.run/cua-driver/
+COPY scripts/notices/cua-driver-rs-0.88.2/ /usr/share/doc/easi.run/cua-driver/
 
 # The driver the agent image takes (CUA_DRIVER, above), only if it was built from this file's recipe: a version, a
 # commit or a patch changed here without the image published of them fails the build, and names the way out.
@@ -231,7 +217,7 @@ COPY --from=build --chmod=0111 /out/agent-mcp /usr/local/bin/agent-mcp
 COPY --from=build --chmod=0111 /out/agent-idle /usr/local/bin/agent-idle
 # The Cua Driver's own license and third-party notices, and those of the crates it links (scripts/notices/README.md).
 COPY --from=build /out/notices/agent/ /usr/share/doc/easi.run/
-COPY scripts/notices/cua-driver-rs-0.77.0/ /usr/share/doc/easi.run/cua-driver/
+COPY scripts/notices/cua-driver-rs-0.88.2/ /usr/share/doc/easi.run/cua-driver/
 USER 10005:10005
 ENTRYPOINT ["/usr/local/bin/agent-idle"]
 

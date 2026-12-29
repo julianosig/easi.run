@@ -147,11 +147,6 @@ async fn a_token_starts_a_session_and_calls_its_desktop_tools_over_the_agent_api
     assert_eq!(colours, png::ColorType::Indexed);
     let (status, _) = agent.tool(&session, "launch_app", json!({})).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "only the pinned desktop tools");
-    // run_script's longest script, which its quotes make twice as long in JSON, reaches the driver and runs.
-    let script = format!("return 1;//{}", "\"".repeat(65_536 - 11));
-    let (status, ran) = agent.tool(&session, "run_script", json!({"script": script})).await;
-    assert_eq!(status, StatusCode::OK, "{ran}");
-    assert_ne!(ran["isError"], true, "{ran}");
     let (status, described) = agent.rest(Method::GET, &format!("/api/agent/sessions/{session}"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!((described["controlled"].as_bool(), described["failed"].is_null()), (Some(false), true));
@@ -357,7 +352,8 @@ async fn an_agent_types_text_beyond_ascii_into_a_field_and_the_page_sees_it() {
     .expect("the compositor never showed the window");
     assert_ne!(typed["isError"], true, "{typed}");
     // The driver's own answer, counting the characters the display typed.
-    let said = "Typed 3 character(s) (focus-free via cua-compositor).";
+    let said =
+        format!("Sent, effect not verified: typed 3 character(s) in window {window} of pid {pid}, in the background.");
     assert_eq!((&typed["content"][0]["text"], &typed["structuredContent"]["summary"]), (&json!(said), &json!(said)));
     let seen = common::until!(20, Duration::from_millis(500), {
         common::page_text(&admin, &session).await.contains("You typed: é—中").then_some(())
@@ -1272,10 +1268,10 @@ async fn a_click_by_element_goes_by_the_pointer_unless_something_covers_it() {
 }
 
 /// What an agent typed into a labelled field of a page is in its next read of the window, as that field's value, and
-/// so is a labelled text area's text: Chrome tells assistive technology what they hold through their text and an
-/// editable state, not through an editable-text interface, and the driver reads both (scripts/patches,
-/// cua-driver-editable-value.patch). A password field's text is never in a read. A `<select>` holds the option chosen in
-/// it, its list closed, and the next one once the agent chose that.
+/// so is a labelled text area's text, its lines on its one row (scripts/patches/cua-driver-editable-value.patch): Chrome
+/// tells assistive technology what they hold through their text and an editable state, not through an editable-text
+/// interface. A password field's text is never in a read. A `<select>` holds the option chosen in it, its list closed
+/// (that patch too), and the next one once the agent chose that.
 #[tokio::test]
 #[ignore = "needs the bench stack: scripts/e2e.sh"]
 async fn what_an_agent_typed_into_a_labelled_field_is_its_value_and_a_password_never_shows() {
@@ -1357,17 +1353,29 @@ async fn with_two_windows_the_keyboard_goes_to_the_one_shown_and_only_for_a_call
     let session = admin.create("https://fixture.bench/windows.html").await;
     admin.wait_title(&session, "Main window").await;
     let (pid, main) = admin.wait_windows(&session, "the page's window", common::first_window).await;
-    // The fields' rows and their tokens, of one read, which shows the fields of both windows.
+    // A read of each window of the browser: a read is of the one window it names.
+    let reads = async || {
+        let listed = admin.agent(&session, "list_windows", json!({"pid": pid})).await.unwrap_or_default();
+        let windows = listed["structuredContent"]["windows"].as_array().cloned().unwrap_or_default();
+        let mut reads = Vec::new();
+        for window in windows.iter().filter_map(|w| w["window_id"].as_u64()) {
+            let state = json!({"pid": pid, "window_id": window, "include_screenshot": false});
+            let read = admin.agent(&session, "get_window_state", state).await.unwrap_or_default();
+            reads.push(read["structuredContent"].clone());
+        }
+        reads
+    };
+    // The fields' rows and their tokens, each of a read of the window it is in.
     let fields = async |names: &[&str]| {
         let found = common::until!(40, Duration::from_millis(250), {
-            let state = json!({"pid": pid, "window_id": main});
-            let read = admin.agent(&session, "get_window_state", state).await.unwrap_or_default();
-            let read = &read["structuredContent"];
+            let reads = reads().await;
             let field = |name: &&str| {
-                let tree = read["tree_markdown"].as_str()?;
-                let row = tree.lines().find(|line| line.contains(&format!("] entry \"{name}\"")))?;
-                let index = row.split_once('[')?.1.split_once(']')?.0;
-                Some((row.to_owned(), format!("{}:{index}", read["snapshot_id"].as_str()?)))
+                reads.iter().find_map(|read| {
+                    let tree = read["tree_markdown"].as_str()?;
+                    let row = tree.lines().find(|line| line.contains(&format!("] entry \"{name}\"")))?;
+                    let index = row.split_once('[')?.1.split_once(']')?.0;
+                    Some((row.to_owned(), format!("{}:{index}", read["snapshot_id"].as_str()?)))
+                })
             };
             names.iter().map(field).collect::<Option<Vec<_>>>()
         });
@@ -1378,8 +1386,9 @@ async fn with_two_windows_the_keyboard_goes_to_the_one_shown_and_only_for_a_call
     let pressed = async |lines: &[&str]| {
         let mut tree = String::new();
         let said = common::until!(20, Duration::from_millis(250), {
-            let read = admin.agent(&session, "get_window_state", json!({"pid": pid, "window_id": main})).await;
-            tree = read.unwrap_or_default()["structuredContent"]["tree_markdown"].as_str().unwrap_or("").to_owned();
+            let trees: Vec<String> =
+                reads().await.iter().map(|r| r["tree_markdown"].as_str().unwrap_or("").to_owned()).collect();
+            tree = trees.join("\n");
             lines.iter().all(|line| tree.contains(&format!("static = \"{line}\""))).then_some(())
         });
         assert!(said.is_some(), "not {lines:?}: {tree}");
@@ -1430,7 +1439,7 @@ async fn with_two_windows_the_keyboard_goes_to_the_one_shown_and_only_for_a_call
     for (target, refusal) in [
         (json!({"window_id": main}), "window-not-shown"),
         (json!({"element_token": main_token}), "window-not-shown"),
-        (json!({"window_id": main, "element_token": token}), "the element is in window"),
+        (json!({"window_id": main, "element_token": token}), "conflicting_element_target"),
         (json!({"window_id": second, "element_token": main_token}), "conflicting_element_target"),
         (json!({}), "window_id"),
     ] {
@@ -1607,11 +1616,11 @@ async fn a_session_started_on_an_empty_page_keeps_its_window_bound_through_a_dow
     assert_eq!(tab["url"], "about:blank", "{bound}");
     let download = json!({
         "session": "blank", "target_id": bound["target_id"], "tab_id": tab["tab_id"],
-        "url": "https://fixture.bench/big?size=4096",
+        "method": "Page.navigate", "params": {"url": "https://fixture.bench/big?size=4096"},
     });
-    // The navigation ends as a download, which the driver says as a navigation that did not happen: the file the
-    // session then holds says it was one.
-    let _ = admin.agent(&session, "browser_navigate", download).await;
+    // The navigation ends as a download, which Chrome says as a navigation that did not happen: the file the session
+    // then holds says it was one.
+    let _ = admin.agent(&session, "browser_cdp", download).await;
     let downloaded = common::until!(60, Duration::from_millis(500), {
         let files = admin.agent(&session, "list_files", json!({})).await.expect("the session's files");
         (files["structuredContent"]["downloads"][0]["name"] == "big.bin").then_some(())
@@ -2063,8 +2072,8 @@ async fn a_script_that_never_yields_is_ended_in_its_page_when_its_time_is_over()
 }
 
 /// A session with Developer tools on a page that `script` filled, bound for page reads: what a read of its tab takes
-/// (`get_browser_state`'s arguments, the semantic format among them). The page is filled first: once the driver is
-/// bound to the browser, the script tool no longer runs.
+/// (`get_browser_state`'s arguments, its window's and the tree's). The page is filled first, by the admin's own
+/// `run_javascript`.
 async fn page_to_read(admin: &Admin, script: &str) -> (String, Value) {
     let session = admin.create_with(json!({"url": "https://fixture.bench/inspect.html", "devtools": true})).await;
     // The page itself, loaded: what a script wrote before that would go with the page it wrote in.
@@ -2077,39 +2086,35 @@ async fn page_to_read(admin: &Admin, script: &str) -> (String, Value) {
     prepare["strategy"] = json!({"kind": "existing_profile"});
     let prepared = admin.agent(&session, "browser_prepare", prepare).await.expect("the grant");
     assert_eq!(prepared["structuredContent"]["status"], "ok", "{prepared}");
-    let bound = admin.agent(&session, "get_browser_state", native).await.expect("the window's tabs");
-    let bound = &bound["structuredContent"];
-    let tab = bound["tabs"].as_array().and_then(|tabs| tabs.iter().find(|tab| tab["active"] == true)).expect("a tab");
-    let page = json!({
-        "session": "read", "target_id": bound["target_id"], "tab_id": tab["tab_id"], "snapshot_format": "semantic_v2",
-    });
+    let mut page = native;
+    page["include_snapshot"] = json!(true);
     (session, page)
 }
 
-/// A read of `page`, repeated until the page holds more than `least` elements and as many as the read before it:
-/// what a script wrote reaches Chrome's accessibility tree a moment later, and not all at once.
-async fn read_page(admin: &Admin, session: &str, page: &Value, least: u64) -> Value {
+/// A read of `page` whose tree holds `seen`, repeated until it does: what a script wrote reaches Chrome's accessibility
+/// tree a moment later.
+async fn read_page(admin: &Admin, session: &str, page: &Value, seen: &str) -> String {
     let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    let mut before = None;
     loop {
+        let started = std::time::Instant::now();
         let read = admin.agent(session, "get_browser_state", page.clone()).await.expect("a read");
-        let read = read["structuredContent"].clone();
-        let total = read["snapshot"]["total_nodes"].as_u64();
-        if total.is_some_and(|total| total > least) && total == before {
-            return read;
+        assert!(started.elapsed() < Duration::from_secs(10), "the read took {:?}", started.elapsed());
+        assert_eq!(read["structuredContent"]["status"], "ok", "{read}");
+        let tree = read["structuredContent"]["snapshot"].as_str().unwrap_or_default().to_owned();
+        if tree.contains(seen) {
+            return tree;
         }
-        before = total;
-        assert!(std::time::Instant::now() < deadline, "the page never held {least} elements: {}", read["snapshot"]);
+        assert!(std::time::Instant::now() < deadline, "the page never showed {seen}: {tree}");
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
 }
 
-/// A page read in a session with Developer tools selects 300 elements, and says how many it left out; the rest comes
-/// by its continuation, each asked at once after the read before: the pieces hold as many elements as the page has,
-/// and each entry's title, price and button is in one of them.
+/// A page read in a session with Developer tools comes at once, the tree of Chrome's accessibility: a page larger than
+/// one read is cut, and says so, and a query reaches what was cut; a deeply nested page reads whole, its wrappers
+/// being nothing to that tree.
 #[tokio::test]
 #[ignore = "needs the bench stack: scripts/e2e.sh"]
-async fn a_page_larger_than_one_read_comes_whole_by_its_continuations() {
+async fn a_page_read_comes_at_once_and_a_query_reaches_what_it_cut() {
     let admin = Admin::login().await;
     // A catalog of 200 entries, each a link, a price and a button.
     let catalog = "const list = document.createElement('ul'); for (let n = 0; n < 200; n++) { \
@@ -2117,67 +2122,23 @@ async fn a_page_larger_than_one_read_comes_whole_by_its_continuations() {
         item.innerHTML = `<a href=\"#b${n}\">Book ${n}</a> <span>£${n}.50</span> <button>Add ${n}</button>`; \
         list.append(item); } document.body.append(list); 'listed'";
     let (session, page) = page_to_read(&admin, catalog).await;
-    let first = read_page(&admin, &session, &page, 600).await;
-    let total = first["snapshot"]["total_nodes"].as_u64().expect("a total");
-    assert_eq!(first["snapshot"]["selected_nodes"], json!(300), "{}", first["snapshot"]);
-    assert_eq!(first["snapshot"]["omitted"]["budget"], json!(total - 300));
-    let (mut selected, mut outlines) = (300, vec![first["outline"].as_str().expect("an outline").to_owned()]);
-    let mut continuation = first["snapshot"]["continuation"].clone();
-    while let Some(token) = continuation.as_str() {
-        let mut next = page.clone();
-        next["continuation"] = json!(token);
-        let piece = admin.agent(&session, "get_browser_state", next).await.expect("the next piece");
-        let piece = &piece["structuredContent"];
-        assert_eq!(piece["status"], "ok", "{piece}");
-        selected += piece["snapshot"]["selected_nodes"].as_u64().expect("its count");
-        outlines.push(piece["outline"].as_str().expect("an outline").to_owned());
-        continuation = piece["snapshot"]["continuation"].clone();
-        assert!(outlines.len() <= 20, "the continuations never ended");
-    }
-    assert_eq!(selected, total, "the pieces hold as many elements as the page has");
-    let whole = outlines.join("\n");
-    for n in 0..200 {
-        for part in [format!("\"Book {n}\""), format!("\"£{n}.50\""), format!("\"Add {n}\"")] {
-            assert!(whole.contains(&part), "{part} is in no piece");
-        }
-    }
+    let first = read_page(&admin, &session, &page, "\"Book 0\"").await;
+    assert!(first.ends_with("… refine with query") && !first.contains("\"Book 199\""), "not cut: {first}");
+    let mut asked = page.clone();
+    asked["query"] = json!("Book 199|Add 199");
+    let last = read_page(&admin, &session, &asked, "\"Add 199\"").await;
+    assert!(last.contains("\"Book 199\""), "{last}");
+    admin.stop(&session).await;
+    let deep = "let box = document.body; for (let n = 0; n < 200; n++) { \
+        const inner = document.createElement('div'); box.append(inner); box = inner; } \
+        box.innerHTML = '<button>Deep down</button>'; 'nested'";
+    let (session, page) = page_to_read(&admin, deep).await;
+    read_page(&admin, &session, &page, "button \"Deep down\"").await;
     admin.stop(&session).await;
 }
 
-/// A deeply nested page reads at once. The reply describing its document nests two JSON levels for each of the page's:
-/// past about 63 the driver's release could not parse it, so its read waited out the call's 20 seconds and came back
-/// from its bounded-depth fallback, incomplete; past about 150 Chrome refuses to write it, which the release passed on
-/// as a refusal to read the page. Since 0.72.0 (trycua/cua#8340, first a patch here) the first reads whole, and the
-/// second takes the bounded-depth read at once, saying it is incomplete.
-#[tokio::test]
-#[ignore = "needs the bench stack: scripts/e2e.sh"]
-async fn a_deeply_nested_page_reads_at_once() {
-    let admin = Admin::login().await;
-    for (depth, whole) in [(100, true), (200, false)] {
-        let deep = format!(
-            "let box = document.body; for (let n = 0; n < {depth}; n++) {{ \
-            const inner = document.createElement('div'); box.append(inner); box = inner; }} \
-            box.innerHTML = '<button>Deep down</button>'; 'nested'"
-        );
-        let (session, page) = page_to_read(&admin, &deep).await;
-        let started = std::time::Instant::now();
-        let read = admin.agent(&session, "get_browser_state", page).await.expect("a read");
-        let elapsed = started.elapsed();
-        let read = &read["structuredContent"];
-        assert_eq!(read["status"], "ok", "{depth} levels: {read}");
-        assert_eq!(read["snapshot"]["complete"], whole, "{depth} levels: {}", read["snapshot"]);
-        let outline = read["outline"].as_str().unwrap_or_default();
-        assert!(outline.contains("Deep down"), "{depth} levels: {read}");
-        assert!(elapsed < Duration::from_secs(10), "{depth} levels: the read took {elapsed:?}");
-        admin.stop(&session).await;
-    }
-}
-
-/// The pinned tool snapshot (`admin/src/tools.json`) is what the agent image's driver lists today for those tools:
-/// checked by the script that writes it, through the same handshake.
-/// A window whose tabs share one title still names the tab it shows: the driver's release proves the selected tab only
-/// by a title the window's alone holds, and names none when two tabs hold it
-/// (scripts/patches/cua-driver-active-tab.patch).
+/// A window whose tabs share one title still names the tab it shows (the one the page shows: the driver asks each tab
+/// whether it is visible).
 #[tokio::test]
 #[ignore = "needs the bench stack: scripts/e2e.sh"]
 async fn a_window_whose_tabs_share_a_title_names_the_one_it_shows() {
@@ -2208,6 +2169,8 @@ async fn a_window_whose_tabs_share_a_title_names_the_one_it_shows() {
     admin.stop(&session).await;
 }
 
+/// The pinned tool snapshot (`admin/src/tools.json`) is what the agent image's driver lists today for those tools:
+/// checked by the script that writes it, through the same handshake.
 #[tokio::test]
 #[ignore = "needs Docker and the agent image: scripts/e2e.sh"]
 async fn the_pinned_tools_are_the_live_driver_s() {

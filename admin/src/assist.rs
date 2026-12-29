@@ -13,12 +13,9 @@
 //!   resolved the element, then falls back to an X11 pointer, which this container has none of. The admin clicks the
 //!   centre of the element's frame in the last snapshot it relayed instead, and answers as the driver's click does.
 //! - A click or scroll by window pixels that the driver refuses because its latest read of that very window (it names
-//!   it) had no screenshot: it captures none under this display, whose windows it cannot place. The admin clicks or
+//!   it) had no screenshot: it captures none under this display, whose windows it cannot prove the pixels of. The admin clicks or
 //!   scrolls at that pixel of the window (and at an element's centre when a scroll by element falls back to X11). A
 //!   window never read, read by another session, or not the one named, keeps the driver's refusal.
-//! - A key of `press_key` or `hotkey` into the focused application (`scope: "desktop"` with no process): the driver
-//!   asks for a foreground target that only `bring_to_front` (which this installation does not offer) sets. The admin
-//!   sends the display's `k` or `h` line for the browser shown alone.
 //!
 //! Either click or scroll goes with the display's `c` or `s` line to the process the driver targets the window by,
 //! which the display delivers only while that process's window is the one shown and what is under the point is its own.
@@ -45,12 +42,12 @@ const MAX_CENTRES: usize = 8192;
 const MAX_SNAPSHOTS: usize = 256;
 /// What the driver answers a click by element that would need an X11 pointer.
 const NO_X11: &str = "X11 connection failed";
-/// The driver's refusal of a click by pixels with no screenshot of the window, and its reason when the window's latest
-/// read had none.
+/// The driver's refusal of a click by pixels with no screenshot of the window, and its reasons when the window's latest
+/// read had none: a read that asked none, and one whose capture could not show the pixels were the window's, which is
+/// every capture of a window under this display.
 const NO_SCREENSHOT: &str = "screenshot_context_missing";
 const NO_SCREENSHOT_IN_READ: &str = "no_screenshot";
-/// What the driver answers `press_key` or `hotkey` into the focused application without `bring_to_front`.
-const NO_FOREGROUND_TARGET: &str = "foreground_unavailable: cua-compositor has no verified foreground target";
+const CAPTURE_FAILED: (&str, &str) = ("capture_failed", "surface_identity_unproven");
 /// The path the display's own injection takes, as the driver names it in its answers.
 const PATH: &str = "wayland_cua_compositor";
 
@@ -162,7 +159,8 @@ impl Assist {
             return Route::NoPause;
         }
         if focused {
-            // The driver types into the focused application itself, through its virtual keyboard, whatever the text.
+            // Into the focused application the driver types itself, through the display's line for the process it says
+            // has the keyboard: text beyond what that line takes it refuses.
             return Route::Driver;
         }
         let Some(pid) = self.pid(arguments) else { return Route::Driver };
@@ -232,13 +230,6 @@ impl Assist {
                 return Ok(refused(&why));
             }
             result = scrolled(arguments, (x, y), direction, ticks);
-        } else if matches!(tool, "press_key" | "hotkey")
-            && let Some((line, answered_key)) = self.desktop_key(tool, arguments, &result).await
-        {
-            if let Err(why) = self.inject(&blocked, line).await? {
-                return Ok(refused(&why));
-            }
-            result = answered_key;
         }
         if tool == "run_steps" {
             // `run_steps` attaches its closing `get_window_state` read even when a step failed (including the dialog
@@ -383,7 +374,8 @@ impl Assist {
         }
         let refusal = result.get("structuredContent")?;
         let said = |key: &str| refusal.get(key).and_then(Value::as_str);
-        if said("code") != Some(NO_SCREENSHOT) || said("reason") != Some(NO_SCREENSHOT_IN_READ) {
+        let unproven = (said("reason"), said("capture_error_code")) == (Some(CAPTURE_FAILED.0), Some(CAPTURE_FAILED.1));
+        if said("code") != Some(NO_SCREENSHOT) || !(said("reason") == Some(NO_SCREENSHOT_IN_READ) || unproven) {
             return None;
         }
         if desktop(arguments) || arguments.get("from_zoom").and_then(Value::as_bool) == Some(true) {
@@ -401,21 +393,6 @@ impl Assist {
         }
         let at = |key: &str| arguments.get(key).and_then(Value::as_f64).filter(|v| v.is_finite());
         Some(Fallback { pid, frame: 'w', at: (at("x")?, at("y")?), element: None })
-    }
-
-    /// The display's `k` or `h` line and answer for a key into the focused application that the driver refused for having
-    /// no foreground target from `bring_to_front`.
-    async fn desktop_key(&self, tool: &str, arguments: &Value, result: &Value) -> Option<(String, Value)> {
-        if !focused_desktop(arguments) || !text(result).starts_with(NO_FOREGROUND_TARGET) {
-            return None;
-        }
-        let (command, keys, said) = key_injection(tool, arguments)?;
-        let pid = self.shown().await.filter(|shown| shown.mapped == 1 && shown.pid > 0)?.pid;
-        let answer = json!({
-            "content": [{"type": "text", "text": said}],
-            "structuredContent": {"scope": "desktop", "path": "wayland_focused", "effect": "unverifiable"},
-        });
-        Some((format!("{command} root:{pid} {keys}"), answer))
     }
 
     /// Where a call that succeeded acted, in output pixels, if it acts at a place (see [`acts`]): the point the driver
@@ -457,7 +434,7 @@ struct Fallback {
 /// The tools that act at a place: a click, a scroll, and keys into a focused element (at its point or element when
 /// named).
 pub fn acts(tool: &str) -> bool {
-    matches!(tool, "click" | "scroll" | "type_text" | "press_key" | "hotkey")
+    matches!(tool, "click" | "scroll" | "type_text" | "press_key")
 }
 
 /// The tools whose arguments the admin needs beside their answer: those that act at a place, and the window reads it
@@ -675,7 +652,7 @@ fn centre(element: &Value) -> Option<(f64, f64)> {
 
 /// The driver's answer to a `type_text` of no text, counting `characters` instead.
 fn typed(mut result: Value, characters: usize) -> Value {
-    recount(&mut result, &format!("Typed {characters} character(s)"), characters);
+    recount(&mut result, &format!("typed {characters} character(s)"), characters);
     result
 }
 
@@ -683,7 +660,7 @@ fn typed(mut result: Value, characters: usize) -> Value {
 /// summary and count, whichever form the driver's projection gives them.
 fn recount(value: &mut Value, typed: &str, characters: usize) {
     match value {
-        Value::String(said) => *said = said.replacen("Typed 0 character(s)", typed, 1),
+        Value::String(said) => *said = said.replacen("typed 0 character(s)", typed, 1),
         Value::Array(items) => items.iter_mut().for_each(|item| recount(item, typed, characters)),
         Value::Object(map) => {
             for (key, item) in map.iter_mut() {
@@ -779,92 +756,6 @@ fn scrolled(arguments: &Value, (x, y): (f64, f64), direction: &str, ticks: u32) 
     })
 }
 
-/// What the display's `k` or `h` line takes for the key `name`: a named key in its canonical spelling, or, with
-/// modifiers, a printable ASCII character.
-fn display_key(name: &str, with_modifiers: bool) -> Option<String> {
-    let lower = name.trim().to_ascii_lowercase();
-    let named = match lower.as_str() {
-        "enter" | "return" => "enter",
-        "tab" => "tab",
-        "escape" | "esc" => "escape",
-        "backspace" => "backspace",
-        "space" => "space",
-        "delete" | "del" => "delete",
-        "insert" | "ins" => "insert",
-        "home" => "home",
-        "end" => "end",
-        "pageup" | "pgup" | "page_up" => "pageup",
-        "pagedown" | "pgdn" | "page_down" => "pagedown",
-        "up" | "down" | "left" | "right" => &lower,
-        f if f.starts_with('f') && f[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) => f,
-        _ => match lower.as_bytes() {
-            [c] if with_modifiers && (0x21..0x7f).contains(c) => &lower,
-            _ => return None,
-        },
-    };
-    Some(named.to_owned())
-}
-
-/// A modifier the display's `h` line holds, in its canonical spelling.
-fn modifier_name(name: &str) -> Option<&'static str> {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "ctrl" | "control" => Some("ctrl"),
-        "shift" => Some("shift"),
-        "alt" | "option" => Some("alt"),
-        "meta" | "super" | "win" | "cmd" => Some("meta"),
-        _ => None,
-    }
-}
-
-/// Parses a `press_key` or `hotkey` call into the display's command for it (`k` or `h`), what follows its target, and
-/// what the agent is told.
-fn key_injection(tool: &str, arguments: &Value) -> Option<(char, String, String)> {
-    let array_modifiers = |field: &str| -> Option<Vec<&'static str>> {
-        let Some(items) = arguments.get(field) else { return Some(Vec::new()) };
-        items.as_array()?.iter().map(|v| v.as_str().and_then(modifier_name)).collect()
-    };
-    match tool {
-        "press_key" => {
-            let raw = arguments.get("key")?.as_str()?;
-            let mut modifiers = array_modifiers("modifiers")?;
-            let key = match raw.rsplit_once('+') {
-                Some((prefix, last)) if !last.is_empty() => {
-                    for part in prefix.split('+') {
-                        modifiers.push(modifier_name(part)?);
-                    }
-                    last
-                }
-                _ => raw,
-            };
-            let canonical = display_key(key, !modifiers.is_empty())?;
-            let said = format!("Pressed desktop key '{}'.", key.trim());
-            Some(match modifiers.is_empty() {
-                true => ('k', canonical, said),
-                false => ('h', format!("{} {canonical}", modifiers.join(",")), said),
-            })
-        }
-        "hotkey" => {
-            let (modifiers, display, key) = if let Some(items) = arguments.get("keys") {
-                let keys: Vec<&str> = items.as_array()?.iter().map(Value::as_str).collect::<Option<_>>()?;
-                let (key, held) = keys.split_last()?;
-                let modifiers: Vec<&str> = held.iter().map(|name| modifier_name(name)).collect::<Option<_>>()?;
-                (modifiers, keys.join("+"), *key)
-            } else {
-                let key = arguments.get("key")?.as_str()?;
-                let modifiers = array_modifiers("modifiers")?;
-                let held = arguments.get("modifiers")?.as_array()?.iter().filter_map(Value::as_str);
-                (modifiers, held.chain([key]).collect::<Vec<_>>().join("+"), key)
-            };
-            if modifiers.is_empty() {
-                return None;
-            }
-            let keys = format!("{} {}", modifiers.join(","), display_key(key, true)?);
-            Some(('h', keys, format!("Pressed desktop hotkey {display}.")))
-        }
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -883,7 +774,8 @@ pub(crate) mod tests {
     /// The driver's answer to a `type_text` it typed `n` characters of.
     /// As the pinned driver's projection gives it (measured end to end): its summary in the structured result too.
     pub(crate) fn typed_answer(n: usize) -> Value {
-        let said = format!("Typed {n} character(s) (focus-free via cua-compositor).");
+        let said =
+            format!("Sent, effect not verified: typed {n} character(s) in window 2 of pid 7, in the background.");
         json!({"content": [{"type": "text", "text": said}], "structuredContent": {"delivery": {"mode": "background"},
             "effect": "unverifiable", "route": "synthetic_events", "summary": said}})
     }
@@ -956,7 +848,7 @@ pub(crate) mod tests {
         assert_eq!(routed(&assist, paused_target).0, Route::NoPause);
         for (tool, mut call) in [
             ("type_text", json!({"pid": 7, "text": "plain ascii\twith\ttabs\n"})),
-            // Into the focused application the driver types any text itself.
+            // Into the focused application the driver types itself (and refuses what it cannot).
             ("type_text", json!({"scope": "desktop", "text": "é"})),
             // A control character: the driver says why it cannot type it.
             ("type_text", json!({"pid": 7, "text": "é\u{7}"})),
@@ -1256,7 +1148,7 @@ pub(crate) mod tests {
         // Pixels read off the half-size screenshot, unless the driver says where they landed.
         let pixel = json!({"content": [{"type": "text", "text": "Clicked at (10.0, 20.0)"}]});
         let call = json!({"pid": 7, "window_id": 2, "x": 10, "y": 20});
-        assist.answered(|| false, "hotkey", Some(&call), Route::Driver, pixel.clone()).await.unwrap();
+        assist.answered(|| false, "press_key", Some(&call), Route::Driver, pixel.clone()).await.unwrap();
         assert_eq!(*places.borrow_and_update(), Some((20, 40)));
         let resolved = json!({"content": [], "structuredContent": {"screen_point": [33, 44]}});
         assist.answered(|| false, "click", Some(&call), Route::Driver, resolved).await.unwrap();
@@ -1282,11 +1174,11 @@ pub(crate) mod tests {
         let pressed = json!({"content": [{"type": "text", "text": "Pressed."}]});
         let at = |call: Value| {
             let (assist, pressed) = (&assist, pressed.clone());
-            async move { assist.answered(|| false, "hotkey", Some(&call), Route::Driver, pressed).await.unwrap() }
+            async move { assist.answered(|| false, "press_key", Some(&call), Route::Driver, pressed).await.unwrap() }
         };
-        at(json!({"pid": 7, "window_id": 2, "x": 100, "y": 50, "keys": ["ctrl", "v"]})).await;
+        at(json!({"pid": 7, "window_id": 2, "x": 100, "y": 50, "key": "v", "modifiers": ["ctrl"]})).await;
         assert_eq!(*places.borrow_and_update(), Some((200, 100)), "window pixels at half size");
-        at(json!({"scope": "desktop", "x": 100, "y": 50, "keys": ["ctrl", "v"]})).await;
+        at(json!({"scope": "desktop", "x": 100, "y": 50, "key": "v", "modifiers": ["ctrl"]})).await;
         assert_eq!(*places.borrow_and_update(), Some((400, 200)), "desktop pixels at a quarter");
         // Every form the driver takes desktop pixels in, and a window target's pixels.
         for (call, place) in [
@@ -1325,17 +1217,26 @@ pub(crate) mod tests {
         let call = json!({"pid": 7, "window_id": 2, "x": 10.5, "y": 20, "count": 2, "button": "right"});
         let answer = assist.answered(|| false, "click", Some(&call), Route::Driver, no_shot.clone()).await.unwrap();
         assert_eq!(answer["structuredContent"]["screen_point"], json!([10, 20]));
+        // As when the window's latest read asked a screenshot, which this display's windows never give.
+        let failed = json!({"content": [], "isError": true, "structuredContent": {"code": NO_SCREENSHOT,
+            "reason": "capture_failed", "capture_error_code": "surface_identity_unproven", "pid": 7, "window_id": 2}});
+        let answer = assist.answered(|| false, "click", Some(&call), Route::Driver, failed).await.unwrap();
+        assert_eq!(answer["structuredContent"]["screen_point"], json!([10, 20]));
         assert_eq!(
             *lines.lock().unwrap(),
-            ["c root:7 o 140 215 1 272", "c root:7 w 10.5 20 2 273"],
+            ["c root:7 o 140 215 1 272", "c root:7 w 10.5 20 2 273", "c root:7 w 10.5 20 2 273"],
             "on the process alone"
         );
-        // A window the driver never read, read by another session, or another than the one named keeps its refusal.
-        for (reason, window) in [("window_never_read", 2), ("other_session", 2), ("no_screenshot", 3)] {
-            let refusal = json!({"content": [], "isError": true,
-                "structuredContent": {"code": NO_SCREENSHOT, "reason": reason, "pid": 7, "window_id": window}});
+        // A window the driver never read, read by another session, or another than the one named, and a capture that
+        // failed otherwise, keep their refusal.
+        let refused = [("window_never_read", None, 2), ("other_session", None, 2), ("no_screenshot", None, 3)];
+        let failed =
+            [("capture_failed", Some("capture_timeout"), 2), ("capture_failed", Some("surface_identity_unproven"), 3)];
+        for (reason, code, window) in refused.into_iter().chain(failed) {
+            let refusal = json!({"content": [], "isError": true, "structuredContent": {"code": NO_SCREENSHOT,
+                "reason": reason, "capture_error_code": code, "pid": 7, "window_id": window}});
             let answer = assist.answered(|| false, "click", Some(&call), Route::Driver, refusal.clone()).await;
-            assert_eq!(answer.unwrap(), refusal, "{reason} {window}");
+            assert_eq!(answer.unwrap(), refusal, "{reason} {code:?} {window}");
         }
         // An element of no known frame, a modified click, desktop pixels, and a person in control are left as the
         // driver answered, or blocked.
@@ -1359,7 +1260,7 @@ pub(crate) mod tests {
             assist.answered(|| true, "click", Some(&call), Route::Driver, no_x11).await,
             Err(CallError::Blocked)
         ));
-        assert_eq!(lines.lock().unwrap().len(), 2);
+        assert_eq!(lines.lock().unwrap().len(), 3);
         // The display refuses a click whose target is not the window shown, or what is under the point another's.
         let (assist, _lines, _dir) = on_display("elsewhere", "err other-surface-at-point");
         let answer = assist
@@ -1374,106 +1275,6 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(answer["isError"], true);
         assert_eq!(answer["content"][0]["text"], "cua-compositor rejected the command: other-surface-at-point");
-    }
-
-    #[tokio::test]
-    async fn desktop_keys_the_driver_refuses_without_bring_to_front_go_to_the_browser_shown_alone() {
-        let dir = crate::private::test_dir("assist-desktop-keys");
-        let answer = std::sync::Arc::new(std::sync::Mutex::new("window 7 1 3 1280 800".to_owned()));
-        let shown = answer.clone();
-        let lines = crate::inject::fake(dir.join("display.sock"), move |line| {
-            if line == "w" { shown.lock().unwrap().clone() } else { "ok".to_owned() }
-        });
-        let assist = Assist::new(dir.join("display.sock"));
-        let no_foreground = json!({
-            "content": [{"type": "text", "text":
-                format!("{NO_FOREGROUND_TARGET}; call bring_to_front before desktop keyboard input")}],
-            "isError": true,
-            "structuredContent": {"code": "tool_invocation_failed"},
-        });
-
-        let pressed = assist
-            .answered(
-                || false,
-                "press_key",
-                Some(&json!({"scope": "desktop", "key": "Return"})),
-                Route::Driver,
-                no_foreground.clone(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(pressed["isError"], Value::Null, "{pressed}");
-        assert_eq!(pressed["content"][0]["text"], "Pressed desktop key 'Return'.");
-        assert_eq!(pressed["structuredContent"]["path"], "wayland_focused");
-
-        let chord = assist
-            .answered(
-                || false,
-                "hotkey",
-                Some(&json!({"target": {"kind": "desktop", "display_id": "primary"}, "keys": ["ctrl", "L"]})),
-                Route::Driver,
-                no_foreground.clone(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(chord["content"][0]["text"], "Pressed desktop hotkey ctrl+L.");
-
-        // One that names a window, or an element of one, is not for whatever shows.
-        for (named, value) in [("window_id", json!(1835008)), ("element_token", json!("s00000001:4"))] {
-            let mut call = json!({"scope": "desktop", "key": "Return"});
-            call[named] = value;
-            let refused =
-                assist.answered(|| false, "press_key", Some(&call), Route::Driver, no_foreground.clone()).await;
-            assert_eq!(refused.unwrap()["isError"], true, "{named}");
-        }
-
-        let nav = assist
-            .answered(
-                || false,
-                "press_key",
-                Some(&json!({"scope": "desktop", "key": "ctrl+Page_Down"})),
-                Route::Driver,
-                no_foreground.clone(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(nav["content"][0]["text"], "Pressed desktop key 'Page_Down'.");
-
-        assert_eq!(
-            *lines.lock().unwrap(),
-            ["w", "k root:7 enter", "w", "h root:7 ctrl l", "w", "h root:7 ctrl pagedown"]
-        );
-
-        // A window's keys are the driver's, also where `target` names it beside `coordinate_frame: "desktop"`.
-        let window_target = json!({"target": {"kind": "window", "pid": 9, "window_id": 2}, "coordinate_frame": "desktop", "key": "End"});
-        let targeted = assist
-            .answered(|| false, "press_key", Some(&window_target), Route::Driver, no_foreground.clone())
-            .await
-            .unwrap();
-        assert_eq!(targeted, no_foreground);
-
-        // Unsupported keys, single characters without modifiers, and ambiguous multi-window state stay refused.
-        for (tool, call) in [
-            ("press_key", json!({"scope": "desktop", "key": "f13"})),
-            ("press_key", json!({"scope": "desktop", "key": "a"})),
-            ("hotkey", json!({"scope": "desktop", "keys": ["ctrl", " "]})),
-            ("hotkey", json!({"scope": "desktop", "keys": ["home"]})),
-        ] {
-            let got = assist.answered(|| false, tool, Some(&call), Route::Driver, no_foreground.clone()).await.unwrap();
-            assert_eq!(got, no_foreground, "{tool} {call}");
-        }
-        *answer.lock().unwrap() = "window 7 2 3 1280 800".to_owned();
-        let ambiguous = assist
-            .answered(
-                || false,
-                "press_key",
-                Some(&json!({"scope": "desktop", "key": "enter"})),
-                Route::Driver,
-                no_foreground.clone(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(ambiguous, no_foreground);
     }
 
     #[tokio::test]

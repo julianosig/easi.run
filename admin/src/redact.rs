@@ -1546,7 +1546,7 @@ mod tests {
         let mut r = having_typed(&["Tr0ub\"4dor"]);
         r.pasted("C:\\keys\tfile");
         r.boundary();
-        // run_script's text item carries its returned value as JSON, beside the parsed copy.
+        // A text item may carry a value as JSON, beside the parsed copy.
         let text = json!(["Tr0ub\"4dor", "C:\\keys\tfile"]).to_string();
         let result = r.applied(
             json!({"content": [{"type": "text", "text": text}], "structuredContent": {"result": ["Tr0ub\"4dor"]}}),

@@ -2,7 +2,7 @@
 
 How easi.run is measured against KasmVNC, and what the measurements show. The targets are in
 [design §8](design.md#8-acceptance-the-benchmark-against-kasmvnc). [Agent page reads](#agent-page-reads), at the end,
-measure how fast the agent's driver reads a page.
+measured how fast the agent's driver read a page, up to Cua Driver 0.77.0.
 
 ## Method
 
@@ -247,11 +247,15 @@ median minus its median from composition to the client's draw.
 
 ## Agent page reads
 
+Up to Cua Driver 0.77.0, which the measurements below are of. Since 0.88 the driver reads a page as the browser's
+accessibility tree, in 0.1 to 0.25 s on the pages the end-to-end tests read ([agent
+compatibility](agent-compatibility.md#the-devtools-finding)), and the `semantic_v2` read and the patch measured here
+are gone; so is the runner, `bench/runner/agent_read.py` (in this repository's history before the move to 0.88.2).
+
 What the agent's page read (`get_browser_state` with `snapshot_format: "semantic_v2"`, the read through Chrome's
 debugging endpoint that a session with Developer tools opens, on the administrator's route) takes on a dense page, with
 the driver the agent image carries (Cua Driver 0.77.0 built with the patches in [`scripts/patches`](../scripts/patches),
-[`scripts/patches/cua-driver-occlusion.patch`](../scripts/patches/cua-driver-occlusion.patch) the one that changes this
-read) and with that version's release binary, unchanged. [`bench/runner/agent_read.py`](../bench/runner/agent_read.py) opens a session with Developer
+`cua-driver-occlusion.patch` the one that changed this read) and with that version's release binary, unchanged. The runner opened a session with Developer
 tools on [`bench/fixtures/feed.html`](../bench/fixtures/feed.html), a social feed of `n` posts (an avatar, names and a
 handle as links, text with a link and a mention, four action buttons with counts) under a fixed header and beside a
 fixed navigation, nested as a framework's components nest a feed (the timeline 24 elements deep, each post 8 more;
@@ -264,10 +268,6 @@ first piece; in each turn the driver also reads the whole page, its first piece 
 which must say the page is complete, and that is timed apart. The two drivers' first pieces and whole pages, once their
 own identifiers (the tab's, the target's, the read's number in its refs and summary) are taken out, must be the same,
 and the sessions' agent image must carry the driver the root Dockerfile pins.
-
-```sh
-ADMIN_PASSWORD=... python3 bench/runner/agent_read.py --out bench/results/<date>-agent-read
-```
 
 Measured on 2026-12-19 on the host above, 4 turns of 3 timed reads for each driver and page, with Cua Driver 0.77.0
 ([`bench/results/2026-12-19-agent-read/`](../bench/results/2026-12-19-agent-read/)); a build ran on the host during

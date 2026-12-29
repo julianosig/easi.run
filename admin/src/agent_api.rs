@@ -372,25 +372,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_tool_call_fits_the_largest_script_and_a_larger_body_is_answered_in_kind() {
+    async fn a_tool_call_fits_the_longest_text_and_a_larger_body_is_answered_in_kind() {
         let app = crate::app::test_app(false);
         let token = app.tokens.lock().unwrap().create("t").unwrap().1;
-        // run_script's longest script, every code point written as a surrogate pair's two escapes.
-        let script = r"\ud83d\ude00".repeat(65_536);
-        let call = format!(r#"{{"script":"{script}","timeout_ms":120000,"max_calls":500}}"#);
-        let (status, body) =
-            send(&app, "POST", &token, "/api/agent/sessions/none/tools/run_script", call.clone()).await;
+        // A text of 65,536 code points (see `tools::BODY_LIMIT`), each written as a surrogate pair's two escapes.
+        let text = r"\ud83d\ude00".repeat(65_536);
+        let call = format!(r#"{{"text":"{text}","pid":1,"window_id":2,"literal":true}}"#);
+        let (status, body) = send(&app, "POST", &token, "/api/agent/sessions/none/tools/type_text", call.clone()).await;
         assert_eq!((status, &body["error"]), (StatusCode::NOT_FOUND, &json!("no such session")), "read in full");
         let mcp = format!(
-            r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"run_script","arguments":{{"session":"none","arguments":{call}}}}}}}"#
+            r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"type_text","arguments":{{"session":"none","arguments":{call}}}}}}}"#
         );
         let (status, body) = send(&app, "POST", &token, "/mcp", mcp).await;
         assert_ne!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
         assert_eq!(body["id"], 3, "read in full: {body}");
 
-        let larger = format!(r#"{{"script":"{}"}}"#, "a".repeat(crate::tools::BODY_LIMIT));
+        let larger = format!(r#"{{"text":"{}"}}"#, "a".repeat(crate::tools::BODY_LIMIT));
         let (status, body) =
-            send(&app, "POST", &token, "/api/agent/sessions/none/tools/run_script", larger.clone()).await;
+            send(&app, "POST", &token, "/api/agent/sessions/none/tools/type_text", larger.clone()).await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
         assert!(body["error"].as_str().is_some_and(|e| e.contains("larger than")), "{body}");
         let (status, body) = send(&app, "POST", &token, "/mcp", larger.clone()).await;
@@ -398,7 +397,7 @@ mod tests {
         assert_eq!((body["jsonrpc"].as_str(), body["error"]["code"].as_i64()), (Some("2.0"), Some(-32600)), "{body}");
         // Without a valid token, the body is never read.
         let wrong = format!("easi_{}", "A".repeat(43));
-        for path in ["/api/agent/sessions/none/tools/run_script", "/mcp"] {
+        for path in ["/api/agent/sessions/none/tools/type_text", "/mcp"] {
             assert_eq!(send(&app, "POST", &wrong, path, larger.clone()).await.0, StatusCode::UNAUTHORIZED, "{path}");
         }
     }

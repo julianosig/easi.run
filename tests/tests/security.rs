@@ -661,12 +661,12 @@ async fn chromium_keeps_its_sandbox_and_blocks_internal_schemes() {
     // The page tries every internal scheme; none opens.
     let (pid, window) = admin.wait_windows(&id, "the schemes page's window", common::first_window).await;
     for link in ["chrome version", "devtools", "local file", "view source", "untrusted"] {
-        let script = format!(
-            "const app = await cua.getApp({{pid: {pid}, windowId: {window}}}); await app.click({{role: 'link', name: '{link}'}}); \
-             await cua.sleep(1500); const w = await cua.listWindows({{pid: {pid}}}); return w.map(x => x.title);"
-        );
-        let result = admin.agent(&id, "run_script", json!({"script": script})).await.expect("the click runs");
-        let text = result.to_string();
+        let found = common::element(&admin, &id, (pid, window), "link", link).await.expect("the link");
+        let token = json!({"element_token": found["element_token"]});
+        admin.agent(&id, "click", token).await.expect("the click runs");
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let listed = admin.agent(&id, "list_windows", json!({"pid": pid})).await.expect("the windows");
+        let text = listed["structuredContent"]["windows"].to_string();
         // Either the click did nothing, or Chromium replaced the navigation with its own block page.
         assert!(text.contains("Schemes") || text.contains("about:blank#blocked"), "{link} opened something: {text}");
         for leaked in ["About Version", "root:x:0", "DevTools", "view-source"] {

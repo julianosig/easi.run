@@ -1072,6 +1072,39 @@ pub fn first_window(windows: &[Value]) -> Option<(u64, u64)> {
     Some((w["pid"].as_u64()?, w["window_id"].as_u64()?))
 }
 
+/// A batch that runs about `seconds` on the agent (at most 60, what the driver gives one) and acts on nothing: hovers of
+/// no window two seconds apart (the longest pause between steps), which move the agent's drawn cursor alone.
+pub fn pause(seconds: u64) -> Value {
+    let steps = (seconds.clamp(2, 60) / 2) as usize;
+    let hover = json!({"tool": "hover", "args": {"x": 1, "y": 1}});
+    json!({"steps": vec![hover; steps + 1], "delay_ms": 2000})
+}
+
+/// The first element of the window `(pid, window)`, or of another window of its process (a browser's prompt is a window
+/// of its own), whose role names `role` (`button` for a push button) and whose label is `label`, as the agent reads it.
+pub async fn element(
+    admin: &Admin,
+    session: &str,
+    (pid, window): (u64, u64),
+    role: &str,
+    label: &str,
+) -> Option<Value> {
+    let listed = admin.agent(session, "list_windows", json!({"pid": pid})).await.ok()?;
+    let others = listed["structuredContent"]["windows"].as_array().cloned().unwrap_or_default();
+    let windows =
+        std::iter::once(window).chain(others.iter().filter_map(|w| w["window_id"].as_u64()).filter(|&w| w != window));
+    for window in windows {
+        let read = json!({"pid": pid, "window_id": window, "query": label, "include_screenshot": false, "tree_format": "both"});
+        let Ok(read) = admin.agent(session, "get_window_state", read).await else { continue };
+        let elements = read["structuredContent"]["elements"].as_array().cloned().unwrap_or_default();
+        let named = |e: &Value| e["role"].as_str().is_some_and(|r| r.contains(role)) && e["label"] == label;
+        if let Some(found) = elements.into_iter().find(named) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 /// The counter `name` in [`counts`], when it is there.
 pub fn count(counters: &str, name: &str) -> Option<u32> {
     counters.split_whitespace().skip_while(|w| *w != name).nth(1).and_then(|n| n.trim_matches('"').parse().ok())

@@ -376,16 +376,11 @@ navegador não traz o Google Chrome, que cada instalação adiciona por conta pr
 inclui.
 
 O driver do agente é o [Cua Driver](https://github.com/trycua/cua) (MIT), compilado do código-fonte da versão oficial
-num commit fixado, com seis alterações, entre elas
-[`scripts/patches/cua-driver-occlusion.patch`](../../scripts/patches/cua-driver-occlusion.patch), que lê uma página
-densa cerca de quinze vezes mais rápido que a versão oficial (a primeira parte, como um agente a pede; a página inteira,
-de seis a dez vezes), elemento por elemento igual ([benchmark](../benchmark.md#agent-page-reads)), e
-[`scripts/patches/cua-driver-active-tab.patch`](../../scripts/patches/cua-driver-active-tab.patch), que indica a aba
-selecionada de uma janela pela própria barra de abas do navegador quando os títulos das abas não permitem, numa janela
-reconhecida sem eles, onde a versão oficial não indica nenhuma, e
-[`scripts/patches/cua-driver-editable-value.patch`](../../scripts/patches/cua-driver-editable-value.patch), que mostra
-numa leitura da janela o que um campo de texto com rótulo de uma página contém (o que um agente digitou nele), onde a
-versão oficial não mostra nada, e nunca o texto de um campo de senha.
+num commit fixado, com três alterações:
+[`scripts/patches/cua-driver-pointer-click.patch`](../../scripts/patches/cua-driver-pointer-click.patch), que faz um clique por elemento com o ponteiro, no ritmo de uma pessoa, quando o elemento está por cima, onde a
+versão oficial executa a ação acessível do elemento, um clique que nenhum ponteiro fez;
+[`scripts/patches/cua-driver-window-keyboard.patch`](../../scripts/patches/cua-driver-window-keyboard.patch), que manda o teclado para a janela mostrada quando o navegador tem várias, onde a versão oficial recusa; e
+[`scripts/patches/cua-driver-editable-value.patch`](../../scripts/patches/cua-driver-editable-value.patch), que mantém as linhas de uma área de texto na sua linha da leitura da janela e dá a uma lista fechada (`<select>`) a opção escolhida como valor.
 Ele é compilado uma vez para cada versão, commit e
 conjunto de patches, e publicado como `ghcr.io/julianosig/easi.run-driver`, que traz esses patches junto do binário; o
 build da imagem do agente recusa um driver compilado com outra receita, e `--build-arg CUA_DRIVER=driver` o compila no

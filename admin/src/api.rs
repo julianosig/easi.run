@@ -2360,18 +2360,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_administrator_s_tool_call_fits_the_largest_script_and_a_larger_body_is_refused_as_json() {
+    async fn the_administrator_s_tool_call_fits_the_longest_text_and_a_larger_body_is_refused_as_json() {
         let app = app::test_app(false);
         let (cookie, csrf) = app.auth.lock().unwrap().open_login();
         let call =
             |body: String| request(&app, "POST", "/api/sessions/none/agent", ORIGIN, body, Some((&cookie, &csrf)));
-        // run_script's longest script, every code point written as a surrogate pair's two escapes.
-        let script = r"\ud83d\ude00".repeat(65_536);
-        let longest = format!(r#"{{"tool":"run_script","arguments":{{"script":"{script}","timeout_ms":120000}}}}"#);
+        // A text of 65,536 code points (see `tools::BODY_LIMIT`), each written as a surrogate pair's two escapes.
+        let text = r"\ud83d\ude00".repeat(65_536);
+        let longest = format!(r#"{{"tool":"type_text","arguments":{{"text":"{text}","pid":1,"window_id":2}}}}"#);
         let (status, _, body) = call(longest).await;
         assert_eq!((status, &body["error"]), (StatusCode::NOT_FOUND, &json!("no such session")), "read in full");
         let larger =
-            format!(r#"{{"tool":"run_script","arguments":{{"script":"{}"}}}}"#, "a".repeat(crate::tools::BODY_LIMIT));
+            format!(r#"{{"tool":"type_text","arguments":{{"text":"{}"}}}}"#, "a".repeat(crate::tools::BODY_LIMIT));
         let (status, _, body) = call(larger).await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
         assert!(body["error"].as_str().is_some_and(|e| e.contains("larger than")), "{body}");

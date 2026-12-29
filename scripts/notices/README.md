@@ -30,7 +30,6 @@ Crates the Cua Driver binary links (its notices, under `cua-driver-rs-<version>/
 
 - `jsonschema-regex` 0.46.10: `LICENSE` of https://github.com/Stranger6667/jsonschema at
   e9af61d618fd012a85abad5eeb3c1a7b02707db6.
-- `rquickjs-core` 0.14.0: `LICENSE` of https://github.com/DelSkayn/rquickjs at c0bef90967bd91fbe12ce882b81d280db94843d0.
 - `uniffi`, `uniffi_core`, `uniffi_pipeline` 0.31.0: `LICENSE` of https://github.com/mozilla/uniffi-rs
   at c31f4bc025c7a31eae56b49107f50e6d38e76bc7.
 - `include_dir` 0.7.4: `LICENSE` of https://github.com/Michael-F-Bryan/include_dir at
@@ -46,7 +45,7 @@ here is the MIT License with that author as the copyright holder.
   08bc0b7674e53239083988c961057fe59f6265e2).
 
 The Cua Driver's own texts, in `cua-driver-rs-<version>/`, are its repository's (https://github.com/trycua/cua at the
-release's tag `cua-driver-rs-v<version>`, ea6ca39d49e3337f21ac71e08587926f2393f55d for 0.77.0):
+release's tag `cua-driver-rs-v<version>`, f5c4e1bfbe292157595242c554881ab4505c30e0 for 0.88.2):
 `LICENSE.md` (MIT, the root license, which LICENSING.md says covers Cua Driver) and
 `libs/cua-driver/rust/THIRD_PARTY_NOTICES.md`, and `Inter-OFL.txt`, from
 `libs/cua-driver/rust/crates/cursor-overlay/assets/`, the license of the Inter font the binary embeds there. Its `rust-crates.md` is written from that tag's
@@ -54,8 +53,8 @@ release's tag `cua-driver-rs-v<version>`, ea6ca39d49e3337f21ac71e08587926f2393f5
 
     cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path CUA/libs/cua-driver/rust/Cargo.toml
     CARGO_MANIFEST=CUA/libs/cua-driver/rust/Cargo.toml scripts/notices.py cargo \
-        scripts/notices/cua-driver-rs-<version>/rust-crates.md cua-driver --built-with cursor-theme-cli,cua-driver-sdk \
-        --features cua-driver/portal-input
+        scripts/notices/cua-driver-rs-<version>/rust-crates.md cua-driver --built-with cua-driver-sdk \
+        --features cua-driver/portal-input,cua-driver/portal-capture
 
 - `openh264` 0.9.10, which only a display build with the `h264` feature links (not a published image): its
   repository (https://github.com/ralfbiedert/openh264-rs at 8c6f1ccd38525d00afe9321c0c5cd90576f14cba)

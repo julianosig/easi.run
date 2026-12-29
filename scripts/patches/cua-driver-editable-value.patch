@@ -1,39 +1,16 @@
-diff --git a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
-index a8164a64f7..5ac076314a 100644
---- a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
-+++ b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
-@@ -527,14 +527,19 @@ mod text_read_range_tests {
- /// non-empty Text content (the typed string, or the terminal buffer). A
- /// SpinButton implements Text and Value, so it keeps its numeric value.
- /// Callers pass `has_editable: false` for password fields and `true` for a
--/// terminal.
-+/// terminal. ATK embedded-object placeholders (`\u{fffc}`) alone on an empty
-+/// rich-text container do not count as typed text.
- fn editable_text_value(
-     has_editable: bool,
-     has_value: bool,
-     value: Option<String>,
-     text_content: &str,
- ) -> Option<String> {
--    if value.is_some() || has_value || !has_editable || text_content.is_empty() {
-+    if value.is_some()
-+        || has_value
-+        || !has_editable
-+        || text_content.trim_matches('\u{fffc}').is_empty()
-+    {
-         return value;
+diff --git a/libs/cua-driver/rust/crates/cua-driver-core/src/accessibility/line.rs b/libs/cua-driver/rust/crates/cua-driver-core/src/accessibility/line.rs
+index 8d8376749..a1301791e 100644
+--- a/libs/cua-driver/rust/crates/cua-driver-core/src/accessibility/line.rs
++++ b/libs/cua-driver/rust/crates/cua-driver-core/src/accessibility/line.rs
+@@ -28,6 +28,34 @@ impl Line {
      }
-     Some(text_content.to_owned())
-@@ -546,6 +551,24 @@ fn is_password_role(role_lower: &str) -> bool {
-     role_lower.contains("password")
  }
  
-+/// A value as one row of `tree_markdown` shows it: a text area's line
-+/// breaks written as `\n` and `\r`, and its backslashes as `\\`, as JSON
-+/// escapes them, so its later lines stay on its row (and a `query` matching
-+/// them keeps the row) and decoding the row once gives the value back. A
-+/// value on one line is shown as it is. `elements[].value` keeps the text as
-+/// it is.
++/// easi.run: a value as one row shows it: a text area's line breaks written as
++/// `\n` and `\r`, and its backslashes as `\\`, as JSON escapes them, so its
++/// later lines stay on its row (and a `query` matching them keeps the row) and
++/// decoding the row once gives the value back. A value on one line is shown as
++/// it is. `elements[].value` keeps the text as it is.
 +fn one_line_value(value: &str) -> std::borrow::Cow<'_, str> {
 +    if value.contains(['\n', '\r']) {
 +        value
@@ -46,101 +23,49 @@ index a8164a64f7..5ac076314a 100644
 +    }
 +}
 +
- /// The `(value, name)` the walk records for a node from its Text content.
- ///
- /// An editable text widget's typed content is its value, reported separately
-@@ -659,9 +682,33 @@ mod promote_text_content_tests {
- mod editable_text_value_tests {
-     use super::editable_text_value;
- 
-+    #[test]
-+    fn chromium_state_editable_without_editable_text_iface_reports_value() {
-+        // The walk passes an `entry` with State::Editable as editable.
-+        assert_eq!(
-+            super::promote_text_content("entry", true, false, None, "Emulation Desktop Proof".into(), "Note".into()),
-+            (Some("Emulation Desktop Proof".into()), "Note".into())
-+        );
-+    }
++#[cfg(test)]
++#[test]
++fn a_multiline_value_stays_on_its_row() {
++    assert_eq!(
++        one_line_value("one\ntwo\r\nthree\\\nfour"),
++        "one\\ntwo\\r\\nthree\\\\\\nfour"
++    );
++    assert_eq!(one_line_value("C:\\dir"), "C:\\dir");
++    assert_eq!(one_line_value("plain"), "plain");
++}
 +
-+    #[test]
-+    fn a_multiline_value_stays_on_its_row() {
-+        assert_eq!(
-+            super::one_line_value("one\ntwo\r\nthree\\\nfour"),
-+            "one\\ntwo\\r\\nthree\\\\\\nfour"
-+        );
-+        assert_eq!(super::one_line_value("C:\\dir"), "C:\\dir");
-+        assert_eq!(super::one_line_value("plain"), "plain");
-+    }
-+
-     #[test]
-     fn empty_or_non_editable_text_has_no_value() {
-         assert_eq!(editable_text_value(true, false, None, ""), None);
-+        assert_eq!(editable_text_value(true, false, None, "\u{fffc}"), None);
-+        assert_eq!(
-+            editable_text_value(true, false, None, "\u{fffc}\u{fffc}"),
-+            None
-+        );
-         assert_eq!(
-             editable_text_value(false, false, None, "static label"),
-             None
-@@ -2288,6 +2335,13 @@ async fn collect_visited_bounded_opts<'a>(
-         };
-         let focused = matches!(state_r.as_ref(), Some(Ok(s)) if s.contains(State::Focused));
-         let role_lower = role.to_ascii_lowercase();
-+        // Chromium's text fields (`<input>`, `<textarea>`, the omnibox, a
-+        // `role="textbox"` editor) are `entry` nodes with State::Editable, and
-+        // `combo box` ones where they suggest what to type; the paragraphs and
-+        // links inside a rich editor carry the state too, and would repeat the
-+        // editor's text as values of their own.
-+        let editable_state = matches!(role_lower.as_str(), "entry" | "combo box")
-+            && matches!(state_r.as_ref(), Some(Ok(s)) if s.contains(State::Editable));
-         // Chromium puts the Document interface on nearly every node; only a
-         // document's own URI names the rendered page, so read it there alone.
-         let has_document = ifaces.contains(Interface::Document)
-@@ -2402,20 +2456,26 @@ async fn collect_visited_bounded_opts<'a>(
-         // and the display name of an unnamed text widget (see
-         // `promote_text_content`).
-         let terminal = is_terminal_role(&role_lower);
-+        // Chromium and Electron omit EditableText from `GetInterfaces()` on
-+        // their text fields and set State::Editable instead (`editable_state`).
-         (value, name) = promote_text_content(
-             &role_lower,
--            has_editable,
-+            has_editable || editable_state,
-             has_value,
-             value,
-             text_content,
-             name,
-         );
-+        if value.is_none() && role_lower == "combo box" && !editable_state {
-+            value = selected_option(conn, &acc).await;
-+        }
- 
-         // AT-SPI `Description` for controls (one `Get` per actionable node,
-         // never for passive containers/labels): Qt reports tooltips there.
-         let is_control = has_action
-             || has_value
-             || has_editable
-+            || editable_state
-             || (has_component && is_control_role(&role_lower));
-         let mut description = String::new();
-         if is_control {
-@@ -2426,7 +2486,9 @@ async fn collect_visited_bounded_opts<'a>(
-         // An unnamed value/editable control: its `LABELLED_BY` relation names
-         // it (GTK grids, Qt forms with buddies). One relation read plus one
-         // name read, only for the controls that need it.
--        if name.trim().is_empty() && (has_value || has_editable || is_control_role(&role_lower)) {
-+        if name.trim().is_empty()
-+            && (has_value || has_editable || editable_state || is_control_role(&role_lower))
-+        {
-             if let Some(label) = labelled_by_name(conn, &acc).await {
-                 name = label;
+ impl Node<'_> {
+     pub(super) fn line(&self, platform: Platform) -> String {
+         let (name, help) = (self.name, self.native_help);
+@@ -65,7 +93,7 @@ impl Node<'_> {
+         }
+         if atspi {
+             if let Some(value) = self.value() {
+-                write!(text, " value=\"{value}\"").unwrap();
++                write!(text, " value=\"{}\"", one_line_value(value)).unwrap();
              }
-@@ -2730,6 +2792,31 @@ async fn labelled_by_name(
-     None
+             if let Some(checked) = self.checked {
+                 text.push_str(match checked {
+diff --git a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
+index c89e6ebf0..768136c90 100644
+--- a/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
++++ b/libs/cua-driver/rust/crates/platform-linux/src/atspi/native.rs
+@@ -3935,6 +3935,10 @@ async fn read_node<'a>(
+             // A closed, non-editable combo often has no Value or Text. Read
+             // the current selection, just as set_value does for its readback.
+             selected_child_name(conn, &interface_of(&acc).await?).await
++        } else if role_lower == "combo box" && !has_editable && !editable_state {
++            // easi.run: a Chromium `<select>` says what it holds only by the
++            // option selected in its list.
++            selected_option(conn, &acc).await
+         } else {
+             None
+         }
+@@ -11132,6 +11136,29 @@ pub fn options_showing_ref(object_ref: &ObjectRef) -> bool {
+     .unwrap_or(false)
  }
  
-+/// The option a combo box holds, which its own text does not say: the one
++/// The option a combo box holds that has no `Selection` of its own: the one
 +/// selected in its list, a child of it that Chromium (a `<select>`) hides from
 +/// the walk while the list is closed.
 +async fn selected_option(
@@ -157,23 +82,12 @@ index a8164a64f7..5ac076314a 100644
 +    {
 +        return None;
 +    }
-+    let proxies = call(list.proxies()).await?.ok()?;
-+    let selection = call(proxies.selection()).await?.ok()?;
-+    let option = RawObjectRef::from_atspi(&call(selection.get_selected_child(0)).await?.ok()?)?;
-+    let option = call(accessible_for(conn, &option)).await?.ok()?;
-+    let name = call(option.name()).await?.ok()?;
++    let selection = call(list.proxies()).await?.ok()?;
++    let selection = call(selection.selection()).await?.ok()?;
++    let name = selected_child_name(conn, &selection).await?;
 +    Some(name.trim().to_owned()).filter(|name| !name.is_empty())
 +}
 +
- /// Prefix of the description note an unnamed value control carries; the
- /// element builder turns it into `unlabelled: true`.
- pub const UNLABELLED_NOTE_PREFIX: &str = "unlabelled";
-@@ -2982,7 +3069,7 @@ fn indexed_row_body(
- ) -> String {
-     let attrs = indexed_row_attrs(enabled, actions);
-     let val_part = match value {
--        Some(val) if !val.is_empty() => format!(" value=\"{val}\""),
-+        Some(val) if !val.is_empty() => format!(" value=\"{}\"", one_line_value(val)),
-         _ => String::new(),
-     };
-     let desc = if !description.is_empty() && description != name {
+ /// Name of the selected child of a `Selection` element (a combo box's
+ /// active option), for observations and the `set_value` read-back.
+ async fn selected_child_name(
